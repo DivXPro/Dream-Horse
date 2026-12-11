@@ -25,8 +25,8 @@ const DESCRIPTIONS = {
     en: 'Inspect the active Camera Studio scene, including its ID, revision, selection, placed models, paths, cameras, and timeline. When the editor supports grouping, groups lists each group’s ID, name, and member object IDs. Omit sceneId to inspect the active scene for the current drama.',
   },
   listResources: {
-    'zh-CN': '搜索摄影棚的模型（model）、姿势（pose）、动作（animation）或路径预设（path）。用 query 按名称或 ID 搜索，可用 rig 筛选骨架。查询姿势时可传人物 objectId 筛选兼容骨架，用 poseAssetId 读取骨骼名称和局部变换。查询 poseControls 时传入人物 objectId 和 timeSeconds，读取 IK 控制点的世界坐标和旋转，供 adjustPose 使用。下一页使用 nextOffset。',
-    en: 'Search the Camera Studio library for models, poses, animations, or path presets. Query by name or ID and optionally filter by rig. For poses, pass the character objectId to match its rig, or poseAssetId to read local bone transforms. For poseControls, provide the character objectId and timeSeconds to inspect IK control points in world coordinates before adjustPose. Continue with nextOffset.',
+    'zh-CN': '搜索摄影棚的模型（model）、姿势（pose）、动作（animation）或路径预设（path）。用 query 按名称或 ID 搜索，可用 rig 筛选骨架。查询姿势时可传人物 objectId 筛选兼容骨架，用 poseAssetId 读取骨骼名称和局部变换。查询 poseControls 时传入人物 objectId 和 timeSeconds，读取 IK 控制点的世界坐标和旋转。返回的 entries[].id 用作 adjustPose 的 pointId。下一页使用 nextOffset。',
+    en: 'Search the Camera Studio library for models, poses, animations, or path presets. Query by name or ID and optionally filter by rig. For poses, pass the character objectId to match its rig, or poseAssetId to read local bone transforms. For poseControls, provide the character objectId and timeSeconds to inspect IK control points in world coordinates. Use the returned entries[].id as pointId in adjustPose. Continue with nextOffset.',
   },
   editStage: {
     'zh-CN': '编辑当前摄影棚，每次执行一项操作。sceneId 和 expectedRevision 从查看结果或上次修改回执取得。每件可独立摆放的物体各调用一次 placeModel 或 placePrimitive，传入其位置和简短的 operation.name，省略场景和上级组合名。相同模型复用同一个 assetId，各自拥有 objectId 和变换。用户明确要求编组或一组物件会反复整体调整时，用 createGroup 建组，可用 updateGroup 修改组名或完整成员名单，deleteGroup 解散组并保留成员。transformGroup 对未绑定路径且变换无动画轨的静态模型和基础几何体执行整体移动、旋转或等比缩放。inspect_camera_studio 的 groups 提供组 ID 和成员。缺少编组操作时保留独立实例。用 renameObject（objectId、name）修改已摆放对象的显示名。用 inspect_camera_studio 返回的 objectId 定位模型、路径、锚点或机位。用户明确要求删除时可用 deleteObject。人物用 applyPose 选择姿势库预设，或用 applyCustomPose 提交骨骼局部变换。省略 timeSeconds 设置默认姿势，填 0 写入 0 秒姿势关键帧。使用 adjustPose 按 IK 控制点调整姿势并写入指定时间的关键帧：先查询 poseControls，再指定 mode 为 local（局部）或 fullbody（全身），targets 使用查询所得 pointId 及世界坐标 position 或世界四元数 quaternion。还可修改模型变换、创建预设路径、绑定角色、设置路径进度关键帧、应用库动作、延长时间轴或定位播放头。路径进度为 0–100，时间单位为秒，旋转为 XYZ 欧拉角（弧度）。',
@@ -110,8 +110,13 @@ const ERRORS = {
 } satisfies Record<CameraAgentError['code'], LocalizedText>
 
 const STUDIO_DIRECTIVE = {
-  'zh-CN': '涉及摄影棚操作时读取 camera-studio-production Skill。用户指定基础场景搭建剧情副本时，先查找该场景，创建并打开副本。桌面端离开编辑器后，当前 3D 场景仍可在后台编辑和预览。编辑前先查看目标场景和选中对象，使用返回的 sceneId、对象 ID 和版本。操作依赖前一步时逐项调用，使用上一条回执的 revision。只有用户要求导出时才导出，并根据回执说明保存结果和去向。',
-  en: 'Load the camera-studio-production skill for Camera Studio work. For a requested variant of a base scene, find the source, create the copy, and open it. In the desktop app, the active 3D scene remains available for background edits and previews after leaving its editor. Inspect the target scene and selection before editing, and use its sceneId, object IDs and revision. Make dependent edits sequentially and use the revision from the last receipt. Export only when requested and report the result and destination from the receipt.',
+  'zh-CN': '布景、走位、机位或交付任务使用 camera-studio-production Skill。用户指定基础场景搭建剧情副本时，先查找该场景，创建并打开副本。桌面端离开编辑器后，当前 3D 场景仍可在后台编辑和预览。编辑前先查看目标场景和选中对象，使用返回的 sceneId、对象 ID 和版本。操作依赖前一步时逐项调用，使用上一条回执的 revision。只有用户要求导出时才导出，并根据回执说明保存结果和去向。',
+  en: 'Load the camera-studio-production skill for set dressing, actor movement, camera work, or delivery. For a requested variant of a base scene, find the source, create the copy, and open it. In the desktop app, the active 3D scene remains available for background edits and previews after leaving its editor. Inspect the target scene and selection before editing, and use its sceneId, object IDs and revision. Make dependent edits sequentially and use the revision from the last receipt. Export only when requested and report the result and destination from the receipt.',
+} satisfies LocalizedText
+
+const STUDIO_POSING = {
+  'zh-CN': '用户要求在 3D 编辑台摆放或修改人体姿势时，先用 load_agent_skill 读取 camera-studio-character-posing。按该技能选择预设、IK 或骨骼局部变换，并核对目标帧的实际姿势。',
+  en: 'When asked to pose a character in Camera Studio, first use load_agent_skill to read camera-studio-character-posing. Follow it to choose a preset, IK, or local bone transforms and verify the resulting pose at the requested frame.',
 } satisfies LocalizedText
 
 const STUDIO_REPLY = {
@@ -141,7 +146,7 @@ export function cameraStudioDirective(locale: AgentLocale, previewAvailable: boo
     'zh-CN': '当前模型没有可用的预览图片格式。需要直接看渲染画面时，说明需要使用支持图片预览的模型。',
     en: 'The current model has no supported preview image format. Explain that direct visual review requires a model that accepts preview images when relevant.',
   }
-  return `${pick(studio, locale)}\n${pick(STUDIO_PLACEMENT, locale)}\n${pick(visualReview, locale)}\n${pick(STUDIO_REPLY, locale)}`
+  return `${pick(studio, locale)}\n${pick(STUDIO_POSING, locale)}\n${pick(STUDIO_PLACEMENT, locale)}\n${pick(visualReview, locale)}\n${pick(STUDIO_REPLY, locale)}`
 }
 
 export function cameraStudioTools(

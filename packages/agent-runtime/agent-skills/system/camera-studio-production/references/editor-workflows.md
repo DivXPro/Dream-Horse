@@ -2,10 +2,7 @@
 
 ## 用 Agent 设置人物姿势
 
-1. 用 `inspect_camera_studio` 确认场景、人物 `objectId` 和 `revision`。用 `list_camera_studio_resources` 传 `kind: "pose"` 和人物 `objectId` 按名称或 ID 找相容的姿势。用 `edit_camera_studio_stage` 的 `applyPose` 传人物 `objectId` 和姿势的 `assetId`。
-2. 自定义时，先用 `kind: "pose"` 和 `poseAssetId` 读取相容参考姿势的骨骼。用 `applyCustomPose` 提交 `bones`，每项写精确骨名 `name`、局部四元数 `rotation: [x,y,z,w]` 或局部位置 `position: [x,y,z]`。需要继承完整参考姿势时传 `basePoseAssetId`，只提交要覆盖的通道。通常只改旋转，保留骨架的局部偏移和身体比例。自定义姿势用目标模型的骨骼局部坐标。复用参考姿势时核对根骨方向和比例，尤其是不同模型间复制髋部变换时。
-3. 省略 `timeSeconds` 设置默认姿势。要改时间轴上的指定姿势时填写秒数，首帧填 `0`。每次用最新回执的版本。需要修改默认姿势和 0 秒时分别编辑，按用户指定调整关键帧，后面的姿势帧继续保留。
-4. 对默认姿势，重新查看人物的 `defaultPose`。用 `preview_camera_studio_frames` 在目标机位检查 `timesMs: [0]` 或指定时刻。默认姿势是底姿，骨骼动作、时间轴场景姿势和手势都可能覆盖它的局部通道。已有轨道时也抽查相邻帧，并说明可见的覆盖。
+用 `load_agent_skill` 读取 `camera-studio-character-posing`，按其中的预设、IK 或骨骼局部变换流程设置和验收。默认姿势与 0 秒关键帧是独立设置。骨骼动作、时间轴上的姿势和手势可能覆盖底姿的局部通道。
 
 ## 在编辑器中设置姿势与手势
 

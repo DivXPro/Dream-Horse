@@ -78,6 +78,13 @@ test('Camera Studio chat replies stay in plain language unless details are reque
   expect(en).toContain('only when the user explicitly asks for those details')
 })
 
+test.each(['zh-CN', 'en'] as const)('routes character posing to its skill in %s on both hosts', (locale) => {
+  for (const editorOnly of [false, true]) {
+    expect(cameraStudioDirective(locale, true, editorOnly))
+      .toMatch(/load_agent_skill[^\n]*camera-studio-character-posing/)
+  }
+})
+
 test.each([
   { type: 'bindPath', objectId: 'model:Dancer', pathId: 'path:Orbit', orient: true },
   { type: 'deleteObject', objectId: 'model:Dancer' },

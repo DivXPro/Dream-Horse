@@ -1,8 +1,8 @@
 ---
 name: camera-studio-production
-description: 当任务涉及梦马 3D 摄影棚的基础场景复制与剧情布景、物件命名与编组、模型导入与选择、姿势、人物走位、动画片段、路径轨、机位取景、漫画模式、中间帧截图，或摄影棚与制片胶片的挂接和素材回存时使用。
+description: 当任务涉及梦马 3D 摄影棚的基础场景复制与剧情布景、物件命名与编组、模型导入与选择、人物走位、动画片段、路径轨、机位取景、漫画模式、中间帧截图，或摄影棚与制片胶片的挂接和素材回存时使用。
 metadata:
-  version: '1.8.0'
+  version: '1.9.0'
 ---
 
 # 3D 摄影棚
@@ -18,7 +18,8 @@ metadata:
 - 搭建或修改场景、摆角色和道具、命名或编组物件、调整构图时，读[布景与机位](references/scene-layout.md)。
 - 编排单路径走位、查看漫画预览或验收动画时，读[动画与画面验收](references/animation-review.md)。
 - 查找、导入或准备新模型时，读[模型库与导入](references/model-library.md)。
-- 应用姿势库预设、自定义人物姿势、设置 0 秒姿势，或使用手势、片段和 Fullbody IK 时，读[编辑器工作流](references/editor-workflows.md)。
+- 应用姿势库预设、自定义人物姿势、设置指定帧姿势或用 IK 调整人体时，用 `load_agent_skill` 读取 `camera-studio-character-posing`。
+- 使用编辑器的姿势选择器、手势、动画片段、路径片段或 Fullbody IK 时，读[编辑器工作流](references/editor-workflows.md)。
 
 ## 当前工具能力
 

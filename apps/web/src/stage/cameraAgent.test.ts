@@ -201,6 +201,43 @@ test('rejects a pose from a different rig before mutating the scene', async () =
   expect(set).not.toHaveBeenCalled()
 })
 
+test('releases the IK session and permits readback after a revision conflict', async () => {
+  const objectId = 'model:Y Bot'
+  const timeSeconds = 1.5
+  const point = {
+    pointId: 'armR', position: { x: 0.32, y: 1.1, z: 0.45 },
+    quaternion: { x: 0, y: 0, z: 0, w: 1 }, canRotate: true,
+  }
+  const start = vi.fn(async () => ({ objectId }))
+  const cancel = vi.fn(async () => ({ objectId }))
+  const setIkTarget = vi.fn(async () => ({ objectId, point }))
+  const commit = vi.fn(async () => ({ objectId }))
+  const seek = vi.fn().mockResolvedValue(undefined)
+  const { execute } = setup({
+    scene: { getSnapshot: async () => ({ revision: 8, objects: [] }) },
+    objects: { get: async () => ({ mounted: true }) } as CameraStudioApi['objects'],
+    sequence: { getState: async () => ({ length: 5, position: 2, playing: false }), seek } as CameraStudioApi['sequence'],
+    poses: { session: { start, cancel, commit, setIkTarget, listIkPoints: async () => ({ objectId, points: [point] }) } } as CameraStudioApi['poses'],
+  })
+  const edit = parseCameraAgentCommand({
+    type: 'editStage', sceneId: scene.sceneId, expectedRevision: 7,
+    operation: { type: 'adjustPose', objectId, timeSeconds, mode: 'local',
+      targets: [{ pointId: 'armR', position: { ...point.position, y: 1.2 } }] },
+  })
+
+  await expect(execute(edit)).rejects.toMatchObject({ code: 'REVISION_CONFLICT' })
+  expect(setIkTarget).not.toHaveBeenCalled()
+  expect(commit).not.toHaveBeenCalled()
+  expect(cancel).toHaveBeenCalledTimes(1)
+  expect(seek).toHaveBeenLastCalledWith({ position: 2 })
+
+  await expect(execute({ type: 'listResources', sceneId: scene.sceneId, kind: 'poseControls', objectId, timeSeconds }))
+    .resolves.toMatchObject({ entries: [{ id: point.pointId, position: point.position }] })
+  expect(start).toHaveBeenCalledTimes(2)
+  expect(cancel).toHaveBeenCalledTimes(2)
+  expect(seek).toHaveBeenLastCalledWith({ position: 2 })
+})
+
 function poseFixture() {
   const objectId = 'model:Y Bot'
   const pose = { kind: 'pose', id: 'sit', rig: 'mixamo', name: 'Sit',

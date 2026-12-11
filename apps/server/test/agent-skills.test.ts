@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import { buildAgentTools } from '@dreamloom/agent-runtime/agent/tools/registry'
 import type { AgentToolContext } from '@dreamloom/agent-runtime/agent/tools/registry'
 import { defaultAgentSkillsDir, discoverAgentSkills } from '@dreamloom/agent-runtime/agent/skills'
+import { cameraAgentInputs } from '@dreamloom/script-core'
 import { unusedAgentApi } from './fixtures/unused-agent-api.js'
 
 const toolOptions = { toolCallId: 'skill-test', messages: [], context: {} }
@@ -353,6 +354,7 @@ describe('load_agent_skill', () => {
     expect(main).toMatchObject({
       skillId, path: 'SKILL.md', references: expect.arrayContaining(Object.keys(references)),
     })
+    expect(main.content).toContain('camera-studio-character-posing')
     for (const [path, expectedTerms] of Object.entries(references)) {
       const reference = await callSkillTool(realDir, { skillId, path })
       expect(reference).toMatchObject({
@@ -361,6 +363,32 @@ describe('load_agent_skill', () => {
       expect(reference.content?.trim()).toBeTruthy()
       for (const term of expectedTerms) expect(reference.content).toContain(term)
     }
+  })
+
+  test('loads the character posing skill and validates its local IK example against the stage input', async () => {
+    const realDir = defaultAgentSkillsDir()
+    const skillId = 'camera-studio-character-posing'
+    const skill = await callSkillTool(realDir, { skillId })
+    expect(discoverAgentSkills(realDir)).toContainEqual({
+      id: skillId, group: 'system', version: skill.version, description: expect.stringContaining('人体姿势'),
+    })
+    expect(skill).toMatchObject({
+      skillId, path: 'SKILL.md', references: [
+        'references/reference-image.md', 'references/ik-controls.md', 'references/bone-transforms.md',
+        'references/pose-recipes.md', 'references/recovery.md',
+      ],
+    })
+    const references = await Promise.all(skill.references!.map((path) => callSkillTool(realDir, { skillId, path })))
+    expect(references.map(({ content }) => content)).toEqual([
+      expect.stringContaining('read_asset_image'), expect.stringContaining('poseControls'),
+      expect.stringContaining('applyCustomPose'), expect.stringContaining('坐上椅子'),
+      expect.stringContaining('REVISION_CONFLICT'),
+    ])
+    const ik = references.find(({ path }) => path === 'references/ik-controls.md')
+    const example = ik?.content?.match(/```json\n([\s\S]*?)\n```/)?.[1]
+    expect(example).toBeDefined()
+    const stageEdit = cameraAgentInputs.editStage.parse(JSON.parse(example!))
+    expect(stageEdit.operation).toMatchObject({ type: 'adjustPose', mode: 'local', timeSeconds: 1.5 })
   })
 
   test('guides desktop users to install Forma when its modeling tool is unavailable', async () => {
