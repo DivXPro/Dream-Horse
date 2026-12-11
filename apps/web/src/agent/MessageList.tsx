@@ -82,7 +82,14 @@ function latestUserMessageId(messages: readonly UIMessage[]): string | null {
  * 按钮动画停帧。按文本内容 memo 后,已完成的正文只在文本真正变化时解析。
  */
 const MarkdownBlock = memo(function MarkdownBlock({ text }: { text: string }) {
-  return <Markdown remarkPlugins={[remarkGfm]}>{text}</Markdown>
+  const { t } = useTranslation()
+  return (
+    <Markdown remarkPlugins={[remarkGfm]} components={{
+      img: ({ src, alt }) => src
+        ? <ImageAttachment name={alt || t('agent.chat.attachmentFallback')} url={src} fallback={<a href={src}>{alt || src}</a>} />
+        : null,
+    }}>{text}</Markdown>
+  )
 })
 
 /** Assistant activity is expensive to regroup: a large script import contains

@@ -37,6 +37,19 @@ const userMsg = (id: string, text: string): UIMessage => ({
   parts: [{ type: 'text', text }],
 })
 
+test('用户要求查看时，助手回复中的图片可预览并保留资产地址', () => {
+  const reply: UIMessage = {
+    id: 'image-reply',
+    role: 'assistant',
+    parts: [{ type: 'text', text: '这张分镜图：\n\n![分镜图](/api/dramas/drama-1/assets/asset-1)' }],
+  }
+  render(<MessageList messages={[userMsg('request', '看看分镜图'), reply]} status="ready" />)
+  const image = screen.getByRole('img', { name: '分镜图' })
+  expect(image).toHaveAttribute('src', '/api/dramas/drama-1/assets/asset-1')
+  fireEvent.click(screen.getByRole('button', { name: /分镜图/ }))
+  expect(screen.getByRole('dialog')).toBeInTheDocument()
+})
+
 test('Todo List tool results stay out of the transcript', () => {
   const todos = [
     { id: 'read', content: '读原文', status: 'completed' },

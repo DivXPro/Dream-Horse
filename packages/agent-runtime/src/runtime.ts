@@ -501,6 +501,10 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
             'zh-CN': '连续几项操作服务同一个目标时，沿用当前这组操作的 Todo 或剧本任务标题，或在第一项操作的同一批调用中先用 describe_work 命名。发送正文或附件后，若再开始一组操作，请用新标题或新的 Todo 快照标明目标。',
             en: 'For related actions, use the todo or script-task title for the current group, or call describe_work first alongside the first action. After sending text or an attachment, label the next group with a fresh heading or todo snapshot.',
           }, locale),
+          pick({
+            'zh-CN': '仅当用户要求在聊天中查看图片时，在回复中用 Markdown 图片语法展示：先确定用户所指的镜头或图片资产，再用 list_assets 按资产 ID 获取地址，原样使用返回的 url，例如 ![分镜图](返回的地址)。不得编造地址或将 read_asset_image 的结果当作用户可见图片。图片尚未生成时说明任务状态；生成成功但未回填时说明实际状态。用户没有要求查看时，不主动在聊天中插入图片。',
+            en: 'Only when the user asks to see an image in chat, display it with Markdown image syntax: identify the shot or image asset, use list_assets with its asset ID, and use the returned url exactly, for example ![Storyboard](returned URL). Do not invent URLs or treat read_asset_image output as an image visible to the user. Report the job status if generation is pending, and report the actual application status if generated but not backfilled. Do not insert images in chat unprompted.',
+          }, locale),
           ...storyboardGuides,
           ...(context ? [`## ${contextSectionHeader(locale)}\n\n${context}`] : []),
           ...(contentLanguage ? [buildContentLanguageDirective(locale, contentLanguage)] : []),
