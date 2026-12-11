@@ -1,4 +1,4 @@
-import { expect, test, _electron as electron, type ElectronApplication } from '@playwright/test'
+import { expect, test, _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -153,6 +153,115 @@ function launchCameraApp(workDir: string, baseUrl: string, extraEnv: Record<stri
     },
   })
 }
+
+for (const background of [false, true]) test(`Agent adjusts a character with local and fullbody IK ${background ? 'in background' : 'in editor'}`, async () => {
+  const workDir = await mkdtemp(join(tmpdir(), 'dreamloom-stage-ik-e2e-'))
+  let actorId = ''
+  let revision = 0
+  let page: Page
+  let dramaId = ''
+  let resume!: () => void
+  const ready = new Promise<void>((resolve) => { resume = resolve })
+  const model = await startModelServer(async (last) => {
+    if (!last) return toolCall('inspect', 'inspect_camera_studio', {})
+    const response = JSON.parse(last.content)
+    if (response.error) throw new Error(`${last.tool_call_id}: ${JSON.stringify(response.error)}`)
+    const result = parseCameraAgentResult(response)
+    if (result.type === 'inspect') {
+      revision = result.revision
+      return toolCall('model', 'list_camera_studio_resources', { sceneId: result.sceneId, kind: 'model', query: 'Manny' })
+    }
+    if (result.type === 'listResources' && result.kind === 'model') {
+      const entry = result.entries[0]
+      if (!entry) throw new Error('Missing Manny')
+      return toolCall('place', 'edit_camera_studio_stage', {
+        sceneId: result.sceneId, expectedRevision: revision,
+        operation: { type: 'placeModel', assetId: entry.id, position: { x: 0, y: 0, z: 0 } },
+      })
+    }
+    if (result.type === 'editStage') {
+      revision = result.revision
+      if (result.operation.type === 'placeModel') {
+        actorId = result.operation.objectId
+        await ready
+      }
+      if (last.tool_call_id === 'fullbody') return { content: 'Both pose frames are saved.' }
+      if (last.tool_call_id === 'local') {
+        const positions = await page.evaluate(async ({ dramaId, sceneId, actorId }) => {
+          const response = await fetch(`/api/dramas/${dramaId}/scenes3d/${sceneId}`)
+          const { scene } = await response.json()
+          const tracks = scene.state?.sheetsById.Scene.sequence?.tracksByObject[actorId.slice('model:'.length)]
+          const pose = tracks?.trackData[tracks.trackIdByPropPath[JSON.stringify(['pose'])]]
+          const frames: Record<string, { position: number }> = pose?.keyframes.byId ?? {}
+          return Object.values(frames).map((frame) => frame.position)
+        }, { dramaId, sceneId: result.sceneId, actorId })
+        if (!positions.includes(0)) throw new Error(`Local pose receipt missing frame 0: ${JSON.stringify({ revision, positions })}`)
+      }
+      return toolCall(last.tool_call_id === 'local' ? 'points-fullbody' : 'points-local', 'list_camera_studio_resources', {
+        sceneId: result.sceneId, kind: 'poseControls', objectId: actorId,
+        timeSeconds: last.tool_call_id === 'local' ? 1 : 0,
+      })
+    }
+    if (result.type === 'listResources' && result.kind === 'poseControls') {
+      const point = result.entries.find((entry) => entry.id === 'armL')
+      if (!point?.position) throw new Error('Missing armL control point')
+      const mode = last.tool_call_id === 'points-local' ? 'local' : 'fullbody'
+      return toolCall(mode, 'edit_camera_studio_stage', {
+        sceneId: result.sceneId, expectedRevision: revision,
+        operation: { type: 'adjustPose', objectId: actorId, mode, timeSeconds: mode === 'local' ? 0 : 1,
+          targets: [{ pointId: point.id, position: { ...point.position, y: point.position.y + 0.2 } }] },
+      })
+    }
+    throw new Error(`Unexpected result: ${last.tool_call_id}`)
+  })
+  let app: ElectronApplication | undefined
+  try {
+    app = await launchCameraApp(workDir, model.baseUrl)
+    page = await app.firstWindow()
+    await page.waitForURL(/^http:\/\/127\.0\.0\.1:\d+\//)
+    const scene = await page.evaluate(async () => {
+      async function create(url: string, name: string) {
+        const response = await fetch(url, {
+          method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }),
+        })
+        if (!response.ok) throw new Error(await response.text())
+        return response.json()
+      }
+      const drama = await create('/api/dramas', 'Pose IK drama')
+      const { scene } = await create(`/api/dramas/${drama.id}/scenes3d`, 'Pose IK stage')
+      localStorage.setItem('dreamloom-language', 'en')
+      return { dramaId: drama.id as string, sceneId: scene.id as string }
+    })
+    dramaId = scene.dramaId
+    const sceneId = scene.sceneId
+    await page.reload()
+    await page.evaluate((id) => { location.hash = `#/stage/${id}` }, sceneId)
+    await expect(page.getByTestId('stage-editor').getByRole('button', { name: 'Add camera', exact: true }))
+      .toBeEnabled({ timeout: 25_000 })
+    await page.getByRole('button', { name: 'DreamHorse', exact: true }).click()
+    const panel = page.getByTestId('pi-panel')
+    await panel.getByRole('textbox').fill('Adjust the character pose locally and with fullbody IK.')
+    await panel.getByRole('button', { name: 'Send', exact: true }).click()
+    await expect.poll(() => actorId).toBeTruthy()
+    if (background) await page.getByTestId('stage-editor').getByRole('button', { name: 'Close scene', exact: true }).click()
+    resume()
+    await expect(panel.getByText('Both pose frames are saved.')).toBeVisible({ timeout: 90_000 })
+    await expect.poll(() => page.evaluate(async ({ dramaId, sceneId, actorId }) => {
+      const response = await fetch(`/api/dramas/${dramaId}/scenes3d/${sceneId}`)
+      const { scene } = await response.json()
+      const tracks = scene.state?.sheetsById.Scene.sequence?.tracksByObject[actorId.slice('model:'.length)]
+      const pose = tracks?.trackData[tracks.trackIdByPropPath[JSON.stringify(['pose'])]]
+      const frames: Record<string, { position: number }> = pose?.keyframes.byId ?? {}
+      return Object.values(frames).map((frame) => frame.position).sort()
+    }, { dramaId, sceneId, actorId })).toEqual([0, 1])
+    expect(model.failures).toEqual([])
+  } finally {
+    resume()
+    await app?.close()
+    await model.close()
+    await rm(workDir, { recursive: true, force: true })
+  }
+})
 
 test('switching the default provider in Settings changes the next reply in the same chat', async () => {
   const workDir = await mkdtemp(join(tmpdir(), 'dreamloom-provider-switch-e2e-'))

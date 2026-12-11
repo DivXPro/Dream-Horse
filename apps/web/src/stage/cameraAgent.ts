@@ -42,7 +42,7 @@ export function sequenceCameraAgentCommands(execute: CommandHandler): CommandHan
     })
     const { type } = request.command
     // A second edit waits for the first to finish. Exports can wait in a native dialog.
-    if (type === 'inspect' || type === 'previewFrames' || type === 'editStage' || type === 'createFormaModel' ||
+    if (type === 'inspect' || type === 'listResources' || type === 'previewFrames' || type === 'editStage' || type === 'createFormaModel' ||
         type === 'createCamera' || type === 'updateCamera' || type === 'activateCamera') {
       mutations = pending.then(() => {}, () => {})
     }
@@ -162,7 +162,7 @@ export async function runCameraAgentCommand(
       }
     }
     case 'listResources': {
-      const result = await listCameraStageResources(api, command, editor.getCommittedSceneState)
+      const result = await listCameraStageResources(api, command, editor.getCommittedSceneState, signal)
       assertCameraAgentActive(signal)
       return result
     }

@@ -18,7 +18,7 @@ const vector = z.object({ x: z.number().finite(), y: z.number().finite(), z: z.n
 const previewView = z.object({ position: vector, target: vector, fov: z.number().finite().gt(0).lt(180).optional() }).strict()
 export type CameraPreviewView = z.infer<typeof previewView>
 const resourceId = z.string().min(1).max(255).regex(/^[^\u0000-\u001f\u007f]+$/)
-const resourceKind = z.enum(['model', 'pose', 'animation', 'path'])
+const resourceKind = z.enum(['model', 'pose', 'animation', 'path', 'poseControls'])
 const progress = z.number().finite().min(0).max(100)
 const output = z.object({
   width: z.number().int().min(1).max(16_384),
@@ -119,6 +119,16 @@ const applyCustomPose = z.object({
   basePoseAssetId: resourceId.optional().describe('Compatible pose to start from. Only supplied bone channels are overridden.'),
   bones: poseBones.describe('Exact rig bone names and authored local transforms.'),
 }).strict()
+const ikQuaternion = vector.extend({ w: z.number().finite() }).strict().refine(
+  ({ x, y, z, w }) => Math.hypot(x, y, z, w) >= 1e-10, 'Provide a nonzero quaternion',
+)
+const ikTarget = z.object({
+  pointId: resourceId, position: vector.optional(), quaternion: ikQuaternion.optional(),
+}).strict().refine(({ position, quaternion }) => Boolean(position || quaternion), 'Provide a position or rotation')
+const adjustPose = z.object({
+  type: z.literal('adjustPose'), objectId: modelId, mode: z.enum(['local', 'fullbody']),
+  timeSeconds: seconds, targets: z.array(ikTarget).min(1).max(32),
+}).strict()
 const extendTimeline = z.object({ type: z.literal('extendTimeline'), durationSeconds: seconds.positive() }).strict()
 const seekTimeline = z.object({ type: z.literal('seekTimeline'), timeSeconds: seconds }).strict()
 const previewInput = z.object({ sceneId, cameraId: cameraId.optional(), view: previewView.optional(), timesMs: previewTimes.optional() }).strict()
@@ -126,7 +136,7 @@ const hasOnePreviewCamera = ({ cameraId, view }: z.infer<typeof previewInput>) =
 
 const stageOperation = z.discriminatedUnion('type', [
   placeModel, placePrimitive, transformModel, deleteObject, renameObject, createGroup, updateGroup, deleteGroup, transformGroup,
-  createPath, bindPath, setPathKeyframe, applyAnimation, applyPose, applyCustomPose,
+  createPath, bindPath, setPathKeyframe, applyAnimation, applyPose, applyCustomPose, adjustPose,
   extendTimeline, seekTimeline,
 ]).refine((operation) => operation.type !== 'updateGroup' || operation.name !== undefined || operation.objectIds !== undefined, {
   message: 'Provide a new name, a replacement member list, or both',
@@ -142,6 +152,7 @@ export const cameraAgentInputs = {
     rig: resourceId.optional(), offset: z.number().int().nonnegative().safe().optional(),
     objectId: modelId.optional().describe('For pose searches, filter by the placed character’s rig when known.'),
     poseAssetId: resourceId.optional().describe('For kind pose, fetch this exact entry with its bone transforms.'),
+    timeSeconds: seconds.optional().describe('For poseControls, inspect controls at this time.'),
   }).strict(),
   editStage: z.object({ sceneId, expectedRevision: revision, operation: stageOperation }).strict(),
   createFormaModel: z.object({
@@ -192,7 +203,8 @@ const command = z.discriminatedUnion('type', [
 }).refine((value) => value.type !== 'previewFrames' || hasOnePreviewCamera(value), {
   message: 'Specify a scene camera or a temporary viewpoint',
 }).refine((value) => value.type !== 'listResources' || value.kind === 'pose' ||
-  (value.objectId === undefined && value.poseAssetId === undefined), {
+  (value.kind === 'poseControls' ? Boolean(value.objectId) && value.timeSeconds !== undefined && value.poseAssetId === undefined :
+    value.objectId === undefined && value.poseAssetId === undefined && value.timeSeconds === undefined), {
   message: 'objectId and poseAssetId are available for kind pose',
 })
 
@@ -231,6 +243,7 @@ const result = z.union([
     entries: z.array(z.object({
       id: resourceId, label: z.string().max(255), rig: resourceId.optional(),
       durationSeconds: seconds.optional(), closed: z.boolean().optional(), bones: poseBones.optional(),
+      position: vector.optional(), quaternion: ikQuaternion.optional(), canRotate: z.boolean().optional(),
     }).strict()).max(32),
     nextOffset: z.number().int().nonnegative().safe().optional(),
   }).strict(),
@@ -239,7 +252,7 @@ const result = z.union([
     operation: z.discriminatedUnion('type', [
       placeModel.extend({ objectId: modelId }), placePrimitive.extend({ objectId: modelId }),
       transformModel, deleteObject, renameObject, createGroup.extend({ groupId }), updateGroup, deleteGroup, transformGroup,
-      createPath.extend({ pathId }), bindPath, setPathKeyframe, applyAnimation, applyPose, applyCustomPose,
+      createPath.extend({ pathId }), bindPath, setPathKeyframe, applyAnimation, applyPose, applyCustomPose, adjustPose,
       extendTimeline, seekTimeline,
     ]),
   }).strict(),

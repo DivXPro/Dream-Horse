@@ -1,10 +1,59 @@
 import type { CameraStudioApi, CameraStudioHandle, PoseBones, PoseEntry, SceneObjectId } from '@dreamerbird/camera-studio'
 import type { ObjectAddressKey, SheetId } from '@dreamerbird/core'
+import { getCoreTicker } from '@dreamerbird/core'
 import { CameraAgentError, type CameraAgentCommand } from '@dreamloom/script-core'
 import { assertCameraAgentActive } from './desktopCamera.js'
 
 type PoseOperation = Extract<Extract<CameraAgentCommand, { type: 'editStage' }>['operation'],
   { type: 'applyPose' | 'applyCustomPose' }>
+type AdjustPose = Extract<Extract<CameraAgentCommand, { type: 'editStage' }>['operation'], { type: 'adjustPose' }>
+
+export async function withPoseControls<T>(
+  api: CameraStudioApi, objectId: SceneObjectId, timeSeconds: number, signal: AbortSignal,
+  execute: () => Promise<T>,
+): Promise<T> {
+  const timeline = await api.sequence.getState()
+  if (timeSeconds > timeline.length) throw new CameraAgentError('INVALID_STAGE_EDIT')
+  assertCameraAgentActive(signal)
+  await api.sequence.seek({ position: timeSeconds })
+  let started = false
+  try {
+    await api.poses.session.start({ objectId })
+    started = true
+    assertCameraAgentActive(signal)
+    return await execute()
+  } finally {
+    if (started) await api.poses.session.cancel().catch(() => {})
+    await api.sequence.seek({ position: timeline.position })
+  }
+}
+
+export async function adjustCharacterPose(
+  api: CameraStudioApi, operation: AdjustPose, expectedRevision: number, signal: AbortSignal,
+) {
+  return withPoseControls(api, operation.objectId, operation.timeSeconds, signal, async () => {
+    const { revision } = await api.scene.getSnapshot()
+    if (revision !== expectedRevision) throw new CameraAgentError('REVISION_CONFLICT')
+    const { points } = await api.poses.session.listIkPoints()
+    for (const target of operation.targets) {
+      const point = points.find(({ pointId }) => pointId === target.pointId)
+      if (!point || (target.quaternion && !point.canRotate)) throw new CameraAgentError('INVALID_STAGE_EDIT')
+    }
+    for (const target of operation.targets) {
+      assertCameraAgentActive(signal)
+      await api.poses.session.setIkTarget({
+        pointId: target.pointId, mode: operation.mode,
+        ...(target.position && { position: target.position }),
+        ...(target.quaternion && { quaternion: target.quaternion }),
+      })
+    }
+    assertCameraAgentActive(signal)
+    if ((await api.scene.getSnapshot()).revision !== expectedRevision) throw new CameraAgentError('REVISION_CONFLICT')
+    await api.poses.session.commit()
+    await new Promise<void>((resolve) => getCoreTicker().onNextTick(() => resolve()))
+    return { revision: (await api.scene.getSnapshot()).revision }
+  })
+}
 
 export async function readCharacterRig(
   api: CameraStudioApi, objectId: SceneObjectId, readScene: CameraStudioHandle['getCommittedSceneState'],

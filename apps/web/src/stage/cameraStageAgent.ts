@@ -2,15 +2,26 @@ import type { CameraStudioApi, CameraStudioHandle, SceneObjectId } from '@dreame
 import type { IProject } from '@dreamerbird/core'
 import { CameraAgentError, parseCameraAgentResult, type CameraAgentCommand } from '@dreamloom/script-core'
 import { assertCameraAgentActive } from './desktopCamera.js'
-import { editCharacterPose, readCharacterRig, readLibraryPose } from './cameraStagePose.js'
+import { adjustCharacterPose, editCharacterPose, readCharacterRig, readLibraryPose, withPoseControls } from './cameraStagePose.js'
 import { setStageObjectName } from './stageObjectNames.js'
 import { isRetiredBuiltinBot } from './builtinMannequins.js'
 
 type ListResources = Extract<CameraAgentCommand, { type: 'listResources' }>
 type EditStage = Extract<CameraAgentCommand, { type: 'editStage' }>
 
-export async function listCameraStageResources(api: CameraStudioApi, command: ListResources, readScene: CameraStudioHandle['getCommittedSceneState']) {
+export async function listCameraStageResources(api: CameraStudioApi, command: ListResources, readScene: CameraStudioHandle['getCommittedSceneState'], signal: AbortSignal) {
   const { sceneId, kind, objectId, poseAssetId, offset = 0 } = command
+  if (kind === 'poseControls') {
+    if (!objectId || command.timeSeconds === undefined) throw new CameraAgentError('INVALID_STAGE_EDIT')
+    await waitForMountedStageObject(api, objectId, signal)
+    return withPoseControls(api, objectId, command.timeSeconds, signal, async () => {
+      const { points } = await api.poses.session.listIkPoints()
+      const entries = points.map(({ pointId, ...point }) => ({ id: pointId, label: pointId, ...point }))
+      const page = entries.slice(offset, offset + 32)
+      const nextOffset = offset + page.length
+      return { type: command.type, sceneId, kind, entries: page, ...(nextOffset < entries.length && { nextOffset }) }
+    })
+  }
   const characterRig = kind === 'pose' && objectId ? await readCharacterRig(api, objectId, readScene) : undefined
   const rig = characterRig ?? command.rig
   if (kind === 'pose' && poseAssetId) {
@@ -159,6 +170,10 @@ async function runStageEdit(api: CameraStudioApi, project: IProject, { expectedR
     case 'applyCustomPose': {
       if (!readScene) throw new CameraAgentError('EDITOR_UNAVAILABLE')
       const { revision } = await editCharacterPose(api, operation, expectedRevision, signal, readScene)
+      return { revision, operation }
+    }
+    case 'adjustPose': {
+      const { revision } = await adjustCharacterPose(api, operation, expectedRevision, signal)
       return { revision, operation }
     }
     case 'extendTimeline': {

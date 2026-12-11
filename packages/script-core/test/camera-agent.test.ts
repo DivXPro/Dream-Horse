@@ -2,6 +2,32 @@ import { describe, expect, it } from 'vitest'
 import { parseCameraAgentCommand, parseCameraAgentResult } from '../src/camera-agent.js'
 
 describe('Camera Studio Agent contract', () => {
+  it.each(['local', 'fullbody'])('accepts %s IK pose edits with world-space targets', (mode) => {
+    const operation = {
+      type: 'adjustPose', objectId: 'model:Actor', mode, timeSeconds: 0,
+      targets: [{ pointId: 'armL', position: { x: 1, y: 2, z: 3 } }],
+    }
+    const command = { type: 'editStage', sceneId: 'stage_abc', expectedRevision: 2, operation }
+    expect(parseCameraAgentCommand(command)).toEqual(command)
+    expect(parseCameraAgentResult({ type: 'editStage', sceneId: 'stage_abc', revision: 3, operation }))
+      .toMatchObject({ operation })
+  })
+
+  it('validates pose control inspection and IK target values', () => {
+    const query = { type: 'listResources', sceneId: 'stage_abc', kind: 'poseControls', objectId: 'model:Actor', timeSeconds: 0 }
+    expect(parseCameraAgentCommand(query)).toEqual(query)
+    expect(() => parseCameraAgentCommand({ ...query, objectId: undefined })).toThrow()
+    expect(() => parseCameraAgentCommand({ ...query, timeSeconds: undefined })).toThrow()
+    const command = {
+      type: 'editStage', sceneId: 'stage_abc', expectedRevision: 2,
+      operation: { type: 'adjustPose', objectId: 'model:Actor', mode: 'local', timeSeconds: 0, targets: [{ pointId: 'armL' }] },
+    }
+    expect(() => parseCameraAgentCommand(command)).toThrow()
+    expect(() => parseCameraAgentCommand({
+      ...command, operation: { ...command.operation, targets: [{ pointId: 'armL', quaternion: { x: 0, y: 0, z: 0, w: 0 } }] },
+    })).toThrow()
+  })
+
   it('accepts a scene-scoped camera transform and an unscoped inspection', () => {
     const update = {
       type: 'updateCamera',

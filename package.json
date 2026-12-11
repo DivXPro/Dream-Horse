@@ -37,12 +37,12 @@
     "vitest": "^3.0.0"
   },
   "pnpm": {
+    "patchedDependencies": {
+      "@dreamerbird/camera-studio@1.9.7": "patches/@dreamerbird__camera-studio@1.9.7.patch"
+    },
     "onlyBuiltDependencies": [
       "better-sqlite3",
       "esbuild"
-    ],
-    "patchedDependencies": {
-      "@dreamerbird/camera-studio@1.9.3": "patches/@dreamerbird__camera-studio@1.9.3.patch"
-    }
+    ]
   }
 }
