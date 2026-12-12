@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Image as ImageIcon, VideoCamera } from '@phosphor-icons/react'
 import type { AssetStore, DramaSession, SceneId } from '@dreamloom/script-core'
-import { ReferencePicker, ReferencePickerCard } from '@/components/ReferencePicker'
+import { ReferencePicker, ReferencePickerCard, ReferenceSearch } from '@/components/ReferencePicker'
 import { VideoThumbnail } from '@/components/VideoThumbnail'
 import { Button } from '@/components/ui/button'
 import { DialogClose } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/i18n'
 import { listRollVideoPreviews, type RollVideoPreview } from '../videogen/api.js'
@@ -113,13 +112,10 @@ export function InteractiveVideoPicker({
       ]}
       source={source}
       onSourceChange={switchSource}
+      search={<ReferenceSearch label={labels.search} value={search} onChange={setSearch} />}
       browser={(
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <div className="shrink-0 border-b p-3">
-            <Input type="search" aria-label={labels.search} placeholder={labels.search}
-              value={search} onChange={(event) => setSearch(event.target.value)} />
-          </div>
-          <div key={source} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3">
+          <div key={source} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6">
             {productionStatus === 'loading' && <p role="status" className="mb-2 text-sm text-muted-foreground">{labels.projectLoading}</p>}
             {productionStatus === 'error' && (
               <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -141,7 +137,7 @@ export function InteractiveVideoPicker({
                 }}>{labels.retry}</Button>
               </div>
             ) : visible.length ? (
-              <ul aria-label={sourceLabel} className="grid grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fill,minmax(8rem,1fr))]">
+              <ul aria-label={sourceLabel} className="grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] sm:gap-x-4">
                 {visible.map(({ selection, detail }) => {
                   const { dramaId, assetId, title } = selection
                   const active = draft?.assetId === assetId && draft.dramaId === dramaId
@@ -151,7 +147,7 @@ export function InteractiveVideoPicker({
                       <ReferencePickerCard title={title ?? assetId} description={detail} selected={active}
                         onSelect={() => setDraft(selection)} thumbnailClassName="aspect-video"
                         thumbnail={<VideoThumbnail src={interactiveVideoUrl(ref, assetStore)} lazy />}>
-                        <span className="line-clamp-2 text-[11px] font-normal text-muted-foreground">{detail}</span>
+                        <span className="line-clamp-2 w-full px-0.5 text-xs break-words font-normal text-muted-foreground">{detail}</span>
                       </ReferencePickerCard>
                     </li>
                   )
@@ -166,7 +162,7 @@ export function InteractiveVideoPicker({
         </div>
       )}
       preview={draft && previewRef && (
-        <aside className="flex min-w-0 shrink-0 items-center gap-3 border-t bg-muted/20 p-3 sm:w-56 sm:flex-col sm:items-stretch sm:border-s sm:border-t-0 lg:w-88">
+        <aside className="flex min-w-0 shrink-0 items-center gap-3 bg-fill-subtle p-4 sm:w-56 sm:flex-col sm:items-stretch lg:w-88">
           <InteractiveVideoPreview key={previewRef} src={interactiveVideoUrl(previewRef, assetStore)}
             className="aspect-video max-h-56 w-1/2 max-w-52 sm:w-full sm:max-w-none" />
           <p className="min-w-0 truncate text-sm font-medium" title={draft.title ?? draft.assetId}>{draft.title ?? draft.assetId}</p>
@@ -174,8 +170,8 @@ export function InteractiveVideoPicker({
       )}
       footer={(
         <div className="flex justify-end gap-2">
-          <DialogClose size="sm">{labels.cancel}</DialogClose>
-          <Button size="sm" disabled={!draft} onClick={() => { if (draft) onSelect(draft) }}>{labels.confirm}</Button>
+          <DialogClose variant="ghost" className="px-4 text-muted-foreground">{labels.cancel}</DialogClose>
+          <Button className="px-5" disabled={!draft} onClick={() => { if (draft) onSelect(draft) }}>{labels.confirm}</Button>
         </div>
       )}
     />
