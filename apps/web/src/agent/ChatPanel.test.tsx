@@ -256,7 +256,7 @@ describe('ChatPanel', () => {
       controller.enqueue({ type: 'finish', finishReason: 'stop' })
       controller.close()
     })
-    expect(await screen.findByRole('button', { name: '继续发送队列' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: '重试' })).toBeInTheDocument()
     expect(screen.getByText('改用蓝色')).toBeInTheDocument()
   })
 
@@ -289,10 +289,12 @@ describe('ChatPanel', () => {
     fireEvent.keyDown(composer, { key: 'Enter' })
     fireEvent.change(composer, { target: { value: '检查对白' } })
     fireEvent.keyDown(composer, { key: 'Enter' })
-    const queue = screen.getByRole('region', { name: '消息队列' })
-    expect(within(queue).getAllByRole('listitem')).toHaveLength(3)
-    fireEvent.click(within(queue).getByRole('button', { name: '取消排队：跳过这条' }))
-    expect(within(queue).queryByText('跳过这条')).toBeNull()
+    const transcript = screen.getByTestId('dl-message-scroll')
+    expect(within(transcript).getByText('补充分镜')).toBeInTheDocument()
+    expect(within(transcript).getByText('跳过这条')).toBeInTheDocument()
+    expect(within(transcript).getByText('检查对白')).toBeInTheDocument()
+    fireEvent.click(within(transcript).getByRole('button', { name: '取消排队：跳过这条' }))
+    expect(within(transcript).queryByText('跳过这条')).toBeNull()
     expect(screen.getByRole('button', { name: '停止' })).toBeEnabled()
     expect(composer).toHaveValue('')
     expect(sent).toHaveLength(1)
@@ -341,7 +343,7 @@ describe('ChatPanel', () => {
     fireEvent.keyDown(composer, { key: 'Enter' })
     await act(async () => failTurn())
 
-    const resume = await screen.findByRole('button', { name: '继续发送队列' })
+    const resume = await screen.findByRole('button', { name: '重试' })
     expect(sent).toHaveLength(1)
     expect(screen.getByRole('button', { name: '继续' })).toBeEnabled()
     fireEvent.click(resume)
@@ -385,7 +387,7 @@ describe('ChatPanel', () => {
         />
       </AppRuntimeContext.Provider>,
     )
-    const resume = await screen.findByRole('button', { name: '继续发送队列' })
+    const resume = await screen.findByRole('button', { name: '重试' })
     expect(requests).toHaveLength(0)
     fireEvent.click(resume)
     await findAssistantText('附件已收到')
@@ -456,16 +458,17 @@ describe('ChatPanel', () => {
 
   test('recovers running state and updates the feed and Todo List until the turn finishes', async () => {
     let snapshot = {
-      running: true, version: 1,
+      running: true, version: 1, activeTurnId: 'recovered-turn',
       messages: restoredTranscript([{ id: 'scene', content: '摆放模型', status: 'in_progress' }], '开始搭建'),
     }
     const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), 'http://localhost')
       if (url.pathname.endsWith('/messages')) {
-        const { running, version, messages } = snapshot
+        const { running, version, messages, activeTurnId } = snapshot
         return jsonResponse(url.searchParams.get('afterVersion') === String(version)
-          ? { running, version } : { running, version, messages })
+          ? { running, version, activeTurnId } : { running, version, messages, activeTurnId })
       }
+      if (url.pathname.endsWith('/turns/recovered-turn/steer')) return new Response(null, { status: 204 })
       if (url.pathname.endsWith('/attachments')) return jsonResponse({ attachments: [] })
       if (url.pathname.endsWith('/agent/chat')) {
         expect(JSON.parse(String(init?.body)).messages[0].parts).toEqual([{ type: 'text', text: '切到下一场' }])
@@ -479,11 +482,12 @@ describe('ChatPanel', () => {
     const input = screen.getByPlaceholderText(/让梦马帮你/)
     fireEvent.change(input, { target: { value: '切到下一场' } })
     fireEvent.keyDown(input, { key: 'Enter' })
-    expect(within(screen.getByRole('region', { name: '消息队列' })).getByText('切到下一场')).toBeInTheDocument()
+    expect(within(screen.getByTestId('dl-message-scroll')).getByText('切到下一场')).toBeInTheDocument()
+    await waitFor(() => expect(fetchFn.mock.calls.some(([url]) => String(url).endsWith('/turns/recovered-turn/steer'))).toBe(true))
     expect(fetchFn.mock.calls.some(([url]) => String(url).endsWith('/agent/chat'))).toBe(false)
 
     snapshot = {
-      running: true, version: 2,
+      running: true, version: 2, activeTurnId: 'recovered-turn',
       messages: restoredTranscript([{ id: 'scene', content: '摆放模型', status: 'completed' }], '模型已摆好'),
     }
     expect(await findAssistantText('模型已摆好')).toBeInTheDocument()
@@ -491,7 +495,7 @@ describe('ChatPanel', () => {
     expect(stop).toHaveAccessibleName('停止')
 
     snapshot = { ...snapshot, running: false }
-    expect(await findAssistantText('下一场已开始')).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('button', { name: '停止' })).not.toBeInTheDocument())
     expect(input).toHaveValue('')
     expect(screen.queryByRole('button', { name: /任务计划/ })).not.toBeInTheDocument()
   })

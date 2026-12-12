@@ -20,7 +20,6 @@ import type { AgentClientConfig, AgentModelSelection, AgentProviderCatalog, Agen
 import { deleteAgentAttachment, listAgentAttachments, uploadAgentAttachment } from './attachment-api.js'
 import type { AgentAttachmentDto, DraftAttachment } from './attachment-api.js'
 import { AttachmentChips } from './AttachmentChips.js'
-import { ChatMessageQueue } from './ChatMessageQueue.js'
 import type { ChatQueueStore, QueuedChatMessage } from './ChatMessageQueue.js'
 import { DramaResourceTagGroup } from './DramaResourceTag.js'
 import { ChangeCard } from './activity/ChangeCard.js'
@@ -319,7 +318,7 @@ function ChatSurface({
     queuedSessions?.get(getCurrentSessionId() ?? '') ?? [],
   )
   const [sendingQueueId, setSendingQueueId] = useState<string | null>(null)
-  const [activeTurnId, setActiveTurnId] = useState<string | null>(null)
+  const [activeTurnId, setActiveTurnId] = useState<string | null>(initialTranscript.activeTurnId ?? null)
   const hasSteered = useRef(false)
   const [steeredMessages, setSteeredMessages] = useState<SteeringInsertion[]>([])
   const [queueUploadFailed, setQueueUploadFailed] = useState<string | null>(null)
@@ -541,6 +540,7 @@ function ChatSurface({
         const signal = AbortSignal.any([refresh.signal, AbortSignal.timeout(SESSION_READ_TIMEOUT_MS)])
         const snapshot = await refreshAgentMessages(agent, sessionId, transcriptVersion.current, signal)
         if (refresh.signal.aborted) return
+        setActiveTurnId(snapshot.running ? snapshot.activeTurnId ?? null : null)
         if (snapshot.running !== undefined && snapshot.messages) {
           const snapshotUser = snapshot.messages[latestUserIndex(snapshot.messages)]
           const pending = pendingEdit.current?.message
@@ -707,7 +707,7 @@ function ChatSurface({
   const enqueueMessage = useCallback((message: Pick<QueuedChatMessage, 'parts' | 'files' | 'references'>) => {
     const id = createId('message')
     const context = readRequestContext().catch(() => contextText)
-    if (activeTurnId) {
+    if (busy || activeTurnId) {
       const outgoing: UIMessage = {
         id, role: 'user', parts: message.parts,
         ...(message.references?.length ? { metadata: { references: message.references } } : {}),
@@ -775,6 +775,7 @@ function ChatSurface({
         await steerAgentTurn(agent, sessionId, activeTurnId, outgoing)
         setQueuedMessages((previous) => previous.filter((item) => item.id !== message.id))
       } else {
+        setSteeredMessages((previous) => previous.filter((entry) => entry.message.id !== message.id))
         setQueuedMessages((previous) => previous.filter((item) => item.id !== message.id))
         const sent = chat.sendMessage(outgoing, { metadata: { context: message.context } })
         sendingQueue.current = null
@@ -783,7 +784,6 @@ function ChatSurface({
       }
     } catch {
       if (!mounted.current) return
-      setSteeredMessages((previous) => previous.filter((entry) => entry.message.id !== message.id))
       setQueueUploadFailed(message.id)
       toast.error(t(activeTurnId && message.waitForPreviousTurn ? 'agent.chat.steerFailed' : 'agent.chat.attachmentUploadFailed'))
     } finally {
@@ -801,6 +801,7 @@ function ChatSurface({
   }, [activeTurnId, busy, modelBlocked, nextQueued, queueNeedsResume, sendQueuedMessage])
 
   function removeQueuedMessage(message: QueuedChatMessage) {
+    setSteeredMessages((previous) => previous.filter((entry) => entry.message.id !== message.id))
     setQueuedMessages((previous) => previous.filter((item) => item.id !== message.id))
     const urls = new Set(message.parts.flatMap((part) => part.type === 'file' ? [part.url] : []))
     const restored = [
@@ -817,11 +818,21 @@ function ChatSurface({
   // 成功工具调用后派生结果 ref(幂等),
   // 不在渲染期 setMessages、也不会随每个 delta 递归追加。
   const visibleMessages = open ? chat.messages : NO_VISIBLE_MESSAGES
-  const displayedMessages = useMemo(
-    () => insertSteeringMessages(visibleMessages, steeredMessages).map((message) =>
-      withToolResourceRefParts(withoutDiscardedModelAttempts(message), runtime, t, scriptRevision)),
-    [visibleMessages, steeredMessages, runtime, t, scriptRevision],
-  )
+  const displayedMessages = useMemo(() => {
+    const insertions = [...steeredMessages]
+    for (const queued of queuedMessages) {
+      if (insertions.some(({ message }) => message.id === queued.id)) continue
+      const message: UIMessage = {
+        id: queued.id, role: 'user', parts: queued.parts,
+        ...(queued.references?.length ? { metadata: { references: queued.references } } : {}),
+      }
+      insertions.push(steeringInsertion(visibleMessages, message) ?? {
+        message, anchorId: '', position: { index: 0, offset: 0 },
+      })
+    }
+    return insertSteeringMessages(visibleMessages, insertions).map((message) =>
+      withToolResourceRefParts(withoutDiscardedModelAttempts(message), runtime, t, scriptRevision))
+  }, [visibleMessages, steeredMessages, queuedMessages, runtime, t, scriptRevision])
   const todoList = useMemo(() => latestTodoListSnapshot(displayedMessages), [displayedMessages])
 
   const continueAfterBudget = useCallback(() => {
@@ -1375,7 +1386,22 @@ function ChatSurface({
             onContinueBudget={continueAfterBudget}
             renderAfterMessage={(message) => {
               const batches = changeFeeds.byMessageId.get(message.id)
-              return batches ? renderChangeFeed(batches, message.id) : null
+              const queued = queuedMessages.find((item) => item.id === message.id)
+              return <>
+                {batches && renderChangeFeed(batches, message.id)}
+                {queued && (
+                  <div className="flex justify-end gap-2">
+                    {queueNeedsResume && queued.id === nextQueued?.id && (
+                      <Button type="button" variant="ghost" size="xs" onClick={() => void sendQueuedMessage(queued)}>
+                        {t('common.retry')}
+                      </Button>
+                    )}
+                    <Button type="button" variant="ghost" size="xs" aria-label={t('agent.chat.cancelQueuedMessage', { message: queued.parts.find((part) => part.type === 'text')?.text || queued.files?.[0]?.file.name || t('agent.chat.attachmentFallback') })} disabled={sendingQueueId === queued.id} onClick={() => removeQueuedMessage(queued)}>
+                      {t('common.cancel')}
+                    </Button>
+                  </div>
+                )}
+              </>
             }}
             afterMessages={
               changeFeeds.tail.length > 0 ? renderChangeFeed(changeFeeds.tail) : undefined
@@ -1390,18 +1416,6 @@ function ChatSurface({
             todos={todoList}
             streaming={running}
             className="mb-2"
-          />
-        )}
-        {nextQueued && queuedMessages.some((item) => !steeredMessages.some((entry) => entry.message.id === item.id)) && (
-          <ChatMessageQueue
-            messages={queuedMessages.filter((item) => !steeredMessages.some((entry) => entry.message.id === item.id))}
-            preparingId={sendingQueueId}
-            paused={!busy && !modelBlocked && queueNeedsResume}
-            onRemove={removeQueuedMessage}
-            onResume={() => {
-              textareaRef.current?.focus()
-              void sendQueuedMessage(nextQueued)
-            }}
           />
         )}
         <div

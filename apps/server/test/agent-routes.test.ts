@@ -204,7 +204,7 @@ async function openTwoStepChat(mode: 'plain' | 'script' | 'todo' = 'plain') {
       }
       expect(events).toContain(marker)
     },
-    async snapshot(afterVersion?: number): Promise<{ messages: UIMessage[]; running: boolean; version: number }> {
+    async snapshot(afterVersion?: number): Promise<{ messages: UIMessage[]; running: boolean; version: number; activeTurnId?: string }> {
       const query = afterVersion === undefined ? '' : `?afterVersion=${afterVersion}`
       return (await local.inject({ url: `${base}/sessions/${session.id}/messages${query}` })).json()
     },
@@ -241,10 +241,10 @@ async function openTwoStepChat(mode: 'plain' | 'script' | 'todo' = 'plain') {
       })
       return { response, accepted: followUpAccepted, disconnect: () => transport.abort() }
     },
-    steer() {
+    steer(turnId = connection.turnId) {
       const response = Promise.resolve(local.inject({
         method: 'POST',
-        url: `${base}/sessions/${session.id}/turns/${connection.turnId}/steer`,
+        url: `${base}/sessions/${session.id}/turns/${turnId}/steer`,
         payload: { message: { id: 'steered-user', role: 'user', parts: [{ type: 'text', text: 'Change direction' }] } },
       }))
       return { response, accepted: steerAccepted }
@@ -381,26 +381,31 @@ describe('agent routes', () => {
       expect((await chat.sessions()).sessions).toContainEqual(
         expect.objectContaining({ id: chat.sessionId, running: true }),
       )
-      expect(await chat.snapshot(version)).toEqual({ running: true, version })
+      const snapshot = await chat.snapshot(version)
+      expect(snapshot).toEqual({ running: true, version, activeTurnId: expect.any(String) })
       expect(checkpoint[1]?.parts).toContainEqual(expect.objectContaining({
         type: 'tool-write_todos', toolCallId: 'todo-create', state: 'output-available', output: { todos: firstTodos },
       }))
       expect(checkpoint[1]?.parts).not.toContainEqual(expect.objectContaining({ toolCallId: 'todo-update' }))
 
       expect(chat.secondStepAborted()).toBe(false)
+      const steer = chat.steer(snapshot.activeTurnId)
+      await steer.accepted
       chat.finish()
+      expect((await steer.response).statusCode).toBe(204)
 
       await expect.poll(() => chat.snapshot(version)).toMatchObject({
         running: false,
-        messages: [
-          { id: checkpoint[0]!.id },
-          {
+        messages: expect.arrayContaining([
+          expect.objectContaining({ id: checkpoint[0]!.id }),
+          expect.objectContaining({
             id: checkpoint[1]!.id,
             parts: expect.arrayContaining([expect.objectContaining({
               type: 'tool-write_todos', toolCallId: 'todo-update', state: 'output-available', output: { todos: updatedTodos },
             })]),
-          },
-        ],
+          }),
+          expect.objectContaining({ id: 'steered-user' }),
+        ]),
       })
       expect(await chat.runningSessionId()).toBeNull()
       expect((await chat.sessions()).sessions).toContainEqual(

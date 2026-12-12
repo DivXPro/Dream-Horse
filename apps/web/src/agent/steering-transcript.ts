@@ -38,8 +38,10 @@ function sliceParts(parts: UIMessage['parts'], start: Position, end: Position): 
 }
 
 export function insertSteeringMessages(messages: UIMessage[], insertions: SteeringInsertion[]): UIMessage[] {
-  return messages.flatMap((message) => {
-    const entries = insertions.filter((entry) => entry.anchorId === message.id)
+  const messageIds = new Set(messages.map(({ id }) => id))
+  const pending = insertions.filter((entry) => !messageIds.has(entry.message.id))
+  const result = messages.flatMap((message) => {
+    const entries = pending.filter((entry) => entry.anchorId === message.id)
     if (!entries.length) return [message]
     if (message.role !== 'assistant') return [message, ...entries.map((entry) => entry.message)]
     const result: UIMessage[] = []
@@ -55,4 +57,5 @@ export function insertSteeringMessages(messages: UIMessage[], insertions: Steeri
     if (parts.length) result.push({ ...message, id: segment === 0 ? message.id : `${message.id}-live-${segment + 1}`, parts })
     return result
   })
+  return [...result, ...pending.filter((entry) => !messageIds.has(entry.anchorId)).map((entry) => entry.message)]
 }

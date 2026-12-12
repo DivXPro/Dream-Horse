@@ -370,10 +370,12 @@ export function agentRoutes(
     if (!transcript) {
       return reply.code(404).send({ error: { code: 'SESSION_NOT_FOUND', message: 'agent session not found' } })
     }
-    const running = runningBeforeRead || activeTurns.has(key)
+    const turns = activeTurns.get(key)
+    const running = runningBeforeRead || Boolean(turns?.size)
+    const activeTurnId = turns?.size === 1 ? turns.keys().next().value : undefined
     const { messages, version } = transcript
     return reply.header('etag', `"${version}"`).header('cache-control', 'no-store')
-      .send({ messages: afterVersion === version ? undefined : messages, running, version })
+      .send({ messages: afterVersion === version ? undefined : messages, running, version, activeTurnId })
   })
 
   // PUT /api/dramas/:dramaId/agent/sessions/:sessionId/messages

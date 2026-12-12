@@ -44,7 +44,7 @@ export type AgentSessionPatch = {
   modelSelection?: AgentModelSelection | null
 }
 
-type AgentMessageState = { running?: boolean; version?: number }
+type AgentMessageState = { running?: boolean; version?: number; activeTurnId?: string }
 
 function agentUrl(cfg: AgentClientConfig, path: string): string {
   return `${cfg.baseUrl}/dramas/${encodeURIComponent(cfg.dramaId)}/agent${path}`
