@@ -586,7 +586,6 @@ export function StoryboardCanvasView({
                           imageGen: {
                             state: imageJobs.stateForRef(shot.id),
                             generate: () => generateShotImage(shot),
-                            advanced: () => setAdvancedShotId(shot.id),
                             canGenerate: imageModelCanGenerate(resolvedModel),
                             modelPicker: (
                               <ImageModelControl
@@ -598,6 +597,10 @@ export function StoryboardCanvasView({
                                   if (latest) session.upsertShot({ ...latest, modelSelection })
                                 }}
                                 disabled={imageJobs.stateForRef(shot.id).activeJob != null}
+                                advancedAction={{
+                                  onSelect: () => setAdvancedShotId(shot.id),
+                                  disabled: imageJobs.stateForRef(shot.id).activeJob != null,
+                                }}
                                 testId={`canvas-shot-model-${shot.id}`}
                               />
                             ),

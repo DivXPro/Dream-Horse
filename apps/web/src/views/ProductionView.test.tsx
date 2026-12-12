@@ -990,7 +990,9 @@ test('分镜高级生成选择并排序参考图后提交模型、提示词和�
   ))
 
   const card = await screen.findByTestId(`canvas-card-${shot.id}`)
-  fireEvent.click(within(card).getByRole('button', { name: '高级生成' }))
+  expect(within(card).queryByRole('button', { name: '高级生成' })).not.toBeInTheDocument()
+  fireEvent.click(await within(card).findByRole('button', { name: '选择模型' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '高级生成' }))
   const dialog = await screen.findByRole('dialog', { name: '高级生成' })
   await waitFor(() => expect(within(dialog).getAllByLabelText('参考图').some((element) => element.textContent?.endsWith('/3'))).toBe(true))
   fireEvent.change(within(dialog).getByRole('textbox', { name: '描述' }), { target: { value: '黄昏的码头' } })
