@@ -6584,6 +6584,8 @@ describe('ProductionView 摄影棚与视频', () => {
       await chooseProductionAddAction('stage')
       fireEvent.click(await screen.findByRole('button', { name: '大厅预演' }))
       const card = await screen.findByTestId('flow-stage-node-stage_hall')
+      expect(card.querySelector('img')).toHaveAttribute('src', '/api/dramas/drama_test/scenes3d/stage_hall/cover')
+      fireEvent.error(card.querySelector('img')!)
       expect(card.querySelector('img')).toHaveAttribute('src', '/production/studio-scene.svg')
       const shoot = screen.getByTestId(`flow-shoot-node-${roll.id}`)
       expect(card).toHaveStyle({ width: shoot.style.width })

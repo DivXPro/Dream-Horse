@@ -521,7 +521,13 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
                 {route.name === 'props' && <PropsView />}
                 {route.name === 'worldbuilding' && <WorldbuildingView />}
                 {route.name === 'production' && <ProductionView />}
-                {route.name === 'stageDrama' && <DramaStageView dramaId={route.dramaId ?? dramaId ?? ''} />}
+                {route.name === 'stageDrama' && (
+                  <DramaStageView
+                    dramaId={route.dramaId ?? dramaId ?? ''}
+                    entityStore={entityStore}
+                    assetStore={runtime?.assetStore}
+                  />
+                )}
               </main>
               {/* ScriptView 将顶部 Panel 下方的右侧操作栏 portal 到此 flex sibling。 */}
               <div className="contents" data-info-panel-slot />

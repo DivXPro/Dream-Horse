@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import type { StageSceneDocument, StageSceneSummary } from '@dreamloom/script-core'
+import { createMemoryEntityStore, type SetId, type StageSceneDocument, type StageSceneSummary } from '@dreamloom/script-core'
 import { DramaStageView } from './DramaStageView.js'
 import { StageGlobalView } from './StageGlobalView.js'
 import {
@@ -102,6 +102,37 @@ test.each([
 })
 
 describe('DramaStageView', () => {
+  test('shows set names on the corresponding scene cards as bindings change', async () => {
+    const otherScene = { ...scene, id: 'scene_2', name: '候船厅' }
+    vi.mocked(listStageScenes).mockResolvedValue([{ ...scene, coverVersion: 'render1' }, otherScene])
+    const entityStore = createMemoryEntityStore()
+    const ferrySet = 'set_ferry' as SetId
+    const entranceSet = 'set_entrance' as SetId
+    const assetStore = { url: (id: string) => '/assets/' + id, upload: vi.fn() }
+    entityStore.upsertSet({ id: ferrySet, name: '客运码头', createdAt: 1, stageSceneId: scene.id, imageAssetId: 'dock' })
+    entityStore.upsertSet({ id: entranceSet, name: '售票区', createdAt: 2, stageSceneId: scene.id })
+    render(<DramaStageView dramaId="w1" entityStore={entityStore} assetStore={assetStore} />)
+
+    const dock = await screen.findByRole('button', { name: '打开场景 码头夜景' })
+    const waitingRoom = screen.getByRole('button', { name: '打开场景 候船厅' })
+    expect(dock).toHaveAccessibleDescription('布景 · 客运码头和售票区')
+    const renderedCover = within(dock).getByAltText('')
+    expect(renderedCover).toHaveAttribute('src', '/api/dramas/w1/scenes3d/scene_1/cover?v=render1')
+    fireEvent.error(renderedCover)
+    expect(within(dock).getByAltText('客运码头 · 堪景图')).toHaveAttribute('src', '/assets/dock')
+    expect(waitingRoom).not.toHaveAccessibleDescription()
+
+    act(() => {
+      entityStore.bindSetStage(ferrySet, otherScene.id)
+      entityStore.bindSetStage(entranceSet, null)
+    })
+    expect(dock).not.toHaveAccessibleDescription()
+    expect(within(dock).queryByAltText('客运码头 · 堪景图')).not.toBeInTheDocument()
+    expect(waitingRoom).toHaveAccessibleDescription('布景 · 客运码头')
+    fireEvent.error(within(waitingRoom).getByAltText('客运码头 · 堪景图'))
+    expect(within(waitingRoom).getByAltText('')).toHaveAttribute('src', '/production/studio-scene.svg')
+  })
+
   test('creates a scene through the dialog and shows the returned catalog item', async () => {
     vi.mocked(listStageScenes).mockResolvedValueOnce([]).mockResolvedValueOnce([scene])
     vi.mocked(createStageScene).mockResolvedValue(document)
@@ -215,7 +246,7 @@ describe('StageGlobalView', () => {
     render(<StageGlobalView dramas={dramas} />)
 
     const importButton = await screen.findByRole('button', { name: '导入场景 公共码头' })
-    expect(screen.getByRole('list', { name: '全局场景列表' })).toHaveClass('catalog-card-grid')
+    expect(screen.getByRole('list', { name: '全局场景列表' })).toContainElement(importButton)
     fireEvent.click(importButton)
     const dialog = await screen.findByRole('dialog', { name: '导入场景到项目' })
     fireEvent.click(within(dialog).getByRole('combobox', { name: '目标项目' }))

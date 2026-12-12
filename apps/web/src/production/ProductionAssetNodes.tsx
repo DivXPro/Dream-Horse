@@ -6,6 +6,7 @@ import { useHashRoute } from '../router.js'
 import { useAppRuntime } from '../runtime.js'
 import { useProductionFlow } from './flow-context.js'
 import { STAGE_EXPORT_HANDLE } from './flow-model.js'
+import { StageCoverImage } from '../stage/StageCoverImage.js'
 import { NodeMediaAction } from './NodeMediaAction.js'
 import { imageSizeForAspectRatio, productionPreviewWidth } from './reference-config.js'
 
@@ -14,11 +15,12 @@ const stageCardWidth = productionPreviewWidth(imageSizeForAspectRatio('16:9'))
 export function StageFlowNode() {
   const { t } = useTranslation()
   const id = useNodeId()
-  const { dramaId } = useAppRuntime()
+  const { dramaId, assetStore, entityStore } = useAppRuntime()
   const { navigate } = useHashRoute()
   const { currentRoll: { roll } } = useProductionFlow()
   const stage = roll.stageNodes?.find((node) => `stage:${node.id}` === id)
   if (!stage) return null
+  const scout = entityStore.getSets().find((set) => set.stageSceneId === stage.id && set.imageAssetId)
 
   return (
     <div className="group/flow" style={{ width: stageCardWidth }} data-testid={`flow-stage-node-${stage.id}`}>
@@ -35,14 +37,15 @@ export function StageFlowNode() {
           data-testid={`flow-stage-preview-${stage.id}`}
           className="relative isolate aspect-video w-full overflow-hidden rounded-[calc(1.5rem-1px)]"
         >
-          <img
-            src="/production/studio-scene.svg"
-            alt=""
-            width={110}
-            height={110}
-            draggable={false}
-            className="pointer-events-none absolute inset-0 size-full object-contain p-3 opacity-60"
-          />
+          <StageCoverImage
+            dramaId={dramaId}
+            sceneId={stage.id}
+            scout={scout?.imageAssetId ? { url: assetStore.url(scout.imageAssetId), name: scout.name } : undefined}
+            className="absolute inset-0 size-full object-cover"
+          >
+            <img src="/production/studio-scene.svg" alt="" draggable={false}
+              className="pointer-events-none absolute inset-0 size-full object-contain p-3 opacity-60" />
+          </StageCoverImage>
           <NodeMediaAction
             label={t('production.media.openStage', { name: stage.name })}
             testId={`flow-stage-open-${stage.id}`}

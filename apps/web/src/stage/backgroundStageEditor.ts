@@ -9,17 +9,26 @@ import { listenForDesktopCameraAgent } from './desktopCameraAgent.js'
 import { createHttpLibrarySource } from './httpLibrarySource.js'
 import { createIsolatedStageRenderer } from './isolatedStageRenderer.js'
 import { mountStageStudio } from './mountStageStudio.js'
+import { createSceneCover } from './sceneCover.js'
 
 export async function installBackgroundStageEditor(ipc: CameraIpc) {
-  const { projectId, dramaId, initialState, name } = await ipc.loadBackgroundScene()
+  const snapshot = await ipc.loadBackgroundScene()
+  const { projectId, dramaId, initialState, name } = snapshot
   const sceneId = projectId.slice('stage:'.length)
   const libraryBaseUrl = appConfig.apiBase.replace(/\/api\/?$/, '')
   const library = createHttpLibrarySource({ dramaId, baseUrl: libraryBaseUrl })
   const container = document.getElementById('root')!
   container.style.height = '100vh'
+  const cover = createSceneCover({ sceneId, dramaId, libraryBaseUrl, container, editor: () => null }, snapshot)
   const mounted = mountStageStudio(container, {
     project: projectId,
-    state: { initialState, throttleMs: 0, onStateChange: (state) => ipc.saveScene({ projectId, state }) },
+    state: {
+      initialState, throttleMs: 0,
+      async onStateChange(state) {
+        const revision = await ipc.saveScene({ projectId, state })
+        cover.saved(state, revision)
+      },
+    },
     sync: false,
     storage: library,
     assets: { baseUrl: CAMERA_CATALOG_URL, includeBuiltinPoses: false },

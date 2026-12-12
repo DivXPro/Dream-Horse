@@ -32,6 +32,7 @@ export interface EntityStore extends EntityDictionary {
   readonly ready: Promise<void>
   /** Attach an uploaded asset without resubmitting the rest of the set. */
   replaceSetImage(id: SetId, kind: SetImageKind, assetId: string): void | Promise<void>
+  bindSetStage(id: SetId, sceneId: string | null): void | Promise<void>
   /** HTTP stores expose persistence for callers that need to sequence related writes. */
   upsertCharacter(character: Character): void | Promise<void>
   upsertSet(set: Set): void | Promise<void>
@@ -84,6 +85,13 @@ export function createMemoryEntityStore(seed?: Partial<EntitySeed>): EntityStore
       const next = applySetImageReplacement(current, kind, assetId)
       if (next === current) return
       sets.set(id, next)
+      notify()
+    },
+    bindSetStage(id, sceneId) {
+      const current = sets.get(id)
+      if (!current) return
+      const { stageSceneId: _previous, ...set } = current
+      sets.set(id, sceneId === null ? set : { ...set, stageSceneId: sceneId })
       notify()
     },
     getWorldbuildingSettings: () => [...worldbuildingSettings.values()],

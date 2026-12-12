@@ -23,7 +23,7 @@ beforeAll(async () => {
   assetsDir = mkdtempSync(join(tmpdir(), 'dreamloom-test-assets-'))
   storage = createLocalObjectStorage(assetsDir)
   app = await buildServer({ dbPath: ':memory:', assetStorage: storage })
-  await registerTestDramas(app, ['w1', 'w-iso', 'w-other', 'w-pk', 'w-reap', 'w-styling'])
+  await registerTestDramas(app, ['w1', 'w-iso', 'w-other', 'w-pk', 'w-reap', 'w-styling', 'w-set-stage'])
 })
 afterAll(async () => {
   await app.close()
@@ -53,6 +53,36 @@ const set = {
   multiViewAssetId: 'asset_multi_view',
   createdAt: 2000,
 }
+
+test('set stage bindings are drama-scoped and survive ordinary set edits', async () => {
+  const root = '/api/dramas/w-set-stage'
+  const setBody = { ...set, id: 'loc_stage_binding' }
+  const setUrl = `${root}/sets/${setBody.id}`
+  const createStage = async (dramaRoot: string, name: string) => {
+    const created = await app.inject({ method: 'POST', url: `${dramaRoot}/scenes3d`, payload: { name } })
+    expect(created.statusCode).toBe(201)
+    return created.json().scene.id as string
+  }
+  const readSet = async () => (await app.inject({ method: 'GET', url: `${root}/sets` }))
+    .json().sets.find((entry: { id: string }) => entry.id === setBody.id)
+  const bind = (sceneId: string | null) => app.inject({ method: 'PUT', url: `${setUrl}/stage`, payload: { sceneId } })
+
+  expect((await app.inject({ method: 'PUT', url: setUrl, payload: setBody })).statusCode).toBe(204)
+  const sceneId = await createStage(root, '码头摄影棚')
+  const foreignId = await createStage('/api/dramas/w-other', '别的剧目的摄影棚')
+  expect((await bind(sceneId)).statusCode).toBe(204)
+  expect((await bind(foreignId)).statusCode).toBe(404)
+  expect((await app.inject({ method: 'PUT', url: setUrl, payload: { ...setBody, name: '码头改名' } })).statusCode).toBe(204)
+  expect(await readSet()).toEqual({ ...setBody, name: '码头改名', stageSceneId: sceneId })
+
+  expect((await bind(null)).statusCode).toBe(204)
+  expect(await readSet()).not.toHaveProperty('stageSceneId')
+  expect((await app.inject({ method: 'GET', url: `${root}/scenes3d/${sceneId}` })).statusCode).toBe(200)
+
+  expect((await bind(sceneId)).statusCode).toBe(204)
+  expect((await app.inject({ method: 'DELETE', url: `${root}/scenes3d/${sceneId}` })).statusCode).toBe(204)
+  expect(await readSet()).toEqual({ ...setBody, name: '码头改名' })
+})
 
 const worldbuildingSetting = {
   id: 'world_1',

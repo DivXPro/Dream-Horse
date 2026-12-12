@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
-import { and, asc, eq, inArray } from 'drizzle-orm'
+import { and, asc, eq, exists, inArray } from 'drizzle-orm'
+import { z } from 'zod'
 import { CharacterLookSchema, CharacterSchema, SetSchema, PropSchema, WorldbuildingSettingSchema, setImageSourceChanges } from '@dreamloom/script-core'
 import type { Character, EntityRelation, ReplaceEntityImageCommand, Set, Prop, WorldbuildingSetting } from '@dreamloom/script-core'
 import {
@@ -8,6 +9,7 @@ import {
   characterLooks,
   characterRelations,
   characters,
+  scene3dScenes,
   setRelations,
   sets,
   props,
@@ -26,6 +28,7 @@ import { recordEntityImageVersions, removeEntityImageHistory, removeEntityImageV
 import { createAssetReaper } from '../storage/reap.js'
 import type { EntityChangeKind } from '../realtime/event-bus.js'
 import { requireTenant } from '../tenancy.js'
+import { stageCloneVisible } from '../stage/blobs.js'
 
 function invalidBody(reply: FastifyReply, message: string) {
   return reply.code(400).send({ error: { code: 'INVALID_BODY', message } })
@@ -69,6 +72,7 @@ function setToDto(row: SetRow): Set {
     ...(row.imageAssetId != null ? { imageAssetId: row.imageAssetId } : {}),
     ...(row.topViewAssetId != null ? { topViewAssetId: row.topViewAssetId } : {}),
     ...(row.multiViewAssetId != null ? { multiViewAssetId: row.multiViewAssetId } : {}),
+    ...(row.stageSceneId != null ? { stageSceneId: row.stageSceneId } : {}),
     ...(row.groupName != null ? { groupName: row.groupName } : {}),
     createdAt: row.createdAt,
   }
@@ -540,6 +544,25 @@ export function entityRoutes(app: FastifyInstance) {
       .where(eq(sets.dramaId, dramaId))
       .orderBy(asc(sets.createdAt))
     return { sets: rows.map(setToDto) }
+  })
+
+  app.put('/api/dramas/:dramaId/sets/:id/stage', async (request, reply) => {
+    const { dramaId, id } = request.params as { dramaId: string; id: string }
+    const parsed = z.object({ sceneId: z.string().min(1).max(128).nullable() }).strict().safeParse(request.body)
+    if (!parsed.success) return invalidBody(reply, 'invalid set stage binding')
+    const { sceneId } = parsed.data
+    const visibleScene = sceneId === null ? undefined : exists(db.select({ id: scene3dScenes.id }).from(scene3dScenes).where(and(
+      eq(scene3dScenes.id, sceneId),
+      eq(scene3dScenes.dramaId, dramaId),
+      eq(scene3dScenes.scope, 'drama'),
+      stageCloneVisible(db, scene3dScenes.cloneGroupId),
+    )))
+    const [updated] = await db.update(sets).set({ stageSceneId: sceneId, updatedAt: Date.now() })
+      .where(and(eq(sets.id, id), eq(sets.dramaId, dramaId), visibleScene))
+      .returning({ id: sets.id })
+    if (!updated) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'set or scene not found' } })
+    publishChanged(request, ['sets'])
+    return reply.code(204).send()
   })
 
   // PUT /api/dramas/:dramaId/sets/:id (upsert, body is full Set)

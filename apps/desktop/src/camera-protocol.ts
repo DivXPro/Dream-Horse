@@ -13,7 +13,13 @@ import {
 } from '@dreamloom/script-core/camera-agent'
 
 export type SceneAddress = { dramaId: string; projectId: string }
-export type CameraSceneSnapshot = { initialState: unknown; name: string }
+export type CameraSceneSnapshot = {
+  initialState: unknown
+  name: string
+  revision: number
+  coverVersion?: string
+  coverLocked?: boolean
+}
 export type CameraSave = { projectId: string; state: unknown }
 export type CameraExport = {
   projectId: string
@@ -59,7 +65,7 @@ export type CameraIpc = {
   editorMounted(input: { projectId: string; revision: number }): Promise<void>
   prepareSceneClose(input: { projectId: string }): Promise<void>
   cancelSceneClose(input: { projectId: string }): Promise<void>
-  saveScene(scene: CameraSave): Promise<void>
+  saveScene(scene: CameraSave): Promise<number>
   saveExport(output: CameraExport): Promise<void>
   saveAgentExport(id: number, output: CameraExport): Promise<CameraExportReceipt>
   generateFormaModel(id: number): Promise<FormaModelOutput>

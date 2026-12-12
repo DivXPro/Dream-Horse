@@ -24,6 +24,7 @@ import { errorText } from '../i18n/ui-error.js'
 import { EntityCard } from './EntityCardGrid.js'
 import type { EntityCardItem } from './EntityCardGrid.js'
 import { EntityEditDrawer } from './EntityEditDrawer.js'
+import { SetStageBinding } from './SetStageBinding.js'
 import { avatarPrompt } from './entityPrompts.js'
 import { useAppRuntime } from '../runtime.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
@@ -169,27 +170,11 @@ export function EntityCardById(props: EntityCardByIdProps) {
     })
   }
 
-  const submitMultiView = (target: Set) => {
-    void generateSet(target, 'multi_view').catch((error: unknown) => {
-      toast.error(t('script.mentionCard.multiViewSubmitFailed'), {
-        description: error instanceof Error ? errorText(error, t) : t('script.mentionCard.retryLater'),
-      })
-    })
-  }
-
   const deleteTopView = (target: Set) => {
     const current = entityStore.getSet(target.id)
     if (!current) return
     const next = { ...current }
     delete next.topViewAssetId
-    entityStore.upsertSet(next)
-  }
-
-  const deleteMultiView = (target: Set) => {
-    const current = entityStore.getSet(target.id)
-    if (!current) return
-    const next = { ...current }
-    delete next.multiViewAssetId
     entityStore.upsertSet(next)
   }
 
@@ -285,10 +270,11 @@ export function EntityCardById(props: EntityCardByIdProps) {
         ],
         placeholderVariant: 'icon',
         placeholderIcon: Park,
+        stage: <SetStageBinding setId={set.id} sceneId={set.stageSceneId} />,
         ...(set.imageAssetId !== undefined
           ? { imageUrl: assetStore.url(set.imageAssetId) }
           : {}),
-        ...((imageGen && set.imageAssetId) || set.topViewAssetId || set.multiViewAssetId
+        ...((imageGen && set.imageAssetId) || set.topViewAssetId
           ? {
               topView: {
                 ...(set.topViewAssetId !== undefined
@@ -298,16 +284,6 @@ export function EntityCardById(props: EntityCardByIdProps) {
                 onUpload: (file: File) => uploadSetImage(set.id, 'top_view', file),
                 ...(set.topViewAssetId !== undefined
                   ? { onDelete: () => deleteTopView(set) }
-                  : {}),
-              },
-              multiView: {
-                ...(set.multiViewAssetId !== undefined
-                  ? { imageUrl: assetStore.url(set.multiViewAssetId) }
-                  : {}),
-                ...(imageGen && set.imageAssetId ? { onGenerate: () => submitMultiView(set) } : {}),
-                onUpload: (file: File) => uploadSetImage(set.id, 'multi_view', file),
-                ...(set.multiViewAssetId !== undefined
-                  ? { onDelete: () => deleteMultiView(set) }
                   : {}),
               },
             }
@@ -320,11 +296,6 @@ export function EntityCardById(props: EntityCardByIdProps) {
                 onRetry: () => {
                   const failedJob = stateForRef(set.id).failedJob
                   if (
-                    failedJob?.request.binding?.entity === 'set' &&
-                    failedJob.request.binding.field === 'multiViewAssetId'
-                  ) {
-                    submitMultiView(set)
-                  } else if (
                     failedJob?.request.binding?.entity === 'set' &&
                     failedJob.request.binding.field === 'topViewAssetId'
                   ) {

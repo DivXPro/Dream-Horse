@@ -211,6 +211,19 @@ export function createHttpEntityStore(
     getProp: props.get,
     upsertCharacter: characters.upsert,
     upsertSet: sets.upsert,
+    async bindSetStage(id, sceneId) {
+      const current = sets.get(id)
+      if (!current) return
+      const { stageSceneId: _previous, ...set } = current
+      const next = sceneId === null ? set : { ...set, stageSceneId: sceneId }
+      try {
+        await sets.write(id, next, () => send('PUT', `/sets/${encodeURIComponent(id)}/stage`, { sceneId }))
+      } finally {
+        // Ordinary set writes can overlap a binding change and leave an optimistic copy in the cache.
+        await Promise.allSettled(sets.pending(id))
+        await refresh(['sets']).catch(() => {})
+      }
+    },
     async replaceSetImage(id, kind, assetId) {
       const current = sets.get(id)
       const next = current && applySetImageReplacement(current, kind, assetId)

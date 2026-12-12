@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useId, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { Copy, Cube as Box, DotsThree as MoreHorizontal, Pencil, Plus, ArrowSquareOut as SquareArrowOutUpRight, Trash as Trash2, UploadSimple as Upload } from '@phosphor-icons/react'
 import { toast } from 'sonner'
-import type { StageSceneDocument, StageSceneSummary } from '@dreamloom/script-core'
+import type { AssetStore, EntityStore, Set, StageSceneDocument, StageSceneSummary } from '@dreamloom/script-core'
 import { appConfig } from '../config.js'
 import { useHashRoute } from '../router.js'
 import {
@@ -16,7 +16,8 @@ import {
 import type { StageApiOptions } from '../stage/api.js'
 import { waitForStageSceneExit } from '../stage/sceneExit.js'
 import { Button } from '@/components/ui/button'
-import { dramaSceneGridClass, StageCatalogLoading } from '../stage/StageCatalogLoading.js'
+import { StageSceneCard, sceneGridClass } from '../stage/StageSceneCard.js'
+import { StageCatalogLoading } from '../stage/StageCatalogLoading.js'
 import {
   Dialog,
   DialogContent,
@@ -49,6 +50,8 @@ import type { TFunction } from 'i18next'
 
 type DramaStageViewProps = {
   dramaId: string
+  entityStore?: EntityStore | undefined
+  assetStore?: AssetStore | undefined
   fetchFn?: typeof fetch
 }
 
@@ -145,9 +148,10 @@ function SceneNameDialog({
   )
 }
 
-export function DramaStageView({ dramaId, fetchFn }: DramaStageViewProps) {
+export function DramaStageView({ dramaId, entityStore, assetStore, fetchFn }: DramaStageViewProps) {
   const { navigate } = useHashRoute()
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const [entityVersion, setEntityVersion] = useState(0)
   const [scenes, setScenes] = useState<StageSceneSummary[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -161,6 +165,26 @@ export function DramaStageView({ dramaId, fetchFn }: DramaStageViewProps) {
   } | null>(null)
   const [confirmationPending, setConfirmationPending] = useState(false)
   const [confirmationError, setConfirmationError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!entityStore) return
+    const update = () => setEntityVersion((version) => version + 1)
+    const unsubscribe = entityStore.subscribe(update)
+    update()
+    return unsubscribe
+  }, [entityStore])
+
+  const setsByScene = useMemo(() => {
+    const groups = new Map<string, Set[]>()
+    for (const set of entityStore?.getSets() ?? []) {
+      if (!set.stageSceneId) continue
+      const sets = groups.get(set.stageSceneId)
+      if (sets) sets.push(set)
+      else groups.set(set.stageSceneId, [set])
+    }
+    return groups
+  }, [entityStore, entityVersion])
+  const listFormat = new Intl.ListFormat(i18n.resolvedLanguage ?? i18n.language)
 
   const loadScenes = useCallback(async () => {
     setLoading(true)
@@ -231,7 +255,7 @@ export function DramaStageView({ dramaId, fetchFn }: DramaStageViewProps) {
   return (
     <div className="h-full overflow-auto">
       <div className="mx-auto w-full max-w-6xl px-6 py-8 sm:px-10">
-        <div className="mb-8 flex items-end justify-between gap-4">
+        <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">DREAMLOOM STAGE</p>
             <h1 className="mt-2 text-2xl font-semibold tracking-tight">{t('stage.views.drama.title')}</h1>
@@ -261,24 +285,29 @@ export function DramaStageView({ dramaId, fetchFn }: DramaStageViewProps) {
             <Button className="mt-4" onClick={() => setCreateOpen(true)}><Plus data-icon="inline-start" />{t('stage.views.drama.newScene')}</Button>
           </div>
         ) : (
-          <div role="list" aria-label={t('stage.views.drama.sceneListAria')} className={dramaSceneGridClass}>
-            {scenes.map((scene) => (
-              <article key={scene.id} role="listitem" className="group relative overflow-hidden rounded-xl border bg-card shadow-sm transition-shadow hover:shadow-md">
-                <button
-                  type="button"
-                  aria-label={t('stage.views.drama.openSceneAria', { name: scene.name })}
-                  onClick={() => navigate({ name: 'stageEditor', sceneId: scene.id })}
-                  className="flex w-full flex-col p-5 text-left"
+          <div role="list" aria-label={t('stage.views.drama.sceneListAria')} className={sceneGridClass}>
+            {scenes.map((scene) => {
+              const sets = setsByScene.get(scene.id)
+              const binding = sets && t('stage.views.drama.boundSets', { names: listFormat.format(sets.map((set) => set.name)) })
+              const cover = sets?.find((set) => set.imageAssetId)
+              return (
+                <StageSceneCard
+                  key={scene.id}
+                  scene={scene}
+                  binding={binding}
+                  scout={assetStore && cover?.imageAssetId
+                    ? { url: assetStore.url(cover.imageAssetId), name: cover.name }
+                    : undefined}
+                  onOpen={() => navigate({ name: 'stageEditor', sceneId: scene.id })}
                 >
-                  <span className="flex aspect-video items-center justify-center rounded-lg border bg-gradient-to-br from-muted to-background">
-                    <Box className="size-9 text-muted-foreground transition-transform group-hover:scale-105" />
-                  </span>
-                  <span className="mt-4 truncate font-medium">{scene.name}</span>
-                  <span className="mt-1 text-xs text-muted-foreground">{t('stage.views.drama.revision', { revision: scene.revision })}</span>
-                </button>
-                <div className="absolute top-2 right-2">
                   <DropdownMenu>
-                    <DropdownMenuTrigger render={<Button variant="secondary" size="icon-sm" aria-label={t('stage.views.drama.sceneMenuAria', { name: scene.name })}><MoreHorizontal /></Button>} />
+                    <DropdownMenuTrigger
+                      render={
+                        <Button variant="ghost" size="icon" aria-label={t('stage.views.drama.sceneMenuAria', { name: scene.name })}>
+                          <MoreHorizontal weight="bold" className="size-5" />
+                        </Button>
+                      }
+                    />
                     <DropdownMenuContent align="end">
                       <DropdownMenuItem onClick={() => navigate({ name: 'stageEditor', sceneId: scene.id })}>
                         <SquareArrowOutUpRight />
@@ -308,9 +337,9 @@ export function DramaStageView({ dramaId, fetchFn }: DramaStageViewProps) {
                       </DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
-                </div>
-              </article>
-            ))}
+                </StageSceneCard>
+              )
+            })}
           </div>
         )}
       </div>

@@ -1,3 +1,4 @@
+import { createCanvas } from '@napi-rs/canvas'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -160,6 +161,39 @@ test('duplicates empty scenes, validating the name and restricting copies to the
   const copied = await duplicate('w-copy', '空摄影棚副本')
   expect(copied.statusCode).toBe(201)
   expect(copied.json().scene).toMatchObject({ revision: 1, state: null, libraryEntryIds: [] })
+})
+
+test('scene covers respect revisions, locks, project scope and published snapshots', async () => {
+  const scene = await createScene('w-scene', 'Cover test')
+  const path = `/api/dramas/w-scene/scenes3d/${scene.id}`
+  const url = path + '/cover'
+  const image = createCanvas(640, 360).toBuffer('image/jpeg', 80)
+  const payload = { jpeg: image.toString('base64'), expectedRevision: 1, locked: false, previousLock: null }
+  const put = (changes = {}) => app.inject({ method: 'PUT', url, payload: { ...payload, ...changes } })
+  expect((await app.inject({ method: 'GET', url })).statusCode).toBe(204)
+  expect((await put({ jpeg: 'AAAA' })).statusCode).toBe(400)
+  expect((await put({ expectedRevision: 2 })).statusCode).toBe(409)
+  expect((await put()).statusCode).toBe(200)
+  const pinned = await put({ locked: true })
+  expect(pinned.statusCode).toBe(200)
+  const { coverVersion } = pinned.json()
+  expect((await put()).statusCode).toBe(409)
+  expect((await put({ previousLock: 'stale' })).statusCode).toBe(409)
+  expect((await app.inject({ method: 'GET', url: url.replace('/w-scene/', '/w-import/') })).statusCode).toBe(404)
+  const current = (await app.inject({ method: 'GET', url: path })).json().scene
+  expect(current).toMatchObject({ revision: 1, coverVersion, coverLocked: true })
+  expect(current).not.toHaveProperty('coverJpeg')
+  const published = await app.inject({ method: 'POST', url: path + '/publish' })
+  const globalPath = '/api/dramas/global/scenes3d/' + published.json().scene.id
+  expect((await put({ previousLock: coverVersion })).statusCode).toBe(200)
+  expect((await put()).statusCode).toBe(200)
+  const snapshot = await app.inject({ method: 'GET', url: globalPath + '/cover' })
+  expect(snapshot.headers.etag).toBe(`"${coverVersion}"`)
+  expect(snapshot.rawPayload).toEqual(image)
+  const imported = await app.inject({
+    method: 'POST', url: '/api/dramas/w-import/scenes3d/import', payload: { sourceSceneId: published.json().scene.id },
+  })
+  expect(imported.json().scene).toMatchObject({ coverVersion, coverLocked: true })
 })
 
 test('scene publishing and import clone independent remapped snapshots with shared blobs', async () => {

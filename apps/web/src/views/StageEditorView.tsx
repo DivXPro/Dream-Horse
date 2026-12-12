@@ -39,6 +39,8 @@ import { StageMediaExportDialog } from '../stage/components/StageMediaExportDial
 import { attachBrowserCameraEditor } from '../stage/browserCameraAgent.js'
 import { guardDesktopStageNavigation } from '../stage/desktopNavigation.js'
 import { createIsolatedStageRenderer } from '../stage/isolatedStageRenderer.js'
+import { createSceneCover } from '../stage/sceneCover.js'
+import { StageCoverActions } from '../stage/StageCoverActions.js'
 
 const libraryBaseUrl = appConfig.apiBase.replace(/\/api\/?$/, '')
 
@@ -105,6 +107,10 @@ function StageEditorContent({
   const [remoteRevision, setRemoteRevision] = useState(0)
   const remoteChanged = remoteRevision > session.revision()
   const studioRef = useRef<CameraStudioHandle | null>(null)
+  const cover = useMemo(() => createSceneCover({
+    sceneId: scene.id, dramaId: scene.dramaId, libraryBaseUrl, container: portalContainer,
+    editor: () => studioRef.current,
+  }, scene), [scene, portalContainer])
   const agentLock = useRef(false)
   const exiting = useRef(false)
   const storage = useMemo(() => createHttpLibrarySource({
@@ -137,6 +143,7 @@ function StageEditorContent({
         setStatus('saving')
         try {
           await state.onStateChange(content)
+          if (studioRef.current?.api) cover.saved(content, session.revision())
           setStatus('saved')
         } catch (error) {
           setStatus(error instanceof SceneRevisionConflictError ? 'conflict' : 'error')
@@ -218,6 +225,15 @@ function StageEditorContent({
     return attachStageViewPersistence({ projectId: `stage:${scene.id}`, container: portalContainer })
   }, [portalContainer, scene.id, studio.ready])
 
+  useEffect(() => {
+    if (!studio.ready || !studio.api || !scene.state || scene.coverVersion) return
+    let active = true
+    void studio.api.ready.then(() => {
+      if (active && session.revision() === scene.revision) cover.saved(scene.state, scene.revision)
+    }).catch(() => {})
+    return () => { active = false }
+  }, [cover, scene, session, studio.ready, studio.api])
+
   studioRef.current = studio
 
   useEffect(() => {
@@ -287,7 +303,9 @@ function StageEditorContent({
         </div>
       )}
       <section className="stage-editor-canvas h-full" aria-label={t('stage.editor.canvasAria')}>
-        {studio.ready && <CameraScene {...studio.sceneProps} {...(studio.sceneProps.onCloseScene && {
+        {studio.ready && <CameraScene {...studio.sceneProps}
+          headerActions={!agentEditing && <StageCoverActions cover={cover} />}
+          {...(studio.sceneProps.onCloseScene && {
           onCloseScene: () => {
             if (agentLock.current) toast.info(t('stage.editor.agentEditing'))
             else studio.sceneProps.onCloseScene?.()

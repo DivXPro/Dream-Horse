@@ -13,6 +13,7 @@ import {
 import type { StageApiOptions } from '../stage/api.js'
 import { createHttpLibrarySource } from '../stage/httpLibrarySource.js'
 import { Button } from '@/components/ui/button'
+import { StageSceneCard, sceneGridClass } from '../stage/StageSceneCard.js'
 import { StageCatalogLoading } from '../stage/StageCatalogLoading.js'
 import {
   Dialog,
@@ -283,19 +284,14 @@ export function StageGlobalView({ dramas, fetchFn }: StageGlobalViewProps) {
               <div
                 role="list"
                 aria-label={t('stage.views.global.sceneListAria')}
-                className="catalog-card-grid"
+                className={sceneGridClass}
               >
                 {scenes.map((scene) => (
-                  <article key={scene.id} role="listitem" className="min-w-0 rounded-xl border bg-card p-5 shadow-sm">
-                    <div className="flex aspect-video items-center justify-center rounded-lg border bg-gradient-to-br from-muted to-background">
-                      <Box className="size-9 text-muted-foreground" />
-                    </div>
-                    <h2 className="mt-4 truncate font-medium">{scene.name}</h2>
-                    <p className="mt-1 text-xs text-muted-foreground">{t('stage.views.global.globalSnapshot', { revision: scene.revision })}</p>
+                  <StageSceneCard key={scene.id} scene={scene}>
                     <Button
                       variant="outline"
                       size="sm"
-                      className="mt-4 w-full"
+                      className="w-full"
                       disabled={dramas.length === 0}
                       aria-label={t('stage.views.global.importSceneAria', { name: scene.name })}
                       onClick={() => {
@@ -304,7 +300,7 @@ export function StageGlobalView({ dramas, fetchFn }: StageGlobalViewProps) {
                         setImportTarget(scene)
                       }}
                     ><Download data-icon="inline-start" />{t('stage.views.global.importToDrama')}</Button>
-                  </article>
+                  </StageSceneCard>
                 ))}
               </div>
             )}

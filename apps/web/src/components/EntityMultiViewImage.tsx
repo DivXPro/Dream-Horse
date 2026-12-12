@@ -5,28 +5,25 @@ import { EntityImageHistory } from './EntityImageHistory.js'
 import type { EntityCardItem, EntityCardMultiView } from './EntityCardGrid.js'
 import { useTranslation } from '../i18n/index.js'
 
-export type SetImageView = 'main' | 'top' | 'multi'
+type SetImageView = 'main' | 'top'
 
-export function useSetImageView(mainImageUrl: string | undefined, topView?: EntityCardMultiView, multiView?: EntityCardMultiView) {
+export function useSetImageView(mainImageUrl: string | undefined, topView?: EntityCardMultiView) {
   const hasTopView = topView?.imageUrl !== undefined
-  const hasMultiView = multiView?.imageUrl !== undefined
   // Upload-only cards open on the scout photo. Generated views take
   // precedence on cards that support the generation workflow.
-  const preferDerived = !mainImageUrl || topView?.onGenerate !== undefined || multiView?.onGenerate !== undefined
-  const preferredView = preferDerived && hasMultiView ? 'multi' : preferDerived && hasTopView ? 'top' : 'main'
+  const preferDerived = !mainImageUrl || topView?.onGenerate !== undefined
+  const preferredView = preferDerived && hasTopView ? 'top' : 'main'
   const [view, setView] = useState<SetImageView>(preferredView)
   const selectedView = useRef(false)
-  const previousViews = useRef({ hasTopView, hasMultiView })
+  const previousTopView = useRef(hasTopView)
   useEffect(() => {
-    const previous = previousViews.current
-    previousViews.current = { hasTopView, hasMultiView }
+    const removed = previousTopView.current && !hasTopView
+    previousTopView.current = hasTopView
     setView((current) => {
-      const removed = (current === 'top' && previous.hasTopView && !hasTopView)
-        || (current === 'multi' && previous.hasMultiView && !hasMultiView)
-      if (selectedView.current && !removed) return current
+      if (selectedView.current && !(current === 'top' && removed)) return current
       return preferredView
     })
-  }, [hasMultiView, hasTopView, preferredView])
+  }, [hasTopView, preferredView])
   const selectView = (next: SetImageView) => {
     selectedView.current = true
     setView(next)
@@ -41,7 +38,6 @@ export function EntityMultiViewImage({
   imageClassName,
   renderOverlay,
   topView = {},
-  multiView = {},
   view,
   selectView,
   previewEdit,
@@ -54,32 +50,21 @@ export function EntityMultiViewImage({
   renderOverlay: (hasActiveImage: boolean) => React.ReactNode
   history: EntityCardItem['imageHistory']
   topView?: EntityCardMultiView | undefined
-  multiView?: EntityCardMultiView | undefined
   view: SetImageView
   selectView: (view: SetImageView) => void
   previewEdit?: ImagePreviewEdit
 }) {
   const { t } = useTranslation()
   const hasTopView = topView.imageUrl !== undefined
-  const hasMultiView = multiView.imageUrl !== undefined
-  const imageUrl =
-    view === 'main' ? (mainImageUrl ?? null) : view === 'top' ? (topView.imageUrl ?? null) : (multiView.imageUrl ?? null)
-  const imageAlt = view === 'multi'
-    ? t('entity.multiView.altMultiView', { name })
-    : view === 'top'
-      ? t('entity.multiView.altTopView', { name })
-      : name
+  const imageUrl = (view === 'top' ? topView.imageUrl : mainImageUrl) ?? null
+  const imageAlt = view === 'top' ? t('entity.multiView.altTopView', { name }) : name
   const previewImages = [
     ...(mainImageUrl ? [{ url: mainImageUrl, alt: name, role: 'main' as const }] : []),
     ...(hasTopView ? [{ url: topView.imageUrl!, alt: t('entity.multiView.altTopView', { name }), role: 'top_view' as const }] : []),
-    ...(hasMultiView
-      ? [{ url: multiView.imageUrl!, alt: t('entity.multiView.altMultiView', { name }), role: 'multi_view' as const }]
-      : []),
   ]
   const viewTabs = [
     ['main', t('entity.multiView.scoutTab'), `multi-view-main-${entityId}`],
     ['top', t('entity.multiView.topViewTab'), `top-view-derived-${entityId}`],
-    ['multi', t('entity.multiView.multiViewTab'), `multi-view-derived-${entityId}`],
   ] as const
 
   const badge = (
@@ -96,7 +81,7 @@ export function EntityMultiViewImage({
             aria-label={label}
             data-testid={testId}
             title={label}
-            className="min-w-0 rounded-full px-1.5 py-0 text-[10px] leading-none text-white/80 not-data-active:hover:text-white"
+            className="min-w-0 flex-initial rounded-full px-1.5 py-0 text-[10px] leading-none text-white/80 not-data-active:hover:text-white"
           >
             <span className="truncate">{label}</span>
           </TabsTrigger>
@@ -105,15 +90,8 @@ export function EntityMultiViewImage({
     </Tabs>
   )
 
-  const viewLabel = t(
-    view === 'main'
-      ? 'entity.multiView.scoutTab'
-      : view === 'top'
-        ? 'entity.multiView.topViewTab'
-        : 'entity.multiView.multiViewTab',
-  )
-
-  const slot = view === 'main' ? 'set_scout' : view === 'top' ? 'set_top_view' : 'set_multi_view'
+  const viewLabel = t(view === 'top' ? 'entity.multiView.topViewTab' : 'entity.multiView.scoutTab')
+  const slot = view === 'top' ? 'set_top_view' : 'set_scout'
   return (
     <EntityImageHistory history={history?.[slot]} slot={slot} alt={imageAlt}>
       <ImageArea
@@ -122,7 +100,7 @@ export function EntityMultiViewImage({
         placeholder={t('entity.multiView.emptyView', { label: viewLabel })}
         className={imageClassName}
         previewImages={previewImages}
-        {...(previewEdit && { previewEdit: { ...previewEdit, activeRole: view === 'main' ? 'main' : view === 'top' ? 'top_view' : 'multi_view' } })}
+        {...(previewEdit && { previewEdit: { ...previewEdit, activeRole: view === 'top' ? 'top_view' : 'main' } })}
         collectionTitle={name}
         badge={badge}
       />

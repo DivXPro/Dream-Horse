@@ -27,6 +27,8 @@ import { importModels } from '../stage/importModels.js'
 import { observeStageTimelineTheme, stageTheme } from '../stage/theme.js'
 import { attachStageViewPersistence } from '../stage/viewPersistence.js'
 import { stageObjectMenuItems } from '../stage/stageChatReference.js'
+import { createSceneCover } from '../stage/sceneCover.js'
+import { StageCoverActions } from '../stage/StageCoverActions.js'
 
 type Props = {
   sceneId: string
@@ -66,6 +68,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
     const sceneHash = location.hash
     const listHash = returnHash ?? `#/dramas/${encodeURIComponent(dramaId)}/stage`
     let editor: CameraStudioHandle | undefined
+    let cover: ReturnType<typeof createSceneCover>
     let mounted: ReturnType<typeof mountStageStudio> | undefined
     let sceneName: string | undefined
     let active = true
@@ -121,7 +124,8 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
       const saved = saveQueue.then(async () => {
         if (active) setStatus('saving')
         try {
-          await ipc.saveScene(scene)
+          const revision = await ipc.saveScene(scene)
+          cover.saved(scene.state, revision)
           if (active) setStatus('saved')
         } catch (cause) {
           if (active) setStatus(cause instanceof Error && (/\[(409|412)\]/.test(cause.message)) ? 'conflict' : 'error')
@@ -138,7 +142,9 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
     setStatus('saved')
 
     const opening = (async () => {
-      const { initialState, name } = await ipc.loadScene({ projectId, dramaId })
+      const snapshot = await ipc.loadScene({ projectId, dramaId })
+      const { initialState, name } = snapshot
+      cover = createSceneCover({ sceneId, dramaId, libraryBaseUrl, container, editor: () => editor }, snapshot)
       loaded = true
       if (!active) {
         await detachScene()
@@ -162,7 +168,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
           theme: stageTheme,
         },
         onError: ({ message }) => toast.error(message),
-      }, () => { void close().catch(() => {}) })
+      }, () => { void close().catch(() => {}) }, <StageCoverActions cover={cover} />)
       registerModelPicker((props) => (
         <DreamLoomModelPicker {...props} onImportFiles={(files) => importModels(files, () => {
           if (!active || !opened || closeInFlight) throw new CameraAgentError('EDITOR_UNAVAILABLE')
@@ -171,6 +177,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
       ))
       editor = await mounted.open()
       stopViewPersistence = attachStageViewPersistence({ projectId, container: canvas.current! })
+      if (initialState && !snapshot.coverVersion) cover.saved(initialState, snapshot.revision)
       sceneName = name
       opened = true
       const { revision } = await editor.api.scene.getSnapshot()

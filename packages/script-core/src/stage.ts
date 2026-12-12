@@ -6,6 +6,8 @@ export type StageSceneSummary = {
   name: string
   scope: StageScope
   sourceSceneId?: string
+  coverVersion?: string
+  coverLocked?: boolean
   revision: number
   createdAt: number
   updatedAt: number

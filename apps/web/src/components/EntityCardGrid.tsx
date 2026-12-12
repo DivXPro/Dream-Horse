@@ -107,7 +107,7 @@ export type EntityCardItem = {
   imageHistory?: Partial<Record<ReplaceEntityImageCommand['slot'], EntityCardImageHistory>>
   look?: EntityCardLook
   topView?: EntityCardMultiView
-  multiView?: EntityCardMultiView
+  stage?: React.ReactNode
   /** Main-image 生图 chain (角色形象 / 布景堪景图). */
   gen?: EntityCardGen
   /**
@@ -148,17 +148,15 @@ function useUpdatedMedia(item: EntityCardItem) {
   const main = item.imageUrl
   const three = item.look?.threeViewImageUrl
   const top = item.topView?.imageUrl
-  const multi = item.multiView?.imageUrl
-  const previous = useRef({ main, three, top, multi })
+  const previous = useRef({ main, three, top })
   const [updated, setUpdated] = useState<
     'entity.cardGrid.stylingTab'
-    | 'entity.multiView.topViewTab' | 'entity.multiView.multiViewTab' | null | undefined
+    | 'entity.multiView.topViewTab' | null | undefined
   >(null)
   useEffect(() => {
     const before = previous.current
-    previous.current = { main, three, top, multi }
-    if (multi && multi !== before.multi) setUpdated('entity.multiView.multiViewTab')
-    else if (top && top !== before.top) setUpdated('entity.multiView.topViewTab')
+    previous.current = { main, three, top }
+    if (top && top !== before.top) setUpdated('entity.multiView.topViewTab')
     else if (three && three !== before.three) setUpdated('entity.cardGrid.stylingTab')
     else if (main && main !== before.main) setUpdated(undefined)
     else {
@@ -169,7 +167,7 @@ function useUpdatedMedia(item: EntityCardItem) {
     return () => {
       clearTimeout(timer)
     }
-  }, [main, three, top, multi])
+  }, [main, three, top])
   return updated
 }
 
@@ -369,22 +367,31 @@ export function EntityCard({
   const { t } = useTranslation()
   const fileInputRef = useRef<HTMLInputElement>(null)
   const lookInputRef = useRef<HTMLInputElement>(null)
-  const multiViewInputRef = useRef<HTMLInputElement>(null)
   const topViewInputRef = useRef<HTMLInputElement>(null)
   const hasLook = item.look !== undefined && onUploadLook !== undefined
+  const hasStage = item.stage !== undefined
+  const hasCardTabs = hasLook || hasStage
   const characterCard = hasLook
-  const showSetViews = item.multiView !== undefined || item.topView !== undefined
-    || hasImageHistory(item.imageHistory?.set_top_view) || hasImageHistory(item.imageHistory?.set_multi_view)
+  const showSetViews = hasStage || item.topView !== undefined || hasImageHistory(item.imageHistory?.set_top_view)
   const setCard = inpaint?.kind === 'set' || showSetViews
   const compactActions = characterCard || setCard
-  const { view: selectedSetView, selectView: selectSetView } = useSetImageView(item.imageUrl, item.topView, item.multiView)
+  const { view: selectedSetView, selectView: selectSetView } = useSetImageView(item.imageUrl, item.topView)
   const setView = showSetViews ? selectedSetView : 'main'
-  const setViewFacet = setView === 'top' ? item.topView : setView === 'multi' ? item.multiView : undefined
-  const [tab, setTab] = useState<'main' | 'look'>('main')
+  const setViewFacet = setView === 'top' ? item.topView : undefined
+  const [tab, setTab] = useState<'main' | 'look' | 'stage'>('main')
   const lookActive = hasLook && tab === 'look'
-  const activeSlot = lookActive ? 'three_view' : setCard ? setView : 'main'
+  const stageActive = hasStage && tab === 'stage'
+  const cardTabs: [typeof tab, string][] = [
+    ['main', t(hasLook ? 'entity.cardGrid.mainTab' : 'entity.setStage.infoTab')],
+    hasLook ? ['look', t('entity.cardGrid.lookTab')] : ['stage', t('entity.setStage.tab')],
+  ]
+  const activeSlot = lookActive ? 'three_view' : setView === 'top' ? 'top' : 'main'
   // 上传与生图互斥:卡内任一链在跑/在传时,另一侧禁用。
-  const [uploading, setUploading] = useState<null | 'main' | 'look' | 'topView' | 'multiView'>(null)
+  const [uploading, setUploading] = useState<null | 'main' | 'look' | 'topView'>(null)
+  const failedBinding = item.gen?.state.failedJob?.request.binding
+  const mainGen = item.gen && failedBinding?.entity === 'set' && failedBinding.field === 'multiViewAssetId'
+    ? { ...item.gen, state: { ...item.gen.state, failedJob: null, externalFailure: false } }
+    : item.gen
   const activeJob = item.gen?.state.activeJob ?? item.look?.gen?.state.activeJob
   const genRunning = activeJob != null
   const uploadRunning = uploading !== null
@@ -402,8 +409,9 @@ export function EntityCard({
   const retryAdvanced = (job: ImageGenJobDto) => {
     const binding = job.request?.binding
     if (!inpaint || !job.request?.entityGeneration || !binding) return false
+    if (binding.entity === 'set' && binding.field === 'multiViewAssetId') return false
     const slot = binding.entity === 'set'
-      ? binding.field === 'multiViewAssetId' ? 'multi' : binding.field === 'topViewAssetId' ? 'top' : 'main'
+      ? binding.field === 'topViewAssetId' ? 'top' : 'main'
       : isThreeViewImageBinding(binding) ? 'three_view' : 'main'
     setAdvanced({ slot, retryJob: job })
     return true
@@ -422,14 +430,13 @@ export function EntityCard({
     </Button>
   )
 
-  const runUpload = async (which: 'main' | 'look' | 'topView' | 'multiView', file: File) => {
+  const runUpload = async (which: 'main' | 'look' | 'topView', file: File) => {
     if (busy) return
     setUploading(which)
     try {
       if (which === 'main') await onUpload(item, file)
       else if (which === 'look') await onUploadLook?.(item, file)
-      else if (which === 'topView') await item.topView?.onUpload?.(file)
-      else await item.multiView?.onUpload?.(file)
+      else await item.topView?.onUpload?.(file)
     } catch {
       // 失败也复位按钮;错误呈现由视图层负责。
     } finally {
@@ -437,10 +444,10 @@ export function EntityCard({
     }
   }
   const { onGenerate: generateSetView } = setViewFacet ?? {}
-  const activeGen = lookActive ? item.look?.gen
-    : setView === 'main' ? item.gen
-      : item.gen && generateSetView && { ...item.gen, onGenerate: generateSetView }
-  const failedGen = [activeGen, item.look?.gen, item.gen].find(
+  const activeGen = stageActive ? undefined : lookActive ? item.look?.gen
+    : setView === 'main' ? mainGen
+      : mainGen && generateSetView && { ...mainGen, onGenerate: generateSetView }
+  const failedGen = [activeGen, item.look?.gen, mainGen].find(
     (gen) => gen?.state.externalFailure && gen.state.failedJob?.request?.mode !== 'edit',
   )
   const externalFailure = !genRunning ? failedGen?.state.failedJob : null
@@ -467,16 +474,14 @@ export function EntityCard({
   const mainImageLabel = t(
     item.placeholderVariant === 'icon' ? 'entity.cardGrid.mainImage.scout' : 'entity.cardGrid.mainImage.portrait',
   )
-  const setImageLabel = t(setView === 'top' ? 'entity.multiView.topViewTab'
-    : setView === 'multi' ? 'entity.multiView.multiViewTab' : 'entity.multiView.scoutTab')
+  const setImageLabel = t(setView === 'top' ? 'entity.multiView.topViewTab' : 'entity.multiView.scoutTab')
   const uploadLabel = setCard ? t('entity.multiView.uploadView', { label: setImageLabel })
     : lookActive ? t('entity.cardGrid.uploadStylingNamed', { name: item.name })
       : t('entity.cardGrid.uploadPortrait', { name: item.name })
   const deleteLabel = setCard ? t('entity.multiView.deleteView', { label: setImageLabel })
     : lookActive ? t('entity.cardGrid.deleteStylingNamed', { name: item.name })
       : t('entity.cardGrid.deleteMainImage', { label: mainImageLabel })
-  const uploadInput = lookActive ? lookInputRef : setView === 'top' ? topViewInputRef
-    : setView === 'multi' ? multiViewInputRef : fileInputRef
+  const uploadInput = lookActive ? lookInputRef : setView === 'top' ? topViewInputRef : fileInputRef
   const canUpload = setView === 'main' || setViewFacet?.onUpload !== undefined
   const canDelete = hasImage && (lookActive ? onDeleteLook !== undefined
     : setView === 'main' ? onDeleteImage !== undefined : setViewFacet?.onDelete !== undefined)
@@ -484,7 +489,6 @@ export function EntityCard({
   const inpaintAction = compactActions ? imageEdit.menuAction(activeSlot) : undefined
   const mainHoverActionButtons = (() => {
     if (compactActions || item.imageUrl === undefined) return undefined
-    const mainGen = item.gen
     const canReRoll = mainGen !== undefined && mainGen.disabledHint === undefined
     const inpaintButton = renderInpaint('main')
     if (!inpaintButton && onDeleteImage === undefined && !canReRoll) return undefined
@@ -566,26 +570,21 @@ export function EntityCard({
       className={cn(
         'flex flex-col',
         // 有 tab 时:外壳统一承担圆角/描边/阴影,内部无任何分割线
-        hasLook &&
+        hasCardTabs &&
           'overflow-hidden rounded-3xl bg-card text-sm text-card-foreground shadow-sm ring-1 ring-foreground/10 transition-shadow hover:shadow-md',
       )}
       data-testid={`entity-card-${item.id}`}
     >
-      {/* 形象/服化道 tab:撑满卡宽;选中项与卡身无缝。未选中项的描边拆三件:
+      {/* 卡片 tab 撑满卡宽，选中项与卡身无缝。未选中项的描边拆三件:
           before 画分隔线+底边直线段(距外角 12px 处收笔,避免横线穿出圆角),
           after 在外下角画向下弯的肘形弧接续。
           弧线下方/底边线以下必须是卡身色,否则按钮的 bg-muted/40 会从透明
           伪元素透出(中间角)或显式铺满(after)形成漏色;故按钮叠一层径向渐变
           把角盒内弧线外侧补成 var(--card),after 底色也用 card。
           外下角的灰色底块垫在 after 白色内弧之下,避免圆角外侧透出卡身白色。 */}
-      {hasLook && (
+      {hasCardTabs && (
         <div role="tablist" aria-label={t('entity.cardGrid.cardTabs', { name: item.name })} className="nodrag flex">
-          {(
-            [
-              ['main', t('entity.cardGrid.mainTab')],
-              ['look', t('entity.cardGrid.lookTab')],
-            ] as const
-          ).map(([value, label]) => (
+          {cardTabs.map(([value, label]) => (
             <button
               key={value}
               type="button"
@@ -633,14 +632,15 @@ export function EntityCard({
         size="sm"
         className={cn(
           'gap-0 pt-0',
-          hasLook
+          hasCardTabs
             ? 'rounded-none shadow-none ring-0'
             : 'rounded-3xl shadow-sm transition-shadow hover:shadow-md',
+          stageActive && 'flex-1',
         )}
       >
         <div className="p-2">
-          <div className="dl-entity-card-media relative aspect-square w-full rounded-2xl">
-            {!lookActive && showSetViews ? (
+          <div className={cn('relative aspect-square w-full rounded-2xl', !stageActive && 'dl-entity-card-media')}>
+            {stageActive ? item.stage : !lookActive && showSetViews ? (
               <EntityMultiViewImage
                 entityId={item.id}
                 name={item.name}
@@ -648,7 +648,6 @@ export function EntityCard({
                 imageClassName={imageClassName}
                 renderOverlay={renderMediaOverlay}
                 topView={item.topView}
-                multiView={item.multiView}
                 view={setView}
                 selectView={selectSetView}
                 {...(previewEdit && { previewEdit })}
@@ -714,7 +713,7 @@ export function EntityCard({
           </div>
         </div>
         <CardContent className="flex flex-1 flex-col gap-2 pt-1">
-          {externalFailure && failedGen && (
+          {!stageActive && externalFailure && failedGen && (
             <div className="flex items-center justify-between gap-2" role="status">
               <p
                 className="min-w-0 truncate text-xs text-destructive"
@@ -729,10 +728,10 @@ export function EntityCard({
               </Button>
             </div>
           )}
-          {!showNameOnImage && (
+          {(stageActive || !showNameOnImage) && (
             <div className="truncate text-sm font-semibold">{item.name}</div>
           )}
-          {lookActive ? (
+          {stageActive ? null : lookActive ? (
             <div className="flex flex-col gap-1">
               {item.look?.onNoteChange !== undefined ? (
                 <LookNoteEditor
@@ -776,7 +775,7 @@ export function EntityCard({
             </>
           )}
         </CardContent>
-        <CardFooter
+        {!stageActive && <CardFooter
           className={cn('nodrag items-start gap-2', !compactActions && 'min-h-20')}
         >
           {compactActions ? (
@@ -906,20 +905,6 @@ export function EntityCard({
               }}
             />
           )}
-          {item.multiView?.onUpload !== undefined && (
-            <input
-              ref={multiViewInputRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              data-testid={`multi-view-input-${item.id}`}
-              onChange={(event) => {
-                const file = event.target.files?.[0]
-                if (file) void runUpload('multiView', file)
-                event.target.value = ''
-              }}
-            />
-          )}
           {hasLook && (
             <input
               ref={lookInputRef}
@@ -934,7 +919,7 @@ export function EntityCard({
               }}
             />
           )}
-        </CardFooter>
+        </CardFooter>}
       </Card>
       {/* 生图失败弹窗跟随当前 tab 的生成链(形象/定妆照/堪景图)。 */}
       <AlertDialog open={deleteTarget !== undefined} onOpenChange={(open) => { if (!open) setDeleteTarget(undefined) }}>
@@ -942,7 +927,7 @@ export function EntityCard({
           <AlertDialogHeader>
             <AlertDialogTitle>{t('entity.cardGrid.confirmDeleteImage')}</AlertDialogTitle>
             <AlertDialogDescription>
-              {setCard && deleteTarget === 'main' && (item.topView?.imageUrl || item.multiView?.imageUrl)
+              {setCard && deleteTarget === 'main' && item.topView?.imageUrl
                 ? t('entity.cardGrid.deleteScoutTitle')
                 : t('entity.cardGrid.confirmDeleteImageDescription')}
             </AlertDialogDescription>
@@ -953,7 +938,6 @@ export function EntityCard({
               if (deleteTarget === 'three_view') onDeleteLook?.(item)
               else if (deleteTarget === 'main') onDeleteImage?.(item)
               else if (deleteTarget === 'top') item.topView?.onDelete?.()
-              else if (deleteTarget === 'multi') item.multiView?.onDelete?.()
               setDeleteTarget(undefined)
             }}>
               {t('common.delete')}

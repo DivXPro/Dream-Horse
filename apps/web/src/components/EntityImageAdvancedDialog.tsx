@@ -21,10 +21,10 @@ import type { EntityCardInpaintConfig, EntityImageSlot } from './EntityImageInpa
 import { useImageReferences, type ReferenceSelection } from './ImageEditReferences.js'
 import { PreviewIconButton } from './PreviewControls.js'
 
-export type AdvancedImageSlot = Exclude<EntityImageSlot, 'reference'>
+export type AdvancedImageSlot = Exclude<EntityImageSlot, 'reference' | 'multi'>
 type Target = {
   slot: AdvancedImageSlot
-  kind: 'scout' | 'top_view' | 'multi_view' | 'avatar' | 'three_view' | 'prop'
+  kind: 'scout' | 'top_view' | 'avatar' | 'three_view' | 'prop'
   label: string
   description: string | null | undefined
   assetId: string | null | undefined
@@ -37,7 +37,6 @@ function imageTargets(runtime: AppRuntime, entity: EntityCardInpaintConfig['kind
     const set = runtime.entityStore.getSet(id)
     if (!set) return []
     const scout = set.imageAssetId && { assetId: set.imageAssetId, title: t('entity.multiView.scoutTab'), source: 'set', path: [] } as const
-    const top = set.topViewAssetId && { assetId: set.topViewAssetId, title: t('entity.multiView.topViewTab'), source: 'set', path: [] } as const
     const required = scout ? [scout] : []
     return [
       {
@@ -48,12 +47,6 @@ function imageTargets(runtime: AppRuntime, entity: EntityCardInpaintConfig['kind
         slot: 'top', kind: 'top_view', label: t('entity.multiView.topViewTab'),
         description: set.description, assetId: set.topViewAssetId, required,
         ...(!scout ? { blocked: t('script.mentionCard.needScoutFirst') } : {}),
-      },
-      {
-        slot: 'multi', kind: 'multi_view', label: t('entity.multiView.multiViewTab'),
-        description: set.description, assetId: set.multiViewAssetId,
-        required: top && top.assetId !== set.imageAssetId ? [...required, top] : required,
-        ...(!scout || !top ? { blocked: t(scout ? 'entity.cardGrid.needTopView' : 'script.mentionCard.needScoutFirst') } : {}),
       },
     ]
   }

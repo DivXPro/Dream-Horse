@@ -29,12 +29,20 @@ import {
   parseSceneAddress,
   parseSceneClosed,
   type CameraCommand,
+  type CameraSceneSnapshot,
   type SceneAddress,
 } from './camera-protocol.js'
 import { generateFormaModel } from './forma-model.js'
 import type { DesktopRuntime } from './runtime.js'
 
-type StoredScene = { id: string; dramaId: string; name: string; state: unknown; revision: number }
+type StoredScene = Omit<CameraSceneSnapshot, 'initialState'> & { id: string; dramaId: string; state: unknown }
+
+function sceneSnapshot(scene: StoredScene): CameraSceneSnapshot {
+  return {
+    initialState: scene.state, name: scene.name, revision: scene.revision,
+    ...(scene.coverVersion && { coverVersion: scene.coverVersion, coverLocked: !!scene.coverLocked }),
+  }
+}
 type SceneCommit = { id: string; snapshot: string }
 type Session = {
   address: SceneAddress
@@ -375,7 +383,7 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime, cre
         cancelBackgroundReclaim(previous.background)
         reclaimUnusedScene(previous)
       }
-      return { initialState: scene.state, name: scene.name }
+      return sceneSnapshot(scene)
     } finally {
       if (generation === rendererGeneration) loading = false
       if (!loaded) {
@@ -389,7 +397,7 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime, cre
     const editor = backgrounds.get(target)
     if (!editor) throw new CameraAgentError('SCENE_NOT_OPEN')
     const { address, scene } = editor.session
-    return { ...address, initialState: scene.state, name: scene.name }
+    return { ...address, ...sceneSnapshot(scene) }
   }, 'background')
 
   handle(cameraChannels.confirmBackgroundSave, async (id, _role, target) => {
@@ -502,7 +510,7 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime, cre
       await commitSnapshot(session, session.pending)
     })
     session.writes = commit.catch(() => {})
-    return commit
+    return commit.then(() => session.scene.revision)
   }, 'both')
 
   async function saveExport(

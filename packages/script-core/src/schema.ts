@@ -472,6 +472,7 @@ export const SetSchema = z
     /** 俯视布局图 asset id — 以堪景主图派生,供多视角锁定平面关系。 */
     topViewAssetId: z.string().optional(),
     multiViewAssetId: z.string().optional(),
+    stageSceneId: z.string().min(1).max(128).optional(),
     groupName: z.string().optional(),
     createdAt: z.number(),
   })

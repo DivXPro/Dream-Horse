@@ -379,6 +379,20 @@
       "when": 1796134111690,
       "tag": "0053_image_edit_reference_owner",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "6",
+      "when": 1797003448961,
+      "tag": "0054_set_stage_binding",
+      "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "6",
+      "when": 1797047233740,
+      "tag": "0055_stage_scene_cover",
+      "breakpoints": true
     }
   ]
 }

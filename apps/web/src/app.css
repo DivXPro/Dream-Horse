@@ -4,6 +4,24 @@
 
 @custom-variant dark (&:is(.dark *));
 
+.stage-card-studio {
+    --studio-glow: #f6f8fa;
+    --studio-grid: #697d9226;
+    background-color: #e3e9ed;
+    background-image:
+        radial-gradient(ellipse at center, var(--studio-glow), transparent 80%),
+        linear-gradient(30deg, transparent 49%, var(--studio-grid) 50%, transparent 51%),
+        linear-gradient(-30deg, transparent 49%, var(--studio-grid) 50%, transparent 51%);
+    background-size: cover, 48px 28px, 48px 28px;
+    background-position: center;
+}
+
+.dark .stage-card-studio {
+    --studio-glow: #576574;
+    --studio-grid: #b3c5db26;
+    background-color: #222a32;
+}
+
 @utility catalog-card-grid {
     --catalog-card-gap: 1rem;
     display: grid;

@@ -20,6 +20,7 @@ export type StageViewControls = {
   enabled?: boolean
   object: {
     position: VectorLike
+    fov?: number
     updateMatrixWorld?: () => void
   }
   target: VectorLike
@@ -124,6 +125,13 @@ function findRootState(container: HTMLElement): RootState | undefined {
     }
   }
   return undefined
+}
+
+export function currentStageView(container: HTMLElement) {
+  const controls = findRootState(container)?.controls
+  if (!isStageViewControls(controls)) return null
+  const view = captureStageView(controls)
+  return view && { ...view, ...(controls.object.fov && { fov: controls.object.fov }) }
 }
 
 function isStageViewControls(value: unknown): value is StageViewControls {

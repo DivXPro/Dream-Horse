@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { and, asc, eq, inArray, notExists, or } from 'drizzle-orm'
 import jsonPatch from 'fast-json-patch'
+import { imageSize } from 'image-size'
+import { z } from 'zod'
 import {
   STAGE_STATE_VERSION,
   collectStageLibraryReferences,
@@ -25,7 +27,7 @@ import {
   stageCloneVisible,
 } from '../stage/blobs.js'
 import { importStageScene, publishStageScene } from '../stage/publishing.js'
-import { dramaRoleFor, requirePrincipal } from '../tenancy.js'
+import { dramaRoleFor, requirePrincipal, requireTenant } from '../tenancy.js'
 import type { StageSceneChangedEvent } from '../realtime/event-bus.js'
 import { cameraSceneDuplicateRoute } from '../agent/delegated-routes.js'
 
@@ -50,13 +52,34 @@ function conflict(reply: FastifyReply, code: string, message: string) {
 
 type SceneRow = typeof scene3dScenes.$inferSelect
 
-function sceneToSummary(row: SceneRow): StageSceneSummary {
+const summaryColumns = {
+  id: scene3dScenes.id,
+  dramaId: scene3dScenes.dramaId,
+  name: scene3dScenes.name,
+  scope: scene3dScenes.scope,
+  sourceSceneId: scene3dScenes.sourceSceneId,
+  coverVersion: scene3dScenes.coverVersion,
+  coverLocked: scene3dScenes.coverLocked,
+  revision: scene3dScenes.revision,
+  createdAt: scene3dScenes.createdAt,
+  updatedAt: scene3dScenes.updatedAt,
+}
+
+const coverSchema = z.object({
+  expectedRevision: z.number().int().positive(),
+  previousLock: z.string().min(1).max(128).nullable(),
+  locked: z.boolean(),
+  jpeg: z.string().max(256 * 1024).regex(/^[A-Za-z0-9+/]+={0,2}$/),
+}).strict()
+
+function sceneToSummary(row: Pick<SceneRow, keyof typeof summaryColumns>): StageSceneSummary {
   return {
     id: row.id,
     dramaId: row.dramaId,
     name: row.name,
     scope: row.scope,
     ...(row.sourceSceneId === null ? {} : { sourceSceneId: row.sourceSceneId }),
+    ...(row.coverVersion && { coverVersion: row.coverVersion, coverLocked: row.coverLocked }),
     revision: row.revision,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -208,7 +231,7 @@ export function stageRoutes(app: FastifyInstance, options: {
   app.get('/api/dramas/:dramaId/scenes3d', async (request) => {
     const { dramaId } = request.params as { dramaId: string }
     const rows = await db
-      .select()
+      .select(summaryColumns)
       .from(scene3dScenes)
       .where(and(
         eq(scene3dScenes.dramaId, dramaId),
@@ -217,6 +240,52 @@ export function stageRoutes(app: FastifyInstance, options: {
       ))
       .orderBy(asc(scene3dScenes.createdAt))
     return { scenes: rows.map(sceneToSummary) }
+  })
+
+  app.get(`${scenePath}/cover`, async (request, reply) => {
+    const { dramaId, sceneId } = request.params as { dramaId: string; sceneId: string }
+    const [cover] = await db.select({
+      jpeg: scene3dScenes.coverJpeg, version: scene3dScenes.coverVersion,
+    }).from(scene3dScenes).where(and(
+      eq(scene3dScenes.id, sceneId),
+      eq(scene3dScenes.dramaId, dramaId),
+      eq(scene3dScenes.scope, dramaId === 'global' ? 'global' : 'drama'),
+      stageCloneVisible(db, scene3dScenes.cloneGroupId),
+    ))
+    if (!cover) return notFound(reply, 'scene not found')
+    reply.header('Cache-Control', 'private, no-cache')
+    if (!cover.jpeg) return reply.code(204).send()
+    const etag = `"${cover.version}"`
+    reply.header('ETag', etag)
+    if (request.headers['if-none-match'] === etag) return reply.code(304).send()
+    return reply.type('image/jpeg').header('X-Content-Type-Options', 'nosniff').send(Buffer.from(cover.jpeg, 'base64'))
+  })
+
+  app.put(`${scenePath}/cover`, { bodyLimit: 270 * 1024 }, async (request, reply) => {
+    const { dramaId, sceneId } = request.params as { dramaId: string; sceneId: string }
+    const parsed = coverSchema.safeParse(request.body)
+    if (!parsed.success) return badRequest(reply, 'invalid scene cover')
+    const { expectedRevision, previousLock, locked, jpeg } = parsed.data
+    try {
+      const { type, width, height } = imageSize(Buffer.from(jpeg, 'base64'))
+      if (type !== 'jpg' || width !== 640 || height !== 360) return badRequest(reply, 'expected a 640x360 JPEG')
+    } catch {
+      return badRequest(reply, 'invalid scene cover image')
+    }
+    // A cover must not advance the scene revision or invalidate the editor's next patch.
+    const coverVersion = createId('cover')
+    const [saved] = await db.update(scene3dScenes).set({ coverVersion, coverLocked: locked, coverJpeg: jpeg })
+      .where(and(
+        sceneScope(dramaId, sceneId),
+        eq(scene3dScenes.revision, expectedRevision),
+        eq(scene3dScenes.coverLocked, previousLock !== null),
+        previousLock === null ? undefined : eq(scene3dScenes.coverVersion, previousLock),
+      )).returning({ id: scene3dScenes.id })
+    if (!saved) {
+      if (!await readScene(dramaId, sceneId)) return notFound(reply, 'scene not found')
+      return conflict(reply, 'COVER_CONFLICT', 'scene or cover changed')
+    }
+    return { coverVersion, coverLocked: locked }
   })
 
   app.post('/api/dramas/:dramaId/scenes3d', async (request, reply) => {
@@ -534,6 +603,7 @@ export function stageRoutes(app: FastifyInstance, options: {
       ))
       .returning({ id: scene3dScenes.id })
     if (!rows[0]) return notFound(reply, 'scene not found')
+    app.events.publish({ type: 'entities.changed', dramaId, kinds: ['sets'], sourceUserId: requireTenant(request).userId })
     await db.delete(scene3dBlobRefs).where(and(
       eq(scene3dBlobRefs.ownerType, 'scene'),
       eq(scene3dBlobRefs.ownerId, sceneId),

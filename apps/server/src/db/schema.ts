@@ -184,6 +184,7 @@ export const sets = sqliteTable('sets', {
   imageAssetId: text('imageAssetId'),
   topViewAssetId: text('topViewAssetId'),
   multiViewAssetId: text('multiViewAssetId'),
+  stageSceneId: text('stageSceneId').references(() => scene3dScenes.id, { onDelete: 'set null' }),
   createdAt: integer('createdAt').notNull(),
   updatedAt: integer('updatedAt').notNull(),
 })
@@ -569,6 +570,9 @@ export const scene3dScenes = sqliteTable(
     name: text('name').notNull(),
     scope: text('scope', { enum: ['drama', 'global'] }).notNull(),
     sourceSceneId: text('sourceSceneId'),
+    coverVersion: text('coverVersion'),
+    coverLocked: integer('coverLocked', { mode: 'boolean' }).notNull().default(false),
+    coverJpeg: text('coverJpeg'),
     stateJson: text('stateJson', { mode: 'json' }),
     stateVersion: integer('stateVersion').notNull().default(1),
     blobRefsJson: text('blobRefsJson', { mode: 'json' })
