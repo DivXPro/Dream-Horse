@@ -77,15 +77,9 @@ test.each([
   for (const tab of tabs) {
     fireEvent.click(card.queryByTestId(tab) ?? card.getByRole('tab', { name: tab }))
   }
-  let action: HTMLElement
-  if (entity !== 'prop') {
-    fireEvent.click(card.getByRole('button', { name: '操作' }))
-    action = await screen.findByRole('menuitem', { name: '局部重绘' })
-    await waitFor(() => expect(action).not.toHaveAttribute('aria-disabled', 'true'))
-  } else {
-    action = await card.findByRole('button', { name: '局部重绘' })
-    await waitFor(() => expect(action).toBeEnabled())
-  }
+  fireEvent.click(card.getByRole('button', { name: '操作' }))
+  const action = await screen.findByRole('menuitem', { name: '局部重绘' })
+  await waitFor(() => expect(action).not.toHaveAttribute('aria-disabled', 'true'))
   fireEvent.click(action)
   const editor = await screen.findByRole('dialog', { name: '局部重绘' })
   expect(within(editor).getByRole('img')).toHaveAttribute('src', `/api/assets/${assetId}`)
@@ -105,8 +99,9 @@ test('mouse close does not return focus to the card action', async () => {
   const user = userEvent.setup()
   renderResource(PropsView)
   const card = within(screen.getByTestId('entity-card-prop_001'))
-  const action = await card.findByRole('button', { name: '局部重绘' })
-  await waitFor(() => expect(action).toBeEnabled())
+  fireEvent.click(card.getByRole('button', { name: '操作' }))
+  const action = await screen.findByRole('menuitem', { name: '局部重绘' })
+  await waitFor(() => expect(action).not.toHaveAttribute('aria-disabled', 'true'))
 
   await user.click(action)
   const editor = await screen.findByRole('dialog', { name: '局部重绘' })
@@ -122,8 +117,9 @@ test('keyboard close returns focus to the card action', async () => {
   const user = userEvent.setup()
   renderResource(PropsView)
   const card = within(screen.getByTestId('entity-card-prop_001'))
-  const action = await card.findByRole('button', { name: '局部重绘' })
-  await waitFor(() => expect(action).toBeEnabled())
+  fireEvent.click(card.getByRole('button', { name: '操作' }))
+  const action = await screen.findByRole('menuitem', { name: '局部重绘' })
+  await waitFor(() => expect(action).not.toHaveAttribute('aria-disabled', 'true'))
 
   act(() => action.focus())
   await user.keyboard('{Enter}')
@@ -132,18 +128,15 @@ test('keyboard close returns focus to the card action', async () => {
 
   await user.keyboard('{Escape}')
   await waitFor(() => expect(editor).not.toBeInTheDocument())
-  expect(action).toHaveFocus()
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 200))
-  })
-  expect(await screen.findByRole('tooltip')).toHaveTextContent('局部重绘')
+  expect(card.getByRole('button', { name: '操作' })).toHaveFocus()
 })
 
 test('图片模型不支持蒙版时，道具卡片的重绘按钮不可用', async () => {
   renderResource(PropsView, false)
   const card = within(screen.getByTestId('entity-card-prop_001'))
-  const action = await card.findByRole('button', { name: '局部重绘' })
-  expect(action).toBeDisabled()
+  fireEvent.click(card.getByRole('button', { name: '操作' }))
+  const action = await screen.findByRole('menuitem', { name: '局部重绘' })
+  expect(action).toHaveAttribute('aria-disabled', 'true')
   fireEvent.click(action)
   expect(screen.queryByRole('dialog', { name: '局部重绘' })).not.toBeInTheDocument()
 })
@@ -157,8 +150,9 @@ test('道具卡片按其配置的模型判断是否支持局部重绘', async ()
       { id: 'props', capabilities: { modes: ['edit'], maxReferences: 1, supports: { mask: true } } },
     ],
   })
-  const action = await within(screen.getByTestId('entity-card-prop_001')).findByRole('button', { name: '局部重绘' })
-  await waitFor(() => expect(action).toBeEnabled())
+  fireEvent.click(within(screen.getByTestId('entity-card-prop_001')).getByRole('button', { name: '操作' }))
+  const action = await screen.findByRole('menuitem', { name: '局部重绘' })
+  await waitFor(() => expect(action).not.toHaveAttribute('aria-disabled', 'true'))
 })
 
 const cardModels = {
@@ -188,12 +182,8 @@ test.each([
   if (kind === 'scout') {
     fireEvent.click(card.getByRole('tab', { name: '堪景图' }))
   }
-  if (kind !== 'prop') {
-    fireEvent.click(card.getByRole('button', { name: '操作' }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: '高级生成' }))
-  } else {
-    fireEvent.click(await card.findByRole('button', { name: '高级生成' }))
-  }
+  fireEvent.click(card.getByRole('button', { name: '操作' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '高级生成' }))
   const dialog = await screen.findByRole('dialog', { name: '高级生成' })
   const editor = within(dialog)
   expect(editor.getByRole('button', { name: '添加参考图' }).querySelectorAll('svg')).toHaveLength(1)
@@ -230,8 +220,9 @@ test.each([
 test('编辑图片按选中的模型提交，原图仍是首张参考', async () => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
   const { submit } = renderResource(PropsView, true, 4, cardModels)
-  const action = await within(screen.getByTestId('entity-card-prop_001')).findByRole('button', { name: '局部重绘' })
-  await waitFor(() => expect(action).toBeEnabled())
+  fireEvent.click(within(screen.getByTestId('entity-card-prop_001')).getByRole('button', { name: '操作' }))
+  const action = await screen.findByRole('menuitem', { name: '局部重绘' })
+  await waitFor(() => expect(action).not.toHaveAttribute('aria-disabled', 'true'))
   fireEvent.click(action)
   const editor = within(await screen.findByRole('dialog', { name: '局部重绘' }))
   fireEvent.click(editor.getByRole('combobox', { name: '选择模型' }))
@@ -264,8 +255,9 @@ test('道具重绘保留原图和蒙版，按顺序附上未移除的参考图',
     assetId: file instanceof File ? `uploaded_${file.name}` : 'uploaded_mask',
   }))
 
-  const action = await within(screen.getByTestId('entity-card-prop_001')).findByRole('button', { name: '局部重绘' })
-  await waitFor(() => expect(action).toBeEnabled())
+  fireEvent.click(within(screen.getByTestId('entity-card-prop_001')).getByRole('button', { name: '操作' }))
+  const action = await screen.findByRole('menuitem', { name: '局部重绘' })
+  await waitFor(() => expect(action).not.toHaveAttribute('aria-disabled', 'true'))
   fireEvent.click(action)
   const editor = await screen.findByRole('dialog', { name: '局部重绘' })
   const first = new File(['color'], '色样.png', { type: 'image/png' })
@@ -322,8 +314,9 @@ test('参考图部分上传失败后可重试，已上传的图片直接复用',
     .mockRejectedValueOnce(new Error('upload interrupted'))
     .mockResolvedValueOnce({ assetId: 'second_asset' })
 
-  const action = within(screen.getByTestId('entity-card-prop_001')).getByRole('button', { name: '局部重绘' })
-  await waitFor(() => expect(action).toBeEnabled())
+  fireEvent.click(within(screen.getByTestId('entity-card-prop_001')).getByRole('button', { name: '操作' }))
+  const action = await screen.findByRole('menuitem', { name: '局部重绘' })
+  await waitFor(() => expect(action).not.toHaveAttribute('aria-disabled', 'true'))
   fireEvent.click(action)
   const editor = await screen.findByRole('dialog', { name: '局部重绘' })
   await selectLocalReferences(editor, [first, second])

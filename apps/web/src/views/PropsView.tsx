@@ -106,6 +106,14 @@ export function PropsView() {
     }
   }
 
+  const deleteImage = (item: EntityCardItem) => {
+    const prop = entityStore.getProp(item.id as PropId)
+    if (!prop) return
+    const next = { ...prop }
+    delete next.imageAssetId
+    entityStore.upsertProp(next)
+  }
+
   const emptyState = (
     <EntityEmptyState
       kind="prop"
@@ -143,6 +151,7 @@ export function PropsView() {
             inpaint={{ kind: 'prop', jobs: imageGenJobs }}
             onEdit={(item) => setEditingId(item.id)}
             onUpload={uploadImage}
+            onDeleteImage={deleteImage}
           />
         )}
       </TabsContent>

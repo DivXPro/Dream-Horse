@@ -26,7 +26,7 @@ export type ImageInpaintDialogSubmission = {
 
 export function ImageInpaintDialog({
   id, imageUrl, assetStore, referenceTarget, maxReferences, modelControl, maskSupported = true,
-  modelAvailable = true, fromAdvanced = false, onApply, onClose,
+  modelAvailable = true, fromAdvanced = false, returnFocus, onApply, onClose,
 }: {
   id: string
   imageUrl: string
@@ -37,6 +37,7 @@ export function ImageInpaintDialog({
   maskSupported?: boolean
   modelAvailable?: boolean
   fromAdvanced?: boolean
+  returnFocus?: React.RefObject<HTMLButtonElement | null>
   onApply(submission: ImageInpaintDialogSubmission): Promise<void>
   onClose(): void
 }) {
@@ -96,7 +97,7 @@ export function ImageInpaintDialog({
         data-dl-mention-aux=""
         className="flex h-[84dvh] w-[min(90vw,80rem)] max-w-none flex-col gap-2 rounded-none bg-transparent p-0 shadow-none ring-0"
         overlayClassName="bg-black/55 supports-backdrop-filter:backdrop-blur-none"
-        finalFocus={(closeType) => closeType === 'keyboard'}
+        finalFocus={(closeType) => closeType === 'keyboard' ? returnFocus?.current ?? true : false}
         onKeyDown={(event) => {
           if (!references.isOpen && event.shiftKey && event.code === 'Digit1' && !(event.target instanceof HTMLTextAreaElement)) {
             event.preventDefault()

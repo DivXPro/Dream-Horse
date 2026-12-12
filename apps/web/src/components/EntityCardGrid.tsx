@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
-import type { ReplaceEntityImageCommand } from '@dreamloom/script-core'
+import { useContext, useEffect, useRef, useState } from 'react'
+import { parseDramaResourceRefPart, type ReplaceEntityImageCommand } from '@dreamloom/script-core'
 import type { Icon as LucideIcon } from '@phosphor-icons/react'
-import { UploadSimple as ImageUp, CircleNotch as Loader2, ArrowsClockwise as RefreshCw, DotsThree, ImageSquare, PaintBrush, SlidersHorizontal, TShirt as Shirt, Sparkle as Sparkles, Trash as Trash2, UserCircleDashed } from '@phosphor-icons/react'
+import { UploadSimple as ImageUp, CircleNotch as Loader2, ArrowsClockwise as RefreshCw, ChatCircleDots, DotsThree, ImageSquare, PaintBrush, SlidersHorizontal, TShirt as Shirt, Sparkle as Sparkles, Trash as Trash2, UserCircleDashed } from '@phosphor-icons/react'
 import { cn } from '@/lib/utils'
 import {
   AlertDialog,
@@ -32,6 +32,8 @@ import { ImageGenerationOverlay } from './ImageGenerationOverlay.js'
 import type { RefImageState } from '../imagegen/useImageGenJobs.js'
 import { isThreeViewImageBinding, type EntityImageBinding, type ImageGenJobDto } from '../imagegen/api.js'
 import { useTranslation } from '../i18n/index.js'
+import { openAgentPanel } from '../agent/prompt-request.js'
+import { AppRuntimeContext } from '../runtime.js'
 
 export type { EntityCardImageHistory } from './EntityImageHistory.js'
 
@@ -365,6 +367,7 @@ export function EntityCard({
   onDeleteImage?: (item: EntityCardItem) => void
 }) {
   const { t } = useTranslation()
+  const runtime = useContext(AppRuntimeContext)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const lookInputRef = useRef<HTMLInputElement>(null)
   const topViewInputRef = useRef<HTMLInputElement>(null)
@@ -374,7 +377,21 @@ export function EntityCard({
   const characterCard = hasLook
   const showSetViews = hasStage || item.topView !== undefined || hasImageHistory(item.imageHistory?.set_top_view)
   const setCard = inpaint?.kind === 'set' || showSetViews
-  const compactActions = characterCard || setCard
+  const compactActions = characterCard || setCard || inpaint?.kind === 'prop'
+  const reference = runtime && inpaint ? parseDramaResourceRefPart({
+    type: 'data-resource-ref',
+    data: {
+      role: 'context',
+      groupId: 'entity-cards',
+      ref: {
+        v: 1,
+        kind: inpaint.kind,
+        id: item.id,
+        dramaId: runtime.dramaId,
+        snapshot: { label: (item.name.trim() || item.id).slice(0, 300) },
+      },
+    },
+  }) : null
   const { view: selectedSetView, selectView: selectSetView } = useSetImageView(item.imageUrl, item.topView)
   const setView = showSetViews ? selectedSetView : 'main'
   const setViewFacet = setView === 'top' ? item.topView : undefined
@@ -401,9 +418,9 @@ export function EntityCard({
     : uploadRunning ? t('entity.cardGrid.uploading') : undefined
   const genBusyTitle = uploadRunning ? t('entity.cardGrid.uploadRunningGenBlocked') : busyTitle
   const imageActionState = { disabled: busy, title: busyTitle, tooltip: busyTitle }
-  const imageEdit = useEntityImageInpaint(item.id, inpaint, busyTitle)
-  const { renderButton: renderInpaint, dialog: inpaintDialog } = imageEdit
   const advancedButton = useRef<HTMLButtonElement>(null)
+  const imageEdit = useEntityImageInpaint(item.id, inpaint, busyTitle, compactActions ? advancedButton : undefined)
+  const { renderButton: renderInpaint, dialog: inpaintDialog } = imageEdit
   const [advanced, setAdvanced] = useState<{ slot: AdvancedImageSlot; retryJob?: ImageGenJobDto }>()
   const [deleteTarget, setDeleteTarget] = useState<AdvancedImageSlot>()
   const retryAdvanced = (job: ImageGenJobDto) => {
@@ -471,12 +488,12 @@ export function EntityCard({
   const lookImageUrl = item.look?.threeViewImageUrl
   const lookImageAlt = t('script.mentionCard.stylingAlt', { name: item.name })
   const hasImage = (lookActive ? lookImageUrl : setView === 'main' ? item.imageUrl : setViewFacet?.imageUrl) !== undefined
-  const mainImageLabel = t(
-    item.placeholderVariant === 'icon' ? 'entity.cardGrid.mainImage.scout' : 'entity.cardGrid.mainImage.portrait',
-  )
+  const mainImageLabel = t(inpaint?.kind === 'prop' ? 'entity.cardGrid.propImageTarget'
+    : item.placeholderVariant === 'icon' ? 'entity.cardGrid.mainImage.scout' : 'entity.cardGrid.mainImage.portrait')
   const setImageLabel = t(setView === 'top' ? 'entity.multiView.topViewTab' : 'entity.multiView.scoutTab')
   const uploadLabel = setCard ? t('entity.multiView.uploadView', { label: setImageLabel })
     : lookActive ? t('entity.cardGrid.uploadStylingNamed', { name: item.name })
+      : inpaint?.kind === 'prop' ? t('entity.cardGrid.upload')
       : t('entity.cardGrid.uploadPortrait', { name: item.name })
   const deleteLabel = setCard ? t('entity.multiView.deleteView', { label: setImageLabel })
     : lookActive ? t('entity.cardGrid.deleteStylingNamed', { name: item.name })
@@ -775,6 +792,14 @@ export function EntityCard({
             </>
           )}
         </CardContent>
+        {stageActive && reference && (
+          <CardFooter className="nodrag">
+            <Button variant="outline" size="xs" className="w-full" onClick={() => openAgentPanel(reference)}>
+              <ChatCircleDots data-icon="inline-start" />
+              {t('stage.editor.referenceInChat')}
+            </Button>
+          </CardFooter>
+        )}
         {!stageActive && <CardFooter
           className={cn('nodrag items-start gap-2', !compactActions && 'min-h-20')}
         >
@@ -785,21 +810,27 @@ export function EntityCard({
                   {t('common.edit')}
                 </Button>
               )}
-              <GenButton
+              {!item.hideGen && <GenButton
                 gen={activeGen}
                 label={t('entity.cardGrid.generateAction')}
                 actionLabel={setCard ? t(hasImage ? 'entity.multiView.ariaRegenView' : 'entity.multiView.ariaGenerateView', { label: setImageLabel }) : undefined}
                 className="min-w-0 flex-1"
                 testId={`${lookActive ? 'gen-look' : setView === 'main' ? 'gen-image' : `gen-${setView}-view`}-${item.id}`}
                 busyTitle={genBusyTitle}
-              />
-              {(canOpenAdvanced || canUpload || inpaintAction || canDelete) && <DropdownMenu>
+              />}
+              {(reference || canOpenAdvanced || canUpload || inpaintAction || canDelete) && <DropdownMenu>
                 <DropdownMenuTrigger
                   render={<Button ref={advancedButton} variant="outline" size="xs" className="w-7 px-0" aria-label={t('entity.listTable.actions')} />}
                 >
                   <DotsThree weight="bold" className="size-4" />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-max" data-dl-mention-aux="">
+                  {reference && (
+                    <DropdownMenuItem onClick={() => openAgentPanel(reference)}>
+                      <ChatCircleDots />
+                      {t('stage.editor.referenceInChat')}
+                    </DropdownMenuItem>
+                  )}
                   {canOpenAdvanced && (
                     <DropdownMenuItem disabled={busy} onClick={() => setAdvanced({ slot: activeSlot })}>
                       <SlidersHorizontal />

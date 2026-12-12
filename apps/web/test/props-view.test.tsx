@@ -171,6 +171,20 @@ test('上传道具图走 assetStore.upload(prop_image) 并写回 imageAssetId', 
   expect(image).toHaveAttribute('src', '/api/assets/asset_test')
 })
 
+test('道具卡片通过操作菜单上传和删除图片', async () => {
+  const { runtime } = renderProps([PROP_WATCH])
+  const card = within(await screen.findByTestId('entity-card-prop_watch'))
+  expect(card.getByRole('button', { name: '编辑' })).toBeInTheDocument()
+  expect(card.queryByRole('button', { name: '上传' })).not.toBeInTheDocument()
+  fireEvent.click(card.getByRole('button', { name: '操作' }))
+  expect(await screen.findByRole('menuitem', { name: '上传' })).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('menuitem', { name: '删除设定图' }))
+  const dialog = await screen.findByRole('alertdialog')
+  fireEvent.click(within(dialog).getByRole('button', { name: '删除' }))
+  await waitFor(() => expect(runtime.entityStore.getProp('prop_watch' as PropId)?.imageAssetId).toBeUndefined())
+  expect(runtime.entityStore.getProp('prop_watch' as PropId)?.name).toBe('旧怀表')
+})
+
 test('上传失败显示错误提示并保留原道具图', async () => {
   const runtime = createTestRuntime()
   seedProps(runtime, [PROP_WATCH])
@@ -208,7 +222,7 @@ test('已有道具图重抽直接提交，无需确认或编辑提示词', async
   )
 
   const card = await screen.findByTestId('entity-card-prop_watch')
-  fireEvent.click(within(card).getByRole('button', { name: '生图' }))
+  fireEvent.click(within(card).getByTestId('gen-image-prop_watch'))
   // 直出模式:不弹确认框或提示词编辑弹窗。
   expect(screen.queryByTestId('image-gen-dialog')).toBeNull()
   expect(screen.queryByRole('alertdialog')).toBeNull()

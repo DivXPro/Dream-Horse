@@ -79,7 +79,7 @@ function readTarget(store: EntityStore, entity: ResourceImageBinding['entity'], 
 
 const ENTITY_REFRESH_KIND = { character: 'characters', set: 'sets', prop: 'props' } as const
 
-export function useEntityImageInpaint(entityId: string, config: EntityCardInpaintConfig | undefined, busyTitle?: string) {
+export function useEntityImageInpaint(entityId: string, config: EntityCardInpaintConfig | undefined, busyTitle?: string, returnFocus?: React.RefObject<HTMLButtonElement | null>) {
   const runtime = useContext(AppRuntimeContext)
   const { t } = useTranslation()
   const [target, setTarget] = useState<InpaintTarget | null>(null)
@@ -213,6 +213,7 @@ export function useEntityImageInpaint(entityId: string, config: EntityCardInpain
       maskSupported={capabilities?.supports.mask === true}
       modelAvailable={resolved.available}
       fromAdvanced={fromAdvanced}
+      {...(!fromAdvanced && returnFocus ? { returnFocus } : {})}
       onClose={onClose}
       onApply={async (submission) => {
         await submit(source, submission)

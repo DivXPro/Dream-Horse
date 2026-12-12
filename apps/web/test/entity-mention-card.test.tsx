@@ -76,7 +76,7 @@ test('道具提及卡已有图片时重抽直接提交，不弹二次确认', as
     </AppRuntimeContext.Provider>,
   )
   const card = within(await screen.findByTestId(`entity-card-${prop.id}`))
-  fireEvent.click(card.getByRole('button', { name: '生图' }))
+  fireEvent.click(card.getByRole('button', { name: '生成' }))
   expect(screen.queryByRole('alertdialog')).toBeNull()
   await waitFor(() => expect(submit).toHaveBeenCalledExactlyOnceWith(
     `/api/dramas/${runtime.dramaId}/image-gen/entity-image-jobs`,
