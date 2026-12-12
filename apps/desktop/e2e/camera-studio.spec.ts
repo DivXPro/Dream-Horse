@@ -15,6 +15,27 @@ function studioButton(page: Page, name: string) {
   return page.getByTestId('stage-editor').getByRole('button', { name, exact: true })
 }
 
+test('macOS application menu omits File and Camera Studio', async () => {
+  test.skip(process.platform !== 'darwin')
+  const workDir = await mkdtemp(join(tmpdir(), 'dreamloom-menu-e2e-'))
+  const env = { ...process.env, DREAMLOOM_USER_DATA_DIR: workDir }
+  delete env.DREAMLOOM_WEB_DEV_URL
+  const app = await electron.launch({ args: ['.', `--user-data-dir=${join(workDir, 'profile')}`], env }).catch(async (error) => {
+    await rm(workDir, { recursive: true, force: true })
+    throw error
+  })
+  try {
+    await app.firstWindow()
+    const menu = await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.items.map(({ role, id }) => ({ role, id })))
+    expect(menu?.some(({ role }) => role === 'fileMenu')).toBe(false)
+    expect(menu?.some(({ id }) => id === 'camera-studio')).toBe(false)
+    expect(menu?.some(({ role }) => role === 'editMenu')).toBe(true)
+  } finally {
+    await app.close()
+    await rm(workDir, { recursive: true, force: true })
+  }
+})
+
 test('Camera Studio desktop restores snapshots, exports to the media library and retries a failed close', async () => {
   const workDir = await mkdtemp(join(tmpdir(), 'dreamloom-camera-e2e-'))
   const env = { ...process.env, DREAMLOOM_USER_DATA_DIR: workDir } as Record<string, string | undefined>
@@ -88,7 +109,12 @@ test('Camera Studio desktop restores snapshots, exports to the media library and
     const modelPicker = page.getByRole('dialog')
     await expect(modelPicker).toHaveAccessibleName('Add model')
     await expect(modelPicker.getByRole('searchbox', { name: 'Search folders or models' })).toBeVisible()
-    await clickNativeMenu(app, 'camera-locale-ja')
+    if (process.platform === 'linux') await clickNativeMenu(app, 'camera-locale-ja')
+    else {
+      await page.evaluate(() => localStorage.setItem('dreamloom-language', 'ja'))
+      await page.reload()
+      await studioButton(page, 'モデルを追加').click()
+    }
     await expect(modelPicker).toHaveAccessibleName('モデルを追加')
     const japaneseSearch = modelPicker.getByRole('searchbox', { name: 'フォルダーまたはモデルを検索' })
     await japaneseSearch.fill('椅子 21')
@@ -97,7 +123,12 @@ test('Camera Studio desktop restores snapshots, exports to the media library and
     await modelPicker.getByRole('button', { name: 'フォルダー一覧に戻る' }).click()
     await japaneseSearch.clear()
     await expect(page.getByRole('switch', { name: 'マンガモード' })).toBeVisible()
-    await clickNativeMenu(app, 'camera-locale-zh')
+    if (process.platform === 'linux') await clickNativeMenu(app, 'camera-locale-zh')
+    else {
+      await page.evaluate(() => localStorage.setItem('dreamloom-language', 'zh-CN'))
+      await page.reload()
+      await studioButton(page, '添加模型').click()
+    }
     await expect(modelPicker).toHaveAccessibleName('添加模型')
     await expect(modelPicker.getByRole('searchbox', { name: '搜索目录或模型' })).toBeVisible()
     await page.keyboard.press('Escape')
@@ -143,11 +174,13 @@ test('Camera Studio desktop restores snapshots, exports to the media library and
     const [directoryId] = (await exports())[0]!.directoryIds
     expect(directoryId).toBeTruthy()
 
-    await clickNativeMenu(app, 'camera-export-image')
+    if (process.platform === 'linux') await clickNativeMenu(app, 'camera-export-image')
+    else await studioButton(page, '导出图片').click()
     await confirmCollection.click()
     await expect(collectionDialog).toBeHidden()
     await expect.poll(() => exportCount('image')).toBe(2)
-    await clickNativeMenu(app, 'camera-export-video')
+    if (process.platform === 'linux') await clickNativeMenu(app, 'camera-export-video')
+    else await studioButton(page, '导出视频').click()
     await directory.click({ timeout: 60_000 })
     await confirmCollection.click()
     await expect(collectionDialog).toBeHidden()

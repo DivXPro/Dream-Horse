@@ -83,12 +83,11 @@ it('localizes every native macOS menu label in Chinese', () => {
   expect(labels(submenuItems('appMenu'))).toEqual([
     '关于梦马', '检查更新', '设置…', '服务', '隐藏梦马', '隐藏其他', '全部显示', '退出梦马 (⌘Q · 1s)',
   ])
-  expect(topLevelMenuItems()).toContainEqual(expect.objectContaining({ role: 'fileMenu', label: '文件' }))
+  expect(topLevelMenuItems()).not.toContainEqual(expect.objectContaining({ role: 'fileMenu' }))
   expect(topLevelMenuItems()).toContainEqual(expect.objectContaining({ role: 'editMenu', label: '编辑' }))
   expect(topLevelMenuItems()).toContainEqual(expect.objectContaining({ role: 'viewMenu', label: '视图' }))
   expect(topLevelMenuItems()).toContainEqual(expect.objectContaining({ role: 'windowMenu', label: '窗口' }))
-  expect(topLevelMenuItems()).toContainEqual(expect.objectContaining({ label: '摄影棚' }))
-  expect(labels(submenuItems('fileMenu'))).toEqual(['关闭窗口'])
+  expect(topLevelMenuItems()).not.toContainEqual(expect.objectContaining({ label: '摄影棚' }))
   expect(labels(submenuItems('editMenu'))).toEqual(expect.arrayContaining([
     '撤销', '重做', '剪切', '复制', '粘贴', '粘贴并匹配样式', '删除', '全选',
     '替换', '显示替换', '智能引号', '智能破折号', '文本替换', '语音', '开始朗读', '停止朗读',
@@ -108,6 +107,8 @@ it('keeps the native menu labels in English outside Chinese locales', () => {
     'About DreamHorse', 'Check for Updates', 'Settings…', 'Services', 'Hide DreamHorse', 'Hide Others',
     'Show All', 'Quit DreamHorse (⌘Q · 1s)',
   ])
+  expect(topLevelMenuItems()).not.toContainEqual(expect.objectContaining({ role: 'fileMenu' }))
+  expect(topLevelMenuItems()).not.toContainEqual(expect.objectContaining({ label: 'Camera Studio' }))
   expect(labels(submenuItems('editMenu'))).toEqual(expect.arrayContaining(['Undo', 'Redo', 'Paste and Match Style']))
   expect(labels(submenuItems('viewMenu'))).toEqual(expect.arrayContaining(['Reload', 'Zoom In', 'Toggle Full Screen']))
   expect(labels(submenuItems('windowMenu'))).toEqual(['Minimize', 'Zoom', 'Bring All to Front'])

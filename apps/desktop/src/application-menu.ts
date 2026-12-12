@@ -383,7 +383,7 @@ export function installApplicationMenu() {
   const isMac = process.platform === 'darwin'
   const isWindows = process.platform === 'win32'
   const existing = Menu.getApplicationMenu()
-  if (existing?.getMenuItemById(isWindows ? 'check-for-updates' : 'camera-studio')) return
+  if (existing?.getMenuItemById(isMac || isWindows ? 'check-for-updates' : 'camera-studio')) return
   const help = existing?.items.find((item) => item.role === 'help')?.submenu
   if (isMac) loadHoldToQuitHelper()
   const copy = menuCopy()
@@ -402,19 +402,13 @@ export function installApplicationMenu() {
   fileCommands.push({ type: 'separator' }, { ...quitMenuItem(copy), accelerator: 'Ctrl+Q' })
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(isMac ? [macAppMenu(copy, checkUpdate, settings)] : []),
-    isMac
-      ? {
-          role: 'fileMenu',
-          label: copy.file,
-          submenu: [{ role: 'close', label: copy.closeWindow }],
-        }
-      : {
-          role: 'fileMenu',
-          label: copy.file,
-          submenu: fileCommands,
-        },
+    ...(!isMac ? [{
+      role: 'fileMenu',
+      label: copy.file,
+      submenu: fileCommands,
+    } satisfies MenuItemConstructorOptions] : []),
     editMenu(copy, isMac), viewMenu(copy), windowMenu(copy, isMac),
     ...(helpMenu ? [{ role: 'help' as const, label: copy.help, submenu: helpMenu }] : []),
-    ...(!isWindows ? [createCameraMenuItem(copy.cameraStudio)] : []),
+    ...(!isMac && !isWindows ? [createCameraMenuItem(copy.cameraStudio)] : []),
   ]))
 }
