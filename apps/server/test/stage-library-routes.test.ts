@@ -157,6 +157,12 @@ test('global entries are readable from any drama but cannot be overwritten', asy
   })
   expect(globalCatalog.statusCode).toBe(200)
   expect(globalCatalog.json().entries).toContainEqual(entry)
+  const own = libraryEntry('local-motion', { kind: 'animation' })
+  expect((await putEntry('w2', own)).statusCode).toBe(204)
+  const project = await app.inject({
+    method: 'GET', url: '/api/dramas/w2/stage-library/entries?kind=animation&scope=drama',
+  })
+  expect(project.json().entries).toEqual([own])
   const read = await app.inject({
     method: 'GET',
     url: '/api/dramas/w2/stage-library/entries/entry-global',

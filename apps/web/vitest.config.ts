@@ -5,6 +5,7 @@ export default defineConfig({
   resolve: {
     dedupe: ['react', 'react-dom', 'three', '@react-three/fiber', '@dreamerbird/core'],
     alias: {
+      '@camera-sdk': fileURLToPath(new URL('./node_modules/@dreamerbird/camera-studio/dist', import.meta.url)),
       '@': fileURLToPath(new URL('./src', import.meta.url)),
       '@dreamloom/script-core/camera-agent': fileURLToPath(
         new URL('../../packages/script-core/src/camera-agent.ts', import.meta.url),

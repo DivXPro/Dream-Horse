@@ -255,7 +255,12 @@ export async function installStagePackCategory(
         ...(thumbnailId && { thumbnailId }),
       }
       let entry: StageLibraryEntry
-      if (source.kind === 'animation') {
+      if (source.kind === 'model') {
+        const blobId = blobIds.get(source.file)!
+        refs.push({ blobId, role: 'model' })
+        entry = { ...common, kind: 'model', blobId, contentHash: source.contentHash ?? blobId,
+          boneCount: source.boneCount, vertexCount: source.vertexCount }
+      } else if (source.kind === 'animation') {
         const blobId = blobIds.get(source.file)!
         refs.push({ blobId, role: 'animation' })
         entry = { ...common, kind: 'animation', blobId, contentHash: blobId, duration: source.duration, packs: [category.name] }

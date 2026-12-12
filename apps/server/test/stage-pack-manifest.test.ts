@@ -151,6 +151,17 @@ describe('stage pack category', () => {
     }, 'pose')).toThrow()
   })
 
+  test('rejects a model with an invalid GLB even if the archive checksum matches', () => {
+    const content = gzipSync(JSON.stringify({
+      schemaVersion: 1,
+      entries: [{ id: 'chair', kind: 'model', name: 'Chair', rig: 'static', boneCount: 0, vertexCount: 3, file: 'chair.glb' }],
+      files: { 'chair.glb': Buffer.from('not a model').toString('base64') },
+    }))
+    expect(() => unpackStagePackCategory(content, {
+      ...metadata, size: content.length, sha256: createHash('sha256').update(content).digest('hex'),
+    }, 'model')).toThrow('Invalid model GLB')
+  })
+
   test('rejects animation entries that reference non-GLB files', () => {
     const content = gzipSync(JSON.stringify({
       schemaVersion: 1,

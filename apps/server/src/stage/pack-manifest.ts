@@ -23,7 +23,7 @@ const packSchema = z.object({
   version,
   name: z.string().trim().min(1).max(120),
   nameI18n: localizedName.optional(),
-  kind: z.enum(['animation', 'pose']),
+  kind: z.enum(['animation', 'pose', 'model']),
   categories: z.array(categorySchema).min(1).max(1000),
 }).strict().superRefine((pack, context) => {
   const ids = new Set<string>()
@@ -98,12 +98,21 @@ const animationSchema = z.object({
   duration: z.number().finite().nonnegative(),
   thumbnail: z.string().optional(),
 }).strict()
+const modelSchema = z.object({
+  ...entryBase,
+  kind: z.literal('model'),
+  file: z.string().regex(/\.glb$/i),
+  boneCount: z.number().int().nonnegative(),
+  vertexCount: z.number().int().nonnegative(),
+  contentHash: z.string().regex(/^[a-f0-9]{16}$/).optional(),
+  thumbnail: z.string().optional(),
+}).strict()
 const poseFileSchema = poseSchema.omit({ bones: true }).extend({
   file: z.string().regex(/\.glb$/i),
 }).strict()
 const categoryPayloadSchema = z.object({
   schemaVersion: z.literal(1),
-  entries: z.array(z.union([poseSchema, poseFileSchema, animationSchema])).min(1).max(10000),
+  entries: z.array(z.union([poseSchema, poseFileSchema, animationSchema, modelSchema])).min(1).max(10000),
   files: z.record(z.string(), z.string()),
 }).strict()
 
@@ -162,7 +171,7 @@ function skeletonBones(bytes: Buffer) {
 export function unpackStagePackCategory(
   bytes: Buffer,
   metadata: z.infer<typeof categorySchema>,
-  kind: 'pose' | 'animation',
+  kind: StagePackCatalog['packs'][number]['kind'],
 ) {
   if (bytes.length !== metadata.size || createHash('sha256').update(bytes).digest('hex') !== metadata.sha256) {
     throw new Error('Stage pack category integrity check failed')
@@ -194,13 +203,24 @@ export function unpackStagePackCategory(
     if (!/^[a-zA-Z0-9][a-zA-Z0-9._/-]*$/.test(path) || path.split('/').includes('..')) {
       throw new Error('Invalid stage pack file path')
     }
-    if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(content)
-      || Buffer.from(content, 'base64').toString('base64') !== content) {
+    // Avoid a repeating capture group over multi-megabyte model payloads.
+    if (!content || Buffer.from(content, 'base64').toString('base64') !== content) {
       throw new Error('Invalid stage pack file encoding')
     }
   }
   const poseFiles = new Set<string>()
   const entries = payload.entries.map((entry) => {
+    if (entry.kind === 'model') {
+      const glb = Buffer.from(payload.files[entry.file]!, 'base64')
+      if (glb.length < 20 || glb.toString('ascii', 0, 4) !== 'glTF' || glb.readUInt32LE(4) !== 2
+        || glb.readUInt32LE(8) !== glb.length || glb.toString('ascii', 16, 20) !== 'JSON'
+        || glb.readUInt32LE(12) > glb.length - 20) throw new Error('Invalid model GLB')
+      const document = JSON.parse(glb.toString('utf8', 20, 20 + glb.readUInt32LE(12)))
+      if (!Array.isArray(document.meshes) || !document.meshes.length
+        || [...(document.buffers ?? []), ...(document.images ?? [])].some(({ uri }) => uri && !uri.startsWith('data:'))) {
+        throw new Error('Model GLB must contain a mesh and embedded resources')
+      }
+    }
     if (entry.kind !== 'pose' || !('file' in entry)) return entry
     const { file, ...pose } = entry
     poseFiles.add(file)

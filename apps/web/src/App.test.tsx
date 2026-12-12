@@ -386,7 +386,7 @@ test('旧 #/3d 地址重定向到全局 3D 场景目录', async () => {
   location.hash = '#/3d'
   render(<App />)
   await waitFor(() => expect(location.hash).toBe('#/stage'))
-  expect(await screen.findByRole('heading', { name: '全局摄影棚场景库' })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: '全局摄影棚素材库' })).toBeInTheDocument()
   expect(screen.queryByText('3D 场景即将上线')).not.toBeInTheDocument()
 })
 
@@ -747,11 +747,11 @@ test('未知场景 ID 显示未找到错误而不是全局场景目录', async (
   render(<App />)
 
   expect(await screen.findByRole('heading', { name: '摄影棚场景不存在' })).toBeInTheDocument()
-  expect(screen.queryByRole('heading', { name: '全局摄影棚场景库' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: '全局摄影棚素材库' })).not.toBeInTheDocument()
   expect(bootApp).not.toHaveBeenCalled()
 })
 
-test('插件菜单直接下载动作与姿势分类到全局库', async () => {
+test('插件菜单直接下载摄影棚素材包分类到全局库', async () => {
   location.hash = '#/customize'
   window.dreamloomPlugins = { list: vi.fn(async () => ({ plugins: [] })), install: vi.fn(), remove: vi.fn() }
   const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
@@ -771,14 +771,14 @@ test('插件菜单直接下载动作与姿势分类到全局库', async () => {
   vi.stubGlobal('fetch', fetchMock)
   const app = render(<App />)
   try {
-    fireEvent.click(await screen.findByRole('button', { name: '动作与姿势' }))
-    const page = within(await screen.findByRole('main', { name: '动作与姿势' }))
+    fireEvent.click(await screen.findByRole('button', { name: '摄影棚素材包' }))
+    const page = within(await screen.findByRole('main', { name: '摄影棚素材包' }))
     expect(location.hash).toBe('#/customize/stage-packs')
     expect(page.queryByRole('combobox', { name: '选择剧目' })).not.toBeInTheDocument()
     fireEvent.click(await page.findByRole('button', { name: /Mixamo/ }))
     expect(location.hash).toBe('#/customize/stage-packs/mixamo')
     expect(await screen.findByRole('img', { name: 'Mixamo 1' })).toHaveAttribute('src', 'https://example.com/preview.webp')
-    fireEvent.click(screen.getByRole('button', { name: '动作与姿势库' }))
+    fireEvent.click(screen.getByRole('button', { name: '下载摄影棚素材包' }))
     const dialog = within(await screen.findByRole('dialog'))
     fireEvent.click(await dialog.findByRole('checkbox', { name: /走路/ }))
     fireEvent.click(dialog.getByRole('button', { name: '下载所选内容' }))

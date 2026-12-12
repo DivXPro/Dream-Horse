@@ -87,8 +87,9 @@ async function buildPack(output, id, name, kind, groups, version) {
     for (const source of sourceEntries.values()) {
       const { sourceFile, thumbnailFile, poseGlb, ...entry } = source
       if (sourceFile) {
-        const bytes = await readFile(join(assetsRoot, 'animations', basename(sourceFile)))
-        entry.file = `animations/${hash(bytes)}.glb`
+        const folder = kind === 'model' ? 'models' : 'animations'
+        const bytes = await readFile(join(assetsRoot, folder, basename(sourceFile)))
+        entry.file = `${folder}/${hash(bytes)}.glb`
         files[entry.file] = bytes.toString('base64')
       }
       if (thumbnailFile) {
@@ -154,6 +155,15 @@ export async function prepareStageAssetPacks(outputDirectory, version = '1.0.0',
     }
   }
   const motions = new Map()
+  const models = new Map()
+  for (const model of poseScope ? [] : seedAssetsManifest.models) {
+    if (/^[XY] Bot$/i.test(model.name)) continue
+    const { name, rig, boneCount, vertexCount, contentHash } = model
+    const group = name.includes(' - ') ? name.split(' - ')[0] : 'Studio'
+    groupEntry(models, group, {
+      id: entryId(model.key), kind: 'model', name, rig, boneCount, vertexCount, contentHash, sourceFile: model.file,
+    })
+  }
   const poses = new Map()
   const hands = new Map()
   for (const animation of poseScope ? [] : seedAssetsManifest.animations) {
@@ -214,6 +224,7 @@ export async function prepareStageAssetPacks(outputDirectory, version = '1.0.0',
       : [
         await buildPack(output, 'mixamo', 'Mixamo 动作', 'animation', motions, version),
         await buildPack(output, 'general-poses', '通用姿势', 'pose', poses, version),
+        await buildPack(output, 'studio-models', 'Studio Models', 'model', models, version),
       ]
     const catalog = { schemaVersion: 1, packs }
     await writeFile(join(output, 'catalog.json'), `${JSON.stringify(catalog, null, 2)}\n`, { flag: 'wx' })

@@ -76,3 +76,20 @@ test('retries a partially downloaded pose pack without downloading completed cat
   expect(posts.filter((url) => url.endsWith('/first'))).toHaveLength(1)
   expect(posts.filter((url) => url.endsWith('/second'))).toHaveLength(2)
 })
+
+test('only offers model packs in the model library and installs the chosen category', async () => {
+  const category = { id: 'props', name: '道具', size: 1024, count: 2, installed: false }
+  const fetchFn = vi.fn<typeof fetch>(async (_input, init) => {
+    if (init?.method === 'POST') return new Response(null, { status: 204 })
+    return Response.json({ packs: [
+      { id: 'models', version: '1.0.0', name: '家具模型', kind: 'model', categories: [category] },
+      { id: 'poses', version: '1.0.0', name: '身体姿势', kind: 'pose', categories: [category] },
+    ] })
+  })
+  render(<StagePacksDialog open kind="model" onOpenChange={() => {}} fetchFn={fetchFn} />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: /道具/ }))
+  expect(screen.queryByText(/身体姿势/)).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '下载所选内容' }))
+  await screen.findByText('已下载')
+  expect(fetchFn).toHaveBeenCalledWith(expect.stringContaining('/api/stage-packs/models/1.0.0/props'), { method: 'POST' })
+})

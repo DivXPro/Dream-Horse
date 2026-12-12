@@ -280,7 +280,7 @@ test('a failed storage write leaves no visible category and can be retried', asy
   }
 })
 
-test('installs generated Mixamo motion and general pose categories', async () => {
+test('installs generated model, Mixamo motion and general pose categories', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'stage-packs-generated-'))
   directories.push(directory)
   const output = join(directory, 'published')
@@ -320,7 +320,12 @@ test('installs generated Mixamo motion and general pose categories', async () =>
       expect(entries.json().entries).toHaveLength(category.count)
       const entry = entries.json().entries[0]
       installedIds.push(entry.id)
-      if (entry.kind === 'animation') {
+      if (pack.kind === 'model') {
+        expect(entry).toMatchObject({ kind: 'model', pack: { id: pack.id }, vertexCount: expect.any(Number), boneCount: expect.any(Number) })
+        const global = await app.inject({ method: 'GET', url: '/api/dramas/global/stage-library/entries?kind=model' })
+        expect(global.json().entries).toContainEqual(entry)
+      }
+      if (entry.kind === 'animation' || entry.kind === 'model') {
         const blob = await app.inject({ method: 'GET', url: `/api/dramas/pack-drama/stage-library/blobs/${entry.blobId}` })
         expect(blob.statusCode).toBe(200)
         expect(blob.rawPayload.subarray(0, 4).toString()).toBe('glTF')
@@ -331,13 +336,13 @@ test('installs generated Mixamo motion and general pose categories', async () =>
     const saved = await app.inject({
       method: 'PUT',
       url: `/api/dramas/pack-drama/scenes3d/${scene.id}`,
-      payload: { name: scene.name, state: { motion: installedIds[0], pose: installedIds[1] }, expectedRevision: scene.revision },
+      payload: { name: scene.name, state: { motion: installedIds[0], pose: installedIds[1], model: installedIds[2] }, expectedRevision: scene.revision },
     })
     expect(saved.statusCode).toBe(200)
     expect(saved.json().scene.libraryEntryIds.sort()).toEqual(installedIds.sort())
     const published = await app.inject({ method: 'POST', url: `/api/dramas/pack-drama/scenes3d/${scene.id}/publish` })
     expect(published.statusCode, published.body).toBe(201)
-    expect(published.json().scene.libraryEntryIds).toHaveLength(2)
+    expect(published.json().scene.libraryEntryIds).toHaveLength(3)
     const posePack = catalog.packs.find((pack) => pack.kind === 'pose')!
     const handCategory = posePack.categories.find((category) => category.name.startsWith('Hands '))!
     const hands = await app.inject({
