@@ -127,6 +127,11 @@ test('upgrading a database seeds the occupied image slots and skips invalid lega
     mimeType: text('mimeType').notNull(),
     createdAt: integer('createdAt').notNull(),
   })
+  const legacySets = sqliteTable('sets', {
+    id: text('id').notNull(), dramaId: text('dramaId').notNull(), name: text('name').notNull(),
+    imageAssetId: text('imageAssetId'), topViewAssetId: text('topViewAssetId'), multiViewAssetId: text('multiViewAssetId'),
+    createdAt: integer('createdAt').notNull(), updatedAt: integer('updatedAt').notNull(),
+  })
   const db = createDb(path, legacy)
   try {
     const row = { dramaId: 'legacy', name: 'Test', createdAt: 1, updatedAt: 1 }
@@ -139,7 +144,7 @@ test('upgrading a database seeds the occupied image slots and skips invalid lega
     })))
     await db.insert(characters).values({ ...row, id: 'c', avatarAssetId: 'avatar', color: 'slate' })
     await syncDefaultLook(db, { dramaId: 'legacy', characterId: 'c', stylingNote: null, referenceAssetId: 'look', threeViewAssetId: 'three', createdAt: 1 })
-    await db.insert(sets).values([
+    await db.insert(legacySets).values([
       { ...row, id: 's', imageAssetId: 'scout', topViewAssetId: 'top', multiViewAssetId: 'multi' },
       { ...row, id: 'invalid', imageAssetId: 'missing', topViewAssetId: 'foreign' },
     ])
