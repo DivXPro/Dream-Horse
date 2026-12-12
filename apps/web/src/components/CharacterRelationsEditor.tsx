@@ -28,10 +28,11 @@ type Props = {
   saving: boolean
   onEditsChange: (edits: RelationEdits) => void
   onEditingChange: (editing: boolean) => void
+  onDraftChange: (changed: boolean) => void
 }
 
 export function CharacterRelationsEditor({
-  characterId, characterName, characters, relations, edits, saving, onEditsChange, onEditingChange,
+  characterId, characterName, characters, relations, edits, saving, onEditsChange, onEditingChange, onDraftChange,
 }: Props) {
   const { t } = useTranslation()
   const headingId = useId()
@@ -75,6 +76,11 @@ export function CharacterRelationsEditor({
   const canApply = selectedPeer && peerInput === selectedPeer.name && !!composer?.label.trim()
   const selectedPeerName = selectedPeer?.name ?? t('entity.drawer.relationTargetLabel.character')
   const direction = composer?.incoming ? `${selectedPeerName} → ${characterName}` : `${characterName} → ${selectedPeerName}`
+
+  const draftChanged = composer !== null && (peerInput !== '' || composer.label !== '' || composer.incoming)
+  useLayoutEffect(() => {
+    onDraftChange(draftChanged)
+  }, [draftChanged, onDraftChange])
 
   useLayoutEffect(() => {
     if (composer || !returnFocus.current) return

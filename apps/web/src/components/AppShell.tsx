@@ -331,11 +331,14 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
           </button>
           <button
             type="button"
-            aria-label={t('shell.nav.stage')}
+            aria-label={t('shell.nav.stageLibrary')}
             aria-current={route.name === 'stageGlobal' || route.name === 'stageEditor' ? 'page' : undefined}
-            onClick={() => navigate({ name: 'stageGlobal' })}
+            onClick={() => {
+              if (route.name === 'stageGlobal') return
+              navigate(dramaId ? { name: 'stageGlobal', fromDramaId: dramaId } : { name: 'stageGlobal' })
+            }}
             className={portalNavButton}
-            title={t('shell.nav.stage')}
+            title={t('shell.nav.stageLibrary')}
           >
             <Box className="size-6" weight="light" />
           </button>
@@ -374,7 +377,7 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
           ) : route.name === 'customize' ? (
             <ExtensionsView route={route} navigate={navigate} />
           ) : route.name === 'stageGlobal' ? (
-            <StageGlobalView dramas={dramas} />
+            <StageGlobalView dramas={dramas} fromDramaId={route.fromDramaId} />
           ) : route.name === 'interactionWorkshop' ? (
             <InteractionWorkshopView
               component={route.component}

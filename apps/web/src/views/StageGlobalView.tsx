@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react'
-import { FilmSlate, DownloadSimple as Download, Package, UploadSimple, MagnifyingGlass, Plugs, Globe, Folder, ArrowClockwise } from '@phosphor-icons/react'
+import { ArrowLeft, FilmSlate, DownloadSimple as Download, Package, UploadSimple, MagnifyingGlass, Plugs, Globe, Folder, ArrowClockwise } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import type { StageSceneSummary } from '@dreamloom/script-core'
 import type { DramaSummary } from '../dramas/api.js'
@@ -51,6 +51,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 type StageGlobalViewProps = {
   dramas: DramaSummary[]
+  fromDramaId?: string | undefined
   fetchFn?: typeof fetch
 }
 
@@ -82,7 +83,8 @@ const StudioAssetPreview = lazy(() => import('../stage/StudioAssetPreview.js'))
 const tabs = { scenes: FilmSlate, ...assetIcons }
 const tabLabels = { scenes: 'scenesTab', model: 'modelsTab', pose: 'posesTab', animation: 'animationsTab' } as const
 
-export function StageGlobalView({ dramas, fetchFn }: StageGlobalViewProps) {
+export function StageGlobalView({ dramas, fromDramaId, fetchFn }: StageGlobalViewProps) {
+  const sourceDrama = dramas.find((drama) => drama.id === fromDramaId)
   const { t } = useTranslation()
   const targetSelectId = useId()
   const modelSelectId = useId()
@@ -159,7 +161,16 @@ export function StageGlobalView({ dramas, fetchFn }: StageGlobalViewProps) {
     <div className="h-full overflow-auto">
       <div className="mx-auto max-w-[108rem] px-5 py-7 sm:px-8 xl:px-12">
         <header className="mb-6 flex flex-wrap items-center justify-between gap-4">
-          <div>
+          <div className="min-w-0">
+            {sourceDrama && (
+              <a
+                href={buildHash({ name: 'stageDrama', dramaId: sourceDrama.id })}
+                className="mb-2 inline-flex max-w-full items-center gap-1.5 rounded-sm text-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <ArrowLeft className="size-4 shrink-0" aria-hidden />
+                <span className="truncate">{t('stage.views.global.backToProject', { name: sourceDrama.name })}</span>
+              </a>
+            )}
             <h1 className="text-2xl font-semibold tracking-tight">{t('stage.views.global.title')}</h1>
             <p className="mt-1 text-sm text-muted-foreground">{t('stage.views.global.subtitle')}</p>
           </div>

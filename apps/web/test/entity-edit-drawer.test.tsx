@@ -120,7 +120,7 @@ test('移除关系可撤销，关闭抽屉会丢弃未保存的移除', async ()
   fireEvent.click(screen.getByRole('button', { name: '撤销', exact: true }))
   fireEvent.click(screen.getByRole('button', { name: /暗中保护/ }))
   fireEvent.click(screen.getByRole('button', { name: '移除关系' }))
-  fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+  fireEvent.click(screen.getByRole('button', { name: '关闭' }))
   await waitFor(() => expect(screen.queryByTestId('entity-edit-drawer')).not.toBeInTheDocument())
   fireEvent.click(editCharacter)
   fireEvent.click(await screen.findByRole('button', { name: /暗中保护/ }))
@@ -192,7 +192,7 @@ test('档案字段与颜色保存；无出场角色删除退化为普通确认',
   })
 
   // 色板：改选 rose
-  fireEvent.click(screen.getByRole('button', { name: '颜色 rose' }))
+  fireEvent.click(screen.getByRole('radio', { name: '玫瑰红' }))
   fireEvent.click(screen.getByRole('button', { name: '保存' }))
 
   await waitFor(() => {

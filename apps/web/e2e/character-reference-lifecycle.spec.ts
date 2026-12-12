@@ -57,7 +57,7 @@ test('角色引用生命周期：改名同步、删除保留未知引用、重�
   const drawer = page.getByTestId('entity-edit-drawer')
   await expect(drawer).toBeVisible()
   await page.getByLabel('角色名称').fill('生命周期角色')
-  await drawer.getByRole('button', { name: '保存' }).click()
+  await drawer.getByRole('button', { name: '创建角色' }).click()
   await expect(drawer).toBeHidden()
   await expect(
     page.locator('[data-testid^="entity-card-"]').filter({ hasText: '生命周期角色' }),

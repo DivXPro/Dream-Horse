@@ -1891,7 +1891,7 @@ describe('ProductionView 场次导航与泳道', () => {
           '16:9',
         )
         const titleRow = within(node).getByTestId(`flow-shoot-node-${roll.id}-title-row`)
-        expect(within(titleRow).getByTestId(`flow-shoot-status-${roll.id}`)).toHaveTextContent('')
+        expect(within(titleRow).getByTestId(`flow-shoot-status-${roll.id}`)).toHaveTextContent(/缺 \d+ 项/)
         expect(
           within(titleRow).getByTestId(`flow-shoot-status-${roll.id}`).querySelector('svg'),
         ).not.toBeNull()
@@ -2783,6 +2783,7 @@ describe('ProductionView 开拍链路(按卷)', () => {
     expect(screen.queryByTestId(`flow-shoot-missing-${roll.id}`)).not.toBeInTheDocument()
     fireEvent.click(await screen.findByTestId(`flow-shoot-status-${roll.id}`))
     const missing = await screen.findByTestId(`flow-shoot-missing-${roll.id}`)
+    expect(missing).toHaveTextContent('开拍前还需完成')
     expect(missing).toHaveTextContent('至少一个镜头需要配图')
     const dots = missing.querySelectorAll('li > span[aria-hidden="true"]')
     expect(dots).toHaveLength(2)
@@ -2805,6 +2806,7 @@ describe('ProductionView 开拍链路(按卷)', () => {
 
     const status = await screen.findByTestId(`flow-shoot-status-${roll.id}`)
     expect(status).toHaveAttribute('aria-label', '查看拍摄提示 1 条')
+    expect(status).toHaveTextContent('拍摄提示')
     expect(
       screen.queryByText('镜头拼图占用 1 个名额，另有 1 张外观参考超出模型上限'),
     ).not.toBeInTheDocument()
