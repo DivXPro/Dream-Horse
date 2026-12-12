@@ -13,6 +13,7 @@ import { SceneScriptDialog } from '../components/SceneScriptDialog.js'
 import { StoryboardSketchSwitch } from '../components/StoryboardSketchSwitch.js'
 import { StoryboardToggleSwitch } from '../components/StoryboardToggleSwitch.js'
 import { ImageInpaintDialog, type ImageInpaintDialogSubmission } from '../components/ImageInpaintDialog.js'
+import { StoryboardImageAdvancedDialog } from '../components/StoryboardImageAdvancedDialog.js'
 import { CARD_HEIGHT, CARD_WIDTH, panBy, shotCanvasPosition, zoomAt, type Viewport } from '../components/canvas-viewport.js'
 import { useImageGenJobs } from '../imagegen/useImageGenJobs.js'
 import { applyShotImageBinding } from '../imagegen/useShotBindingBackfill.js'
@@ -116,6 +117,7 @@ export function StoryboardCanvasView({
   const [dragPos, setDragPos] = useState<{ shotId: ShotId; x: number; y: number } | null>(null)
   const [shotAnchors, setShotAnchors] = useState(() => new Map<string, typeof DEFAULT_ANCHOR>())
   const [inpaintTarget, setInpaintTarget] = useState<{ shotId: ShotId; assetId: string } | null>(null)
+  const [advancedShotId, setAdvancedShotId] = useState<ShotId | null>(null)
   const [canvasMenu, setCanvasMenu] = useState<{
     x: number
     y: number
@@ -344,13 +346,7 @@ export function StoryboardCanvasView({
     },
   ]
 
-  // 镜头画面生成:参考图 = 布景堪景主图/多视角/俯视布局 + 该镜头 @角色 的形象/定妆照;binding 为
-  // shot,完成后的回填统一走 App 级 useShotBindingBackfill(Agent 发起的同理)。
-  // 提示词由镜头描述(mention 回填名字)+ 运镜标签拼装,点击直接出图,无弹窗。
-  const generateShotImage = async (shot: Shot) => {
-    const resolvedModel = resolveShotModel(shot)
-    if (!imageModelCanGenerate(resolvedModel)) return
-    const maxReferences = imageModelMaxReferences(resolvedModel)
+  const shotImageInput = (shot: Shot, maxReferences: number) => {
     const set = scene.setId
       ? (entityStore.getSets().find((item) => item.id === scene.setId) ?? null)
       : null
@@ -370,6 +366,13 @@ export function StoryboardCanvasView({
     ]
       .filter((part) => part !== '')
       .join(',')
+    return { set, characters, contentLanguage, ids, labels, note, prompt }
+  }
+
+  const generateShotImage = async (shot: Shot) => {
+    const resolvedModel = resolveShotModel(shot)
+    if (!imageModelCanGenerate(resolvedModel)) return
+    const { set, characters, contentLanguage, ids, labels, note, prompt } = shotImageInput(shot, imageModelMaxReferences(resolvedModel))
     return imageJobs.createJob({
       ...imageModelRequest(resolvedModel),
       prompt,
@@ -583,6 +586,7 @@ export function StoryboardCanvasView({
                           imageGen: {
                             state: imageJobs.stateForRef(shot.id),
                             generate: () => generateShotImage(shot),
+                            advanced: () => setAdvancedShotId(shot.id),
                             canGenerate: imageModelCanGenerate(resolvedModel),
                             modelPicker: (
                               <ImageModelControl
@@ -656,6 +660,38 @@ export function StoryboardCanvasView({
           onApply={applyInpaint}
         />
       )}
+      {advancedShotId && (() => {
+        const shot = shots.find((item) => item.id === advancedShotId)
+        if (!shot) return null
+        const input = shotImageInput(shot, Number.MAX_SAFE_INTEGER)
+        const ids = [...new Set([...(shot.assetId ? [shot.assetId] : []), ...input.ids])]
+        return <StoryboardImageAdvancedDialog
+          key={shot.id}
+          shot={shot}
+          prompt={input.prompt}
+          initialReferences={ids.map((assetId) => ({
+            assetId, title: assetId === shot.assetId ? t('entity.cardGrid.currentImage') : input.labels[input.ids.indexOf(assetId)] ?? t('production.nodes.referenceImage'),
+            source: 'storyboard' as const, path: [],
+          }))}
+          providers={imageJobs.providers}
+          defaultProvider={imageJobs.defaultProvider}
+          onClose={() => setAdvancedShotId(null)}
+          onSubmit={async ({ prompt, referenceAssetIds, references, provider, model }) => {
+            await imageJobs.createJob({
+              ...(provider ? { provider } : {}), ...(model ? { model } : {}), prompt,
+              contentLanguage: input.contentLanguage, mode: 'image_to_image', referenceAssetIds,
+              size: interactiveFrameSize(aspectRatio ?? DEFAULT_INTERACTIVE_ASPECT_RATIO),
+              targetAssetType: 'storyboard_shot', refId: shot.id,
+              brief: { references },
+              binding: { entity: 'shot', entityId: shot.id, sceneId: shot.sceneId },
+            }, { agent: false, beforeSubmit: async () => {
+              await persistence.flush()
+              if (persistence.getStatus().state === 'error') throw new UiError('agent.chat.scriptSyncFailed')
+              if (session.getShot(shot.id)?.sceneId !== shot.sceneId) throw new UiError('production.nodes.genFailed')
+            } })
+          }}
+        />
+      })()}
     </div>
   )
 }

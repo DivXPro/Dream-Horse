@@ -56,6 +56,7 @@ export type ShotImageGen = {
   state: RefImageState
   /** Direct generation with the assembled prompt (no dialog), like entity cards. */
   generate(): Promise<ImageGenJobDto | void>
+  advanced?(): void
   inpaint?(): void
   modelPicker?: React.ReactNode
   canGenerate?: boolean
@@ -393,6 +394,11 @@ export function CanvasShotCard({
           className="nodrag flex cursor-default items-center gap-2"
         >
           {imageGen?.modelPicker}
+          {imageGen?.advanced && (
+            <IconTooltipButton label={t('entity.cardGrid.advancedImage')} disabled={imageJob != null} onClick={imageGen.advanced}>
+              <Settings2 />
+            </IconTooltipButton>
+          )}
           <Tooltip delay={150}>
             <TooltipTrigger
               render={

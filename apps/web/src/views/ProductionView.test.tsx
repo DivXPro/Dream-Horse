@@ -978,6 +978,38 @@ test('storyboard inpaint uses the shot model and its reference limit', async () 
   }))
 })
 
+test('分镜高级生成选择并排序参考图后提交模型、提示词和画幅', async () => {
+  const { session, entityStore } = makeWorld({ aspectRatio: '9:16', variables: [], flows: [] })
+  const shot = session.getShotsByScene('scene_001' as SceneId)[0]!
+  session.upsertShot({ ...shot, assetId: 'asset_source' })
+  session.upsertShot({ ...shot, id: createId('shot') as Shot['id'], order: 1, description: '码头近景', assetId: 'asset_neighbor' })
+  const api = fakeApi(() => [], VIDEO_PROVIDERS, 3, () => [], true)
+  const upload = vi.fn(async () => ({ assetId: 'asset_upload' }))
+  renderView(session, entityStore, { ...api, upload }, undefined, (
+    <StoryboardCanvasView episodeId={shot.episodeId} sceneId={shot.sceneId} focusShotId={shot.id} />
+  ))
+
+  const card = await screen.findByTestId(`canvas-card-${shot.id}`)
+  fireEvent.click(within(card).getByRole('button', { name: '高级生成' }))
+  const dialog = await screen.findByRole('dialog', { name: '高级生成' })
+  await waitFor(() => expect(within(dialog).getAllByLabelText('参考图').some((element) => element.textContent?.endsWith('/3'))).toBe(true))
+  fireEvent.change(within(dialog).getByRole('textbox', { name: '描述' }), { target: { value: '黄昏的码头' } })
+  fireEvent.click(within(dialog).getByRole('button', { name: '添加参考图' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '选择资源' }))
+  const picker = await screen.findByRole('dialog', { name: '添加参考图' })
+  fireEvent.click(within(picker).getByRole('button', { name: /^镜头.*2/ }))
+  fireEvent.click(within(picker).getByRole('button', { name: '添加 2 张' }))
+  fireEvent.click(within(dialog).getByRole('button', { name: /镜头.*2/, pressed: false }))
+  fireEvent.click(within(dialog).getByRole('button', { name: '参考图前移' }))
+  fireEvent.click(within(dialog).getByRole('button', { name: '生成' }))
+  await waitFor(() => expect(api.calls.find((call) => call.url.endsWith('/image-gen/jobs'))?.body).toMatchObject({
+    prompt: '黄昏的码头', mode: 'image_to_image', referenceAssetIds: ['asset_neighbor', 'asset_source'],
+    size: { width: 1080, height: 1920 }, refId: shot.id,
+    binding: { entity: 'shot', entityId: shot.id, sceneId: shot.sceneId },
+  }))
+  expect(upload).not.toHaveBeenCalled()
+})
+
 test('storyboard inpaint submits a nearby project image after the original without uploading it', async () => {
   const { session, entityStore } = makeWorld()
   const shot = session.getShotsByScene('scene_001' as SceneId)[0]!
