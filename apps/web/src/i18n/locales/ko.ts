@@ -1223,6 +1223,7 @@ export const ko: typeof zhCN = {
       unbound: '연결된 장면 없음',
       unavailable: '연결된 장면을 사용할 수 없음',
       pick: '이 프로젝트의 3D 장면을 선택하세요.',
+      createDesc: '새 장면을 만들고 이 세트에 연결합니다.',
       saveFailed: '3D 장면 연결을 저장하지 못했습니다',
     },
     multiView: {

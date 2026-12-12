@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Copy, Cube as Box, DotsThree as MoreHorizontal, Pencil, Plus, ArrowSquareOut as SquareArrowOutUpRight, Trash as Trash2, UploadSimple as Upload } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import type { AssetStore, EntityStore, Set, StageSceneDocument, StageSceneSummary } from '@dreamloom/script-core'
@@ -17,15 +17,8 @@ import type { StageApiOptions } from '../stage/api.js'
 import { waitForStageSceneExit } from '../stage/sceneExit.js'
 import { Button } from '@/components/ui/button'
 import { StageSceneCard, sceneGridClass } from '../stage/StageSceneCard.js'
+import { SceneNameDialog } from '../stage/SceneNameDialog.js'
 import { StageCatalogLoading } from '../stage/StageCatalogLoading.js'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -42,10 +35,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { Input } from '@/components/ui/input'
 import { useTranslation } from '@/i18n'
 import { UiError, errorText } from '@/i18n/ui-error'
-import { NO_SUGGESTIONS } from '@/lib/no-suggestions'
 import type { TFunction } from 'i18next'
 
 type DramaStageViewProps = {
@@ -53,15 +44,6 @@ type DramaStageViewProps = {
   entityStore?: EntityStore | undefined
   assetStore?: AssetStore | undefined
   fetchFn?: typeof fetch
-}
-
-type NameDialogProps = {
-  title: string
-  description: string
-  initialName?: string
-  submitLabel: string
-  onClose: () => void
-  onSubmit: (name: string) => Promise<void>
 }
 
 const sceneNameMaxLength = 120
@@ -83,69 +65,6 @@ async function waitForSceneSave() {
   if (!exit.ok) {
     throw exit.error instanceof Error ? exit.error : new UiError('stage.views.drama.exitSaveFailed')
   }
-}
-
-function SceneNameDialog({
-  title,
-  description,
-  initialName = '',
-  submitLabel,
-  onClose,
-  onSubmit,
-}: NameDialogProps) {
-  const { t } = useTranslation()
-  const inputId = useId()
-  const [name, setName] = useState(initialName)
-  const [pending, setPending] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const trimmed = name.trim()
-
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault()
-    if (!trimmed || pending) return
-    setPending(true)
-    setError(null)
-    try {
-      await onSubmit(trimmed)
-      onClose()
-    } catch (cause) {
-      setError(errorMessage(cause, t))
-    } finally {
-      setPending(false)
-    }
-  }
-
-  return (
-    <Dialog open onOpenChange={(open) => { if (!open && !pending) onClose() }}>
-      <DialogContent>
-        <form onSubmit={(event) => void submit(event)}>
-          <DialogHeader>
-            <DialogTitle>{title}</DialogTitle>
-            <DialogDescription>{description}</DialogDescription>
-          </DialogHeader>
-          <div className="grid gap-2 py-5">
-            <label htmlFor={inputId} className="text-sm font-medium">{t('stage.views.drama.nameLabel')}</label>
-            <Input
-              id={inputId}
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              maxLength={sceneNameMaxLength}
-              autoFocus
-              placeholder={t('stage.views.drama.namePlaceholder')}
-              {...NO_SUGGESTIONS}
-            />
-            {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-          </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" disabled={pending} onClick={onClose}>{t('common.cancel')}</Button>
-            <Button type="submit" disabled={!trimmed || pending}>
-              {pending ? t('stage.views.drama.submitting') : submitLabel}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  )
 }
 
 export function DramaStageView({ dramaId, entityStore, assetStore, fetchFn }: DramaStageViewProps) {

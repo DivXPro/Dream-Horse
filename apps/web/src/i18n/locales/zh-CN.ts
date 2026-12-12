@@ -1220,6 +1220,7 @@ const zhCNMessages = {
       unbound: '尚未绑定场景',
       unavailable: '绑定的场景不可用',
       pick: '选择当前剧目中的一个 3D 场景。',
+      createDesc: '新建场景并绑定到当前布景。',
       saveFailed: '保存 3D 场景绑定失败',
     },
     multiView: {

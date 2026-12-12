@@ -1223,6 +1223,7 @@ export const es: typeof zhCN = {
       unbound: 'Ninguna escena vinculada',
       unavailable: 'Escena vinculada no disponible',
       pick: 'Elige una escena 3D de este proyecto.',
+      createDesc: 'Crea una escena y vincúlala a este decorado.',
       saveFailed: 'No se pudo guardar el vínculo con la escena 3D',
     },
     multiView: {

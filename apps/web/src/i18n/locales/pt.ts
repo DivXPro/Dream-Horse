@@ -1223,6 +1223,7 @@ export const pt: typeof zhCN = {
       unbound: 'Nenhuma cena vinculada',
       unavailable: 'Cena vinculada indisponível',
       pick: 'Selecione uma cena 3D deste projeto.',
+      createDesc: 'Crie uma cena e vincule-a a este cenário.',
       saveFailed: 'Não foi possível salvar o vínculo com a cena 3D',
     },
     multiView: {

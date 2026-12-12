@@ -1223,6 +1223,7 @@ export const fr: typeof zhCN = {
       unbound: 'Aucune scène associée',
       unavailable: 'Scène associée indisponible',
       pick: 'Choisissez une scène 3D de ce projet.',
+      createDesc: 'Créez une scène et associez-la à ce décor.',
       saveFailed: 'Impossible d’enregistrer le lien vers la scène 3D',
     },
     multiView: {

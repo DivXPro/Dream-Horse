@@ -1223,6 +1223,7 @@ export const ja: typeof zhCN = {
       unbound: 'シーンがリンクされていません',
       unavailable: 'リンク先のシーンを利用できません',
       pick: 'このプロジェクトの 3D シーンを選択してください。',
+      createDesc: '新しいシーンを作成し、このセットに関連付けます。',
       saveFailed: '3D シーンのリンクを保存できませんでした',
     },
     multiView: {

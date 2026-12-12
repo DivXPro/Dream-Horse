@@ -1225,6 +1225,7 @@ export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = 
       unbound: 'No scene linked',
       unavailable: 'Linked scene unavailable',
       pick: 'Choose a 3D scene from this project.',
+      createDesc: 'Create a scene and link it to this set.',
       saveFailed: 'Could not save the 3D scene link',
     },
     multiView: {

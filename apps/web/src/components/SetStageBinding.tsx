@@ -1,12 +1,16 @@
-import { useState } from 'react'
-import { ArrowUpRight, Cube } from '@phosphor-icons/react'
+import { useRef, useState } from 'react'
+import { ArrowUpRight, Cube, Plus } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import type { SetId } from '@dreamloom/script-core'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { useTranslation } from '@/i18n'
+import { UiError } from '@/i18n/ui-error.js'
+import { appConfig } from '../config.js'
 import { buildHash } from '../router.js'
 import { useAppRuntime } from '../runtime.js'
 import { StageCoverImage } from '../stage/StageCoverImage.js'
+import { SceneNameDialog } from '../stage/SceneNameDialog.js'
+import { createStageScene } from '../stage/api.js'
 import { StageScenePicker, useStageSceneOptions } from '../stage/StageScenePicker.js'
 
 export function SetStageBinding({ setId, sceneId }: { setId: SetId; sceneId?: string | undefined }) {
@@ -15,6 +19,8 @@ export function SetStageBinding({ setId, sceneId }: { setId: SetId; sceneId?: st
   const set = entityStore.getSet(setId)
   const [selecting, setSelecting] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [creating, setCreating] = useState(false)
+  const createdScene = useRef<{ name: string; id: string } | null>(null)
   const bound = sceneId !== undefined
   const options = useStageSceneOptions(bound || selecting)
   const scene = options.scenes?.find((item) => item.id === sceneId)
@@ -31,6 +37,22 @@ export function SetStageBinding({ setId, sceneId }: { setId: SetId; sceneId?: st
     } finally {
       setSaving(false)
     }
+  }
+
+  async function create(name: string) {
+    let created = createdScene.current
+    if (!created || created.name !== name) {
+      const scene = await createStageScene({ baseUrl: appConfig.apiBase.replace(/\/api\/?$/, ''), dramaId }, name)
+      created = { name, id: scene.id }
+      createdScene.current = created
+      options.retry()
+    }
+    try {
+      await entityStore.bindSetStage(setId, created.id)
+    } catch {
+      throw new UiError('entity.setStage.saveFailed')
+    }
+    createdScene.current = null
   }
 
   return (
@@ -64,6 +86,9 @@ export function SetStageBinding({ setId, sceneId }: { setId: SetId; sceneId?: st
           </a>
         )}
         <Button size="xs" variant="outline" disabled={saving} onClick={() => setSelecting(true)}>{bindLabel}</Button>
+        <Button size="xs" variant="outline" disabled={saving} onClick={() => setCreating(true)}>
+          <Plus data-icon="inline-start" />{t('stage.views.drama.createTitle')}
+        </Button>
         {bound && (
           <Button size="xs" variant="ghost" disabled={saving} onClick={() => void bind(null)}>{t('entity.setStage.unbind')}</Button>
         )}
@@ -75,6 +100,16 @@ export function SetStageBinding({ setId, sceneId }: { setId: SetId; sceneId?: st
           options={options}
           onClose={() => setSelecting(false)}
           onSelect={(selected) => void bind(selected.id)}
+        />
+      )}
+      {creating && (
+        <SceneNameDialog
+          title={t('stage.views.drama.createTitle')}
+          description={t('entity.setStage.createDesc')}
+          initialName={set?.name ?? ''}
+          submitLabel={t('stage.views.drama.createSubmit')}
+          onClose={() => { setCreating(false); createdScene.current = null }}
+          onSubmit={create}
         />
       )}
     </div>
