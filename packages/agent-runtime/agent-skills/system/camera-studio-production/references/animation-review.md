@@ -1,5 +1,13 @@
 # 动画与画面验收
 
+## 骨骼动作片段
+
+先用 `list_camera_studio_resources` 查询 `kind: "animationTracks"` 和人物 `objectId`，读取现有轨道和片段。用 `edit_camera_studio_stage` 的 `createAnimationTrack` 新建轨道，使用回执中的 `trackId`。用 `insertAnimationClip` 指定 `objectId`、`trackId`、兼容骨架的 `assetId`、`startMs`、`sourceInMs`、`sourceOutMs` 和正整数 `repeat`。所有片段时间均为毫秒；场景结束时间为 `startMs + (sourceOutMs - sourceInMs) * repeat`。
+
+用 `updateAnimationClip` 修改片段时间，用 `moveAnimationClip` 移到另一条骨骼动作轨，用 `removeAnimationClip` 删除片段，用 `removeAnimationTrack` 删除轨道及其全部片段。每次使用最新的 `expectedRevision`。修改后重新查询轨道，并预览片段内部和交界处。
+
+读取动作素材的骨骼数据时，用 `list_camera_studio_resources` 查询 `kind: "animationFrames"`，传入 `animationAssetId` 和递增的 `timesSeconds`，每次最多 8 个时间点。结果按骨骼和动画通道目标分页，`parentId` 标识父骨骼，每项 `samples` 给出该目标在各时间点的局部位置、四元数和缩放。按 `nextOffset` 读取其余目标，长时间段按时间分批查询。时间基于素材本身，片段入点、重复、模型骨架适配和其他场景叠加需另行计算或检查。
+
 ## 走位与姿势
 
 - 设置默认姿势或指定时间的场景姿势时，按[用 Agent 设置人物姿势](editor-workflows.md#用-agent-设置人物姿势)操作。

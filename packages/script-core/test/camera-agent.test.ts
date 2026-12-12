@@ -2,6 +2,17 @@ import { describe, expect, it } from 'vitest'
 import { parseCameraAgentCommand, parseCameraAgentResult } from '../src/camera-agent.js'
 
 describe('Camera Studio Agent contract', () => {
+  it('validates animation sampling times and resource-specific parameters', () => {
+    const query = { type: 'listResources', sceneId: 'stage_abc', kind: 'animationFrames',
+      animationAssetId: 'walk', timesSeconds: [0, 0.5, 1] }
+    expect(parseCameraAgentCommand(query)).toEqual(query)
+    for (const change of [
+      { animationAssetId: undefined }, { timesSeconds: [] }, { timesSeconds: [1, 0] },
+      { timesSeconds: Array.from({ length: 9 }, (_, i) => i) }, { objectId: 'model:Actor' },
+    ]) expect(() => parseCameraAgentCommand({ ...query, ...change })).toThrow()
+    expect(() => parseCameraAgentCommand({ ...query, kind: 'animation' })).toThrow()
+  })
+
   it.each(['local', 'fullbody'])('accepts %s IK pose edits with world-space targets', (mode) => {
     const operation = {
       type: 'adjustPose', objectId: 'model:Actor', mode, timeSeconds: 0,

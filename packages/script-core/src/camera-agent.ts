@@ -18,7 +18,7 @@ const vector = z.object({ x: z.number().finite(), y: z.number().finite(), z: z.n
 const previewView = z.object({ position: vector, target: vector, fov: z.number().finite().gt(0).lt(180).optional() }).strict()
 export type CameraPreviewView = z.infer<typeof previewView>
 const resourceId = z.string().min(1).max(255).regex(/^[^\u0000-\u001f\u007f]+$/)
-const resourceKind = z.enum(['model', 'pose', 'animation', 'path', 'poseControls'])
+const resourceKind = z.enum(['model', 'pose', 'animation', 'path', 'poseControls', 'animationTracks', 'animationFrames'])
 const progress = z.number().finite().min(0).max(100)
 const output = z.object({
   width: z.number().int().min(1).max(16_384),
@@ -96,6 +96,16 @@ const createPath = z.object({
 const bindPath = z.object({ type: z.literal('bindPath'), objectId: modelId, pathId, orient: z.boolean() }).strict()
 const setPathKeyframe = z.object({ type: z.literal('setPathKeyframe'), objectId: modelId, timeSeconds: seconds, progress }).strict()
 const applyAnimation = z.object({ type: z.literal('applyAnimation'), objectId: modelId, assetId: resourceId }).strict()
+const stripTiming = {
+  startMs: milliseconds, sourceInMs: milliseconds, sourceOutMs: milliseconds,
+  repeat: z.number().int().positive().safe(),
+}
+const createAnimationTrack = z.object({ type: z.literal('createAnimationTrack'), objectId: modelId }).strict()
+const removeAnimationTrack = z.object({ type: z.literal('removeAnimationTrack'), objectId: modelId, trackId: resourceId }).strict()
+const insertAnimationClip = z.object({ type: z.literal('insertAnimationClip'), objectId: modelId, trackId: resourceId, assetId: resourceId, ...stripTiming }).strict()
+const updateAnimationClip = z.object({ type: z.literal('updateAnimationClip'), objectId: modelId, clipId: resourceId, ...stripTiming }).strict()
+const moveAnimationClip = z.object({ type: z.literal('moveAnimationClip'), objectId: modelId, clipId: resourceId, trackId: resourceId }).strict()
+const removeAnimationClip = z.object({ type: z.literal('removeAnimationClip'), objectId: modelId, clipId: resourceId }).strict()
 const boneAxis = z.number().finite()
 const boneRotation = z.array(boneAxis).length(4).refine((values) => {
   const length = Math.hypot(...values)
@@ -136,13 +146,17 @@ const hasOnePreviewCamera = ({ cameraId, view }: z.infer<typeof previewInput>) =
 
 const stageOperation = z.discriminatedUnion('type', [
   placeModel, placePrimitive, transformModel, deleteObject, renameObject, createGroup, updateGroup, deleteGroup, transformGroup,
-  createPath, bindPath, setPathKeyframe, applyAnimation, applyPose, applyCustomPose, adjustPose,
+  createPath, bindPath, setPathKeyframe, applyAnimation, createAnimationTrack, removeAnimationTrack,
+  insertAnimationClip, updateAnimationClip, moveAnimationClip, removeAnimationClip, applyPose, applyCustomPose, adjustPose,
   extendTimeline, seekTimeline,
 ]).refine((operation) => operation.type !== 'updateGroup' || operation.name !== undefined || operation.objectIds !== undefined, {
   message: 'Provide a new name, a replacement member list, or both',
 }).refine((operation) => operation.type !== 'transformGroup' || operation.translation !== undefined ||
   operation.rotation !== undefined || operation.scale !== undefined, {
   message: 'Provide a translation, rotation, or scale factor',
+}).refine((operation) => (operation.type !== 'insertAnimationClip' && operation.type !== 'updateAnimationClip') ||
+  operation.sourceOutMs > operation.sourceInMs, {
+  message: 'sourceOutMs must exceed sourceInMs',
 })
 
 export const cameraAgentInputs = {
@@ -150,9 +164,11 @@ export const cameraAgentInputs = {
   listResources: z.object({
     sceneId, kind: resourceKind, query: z.string().trim().min(1).max(120).optional(),
     rig: resourceId.optional(), offset: z.number().int().nonnegative().safe().optional(),
-    objectId: modelId.optional().describe('For pose searches, filter by the placed character’s rig when known.'),
+    objectId: modelId.optional().describe('Character to inspect for poses, pose controls, or animation tracks.'),
     poseAssetId: resourceId.optional().describe('For kind pose, fetch this exact entry with its bone transforms.'),
     timeSeconds: seconds.optional().describe('For poseControls, inspect controls at this time.'),
+    animationAssetId: resourceId.optional().describe('For animationFrames, sample this animation asset.'),
+    timesSeconds: z.array(seconds).min(1).max(8).refine((times) => times.every((time, i) => i === 0 || time > times[i - 1]!), 'Times must be strictly increasing').optional().describe('For animationFrames, source animation times in seconds.'),
   }).strict(),
   editStage: z.object({ sceneId, expectedRevision: revision, operation: stageOperation }).strict(),
   createFormaModel: z.object({
@@ -202,10 +218,17 @@ const command = z.discriminatedUnion('type', [
   message: 'Provide position, rotation, or both',
 }).refine((value) => value.type !== 'previewFrames' || hasOnePreviewCamera(value), {
   message: 'Specify a scene camera or a temporary viewpoint',
-}).refine((value) => value.type !== 'listResources' || value.kind === 'pose' ||
-  (value.kind === 'poseControls' ? Boolean(value.objectId) && value.timeSeconds !== undefined && value.poseAssetId === undefined :
-    value.objectId === undefined && value.poseAssetId === undefined && value.timeSeconds === undefined), {
-  message: 'objectId and poseAssetId are available for kind pose',
+}).refine((value) => {
+  if (value.type !== 'listResources') return true
+  const { kind, objectId, poseAssetId, timeSeconds, animationAssetId, timesSeconds } = value
+  if (kind === 'animationFrames') return Boolean(animationAssetId && timesSeconds) && !objectId && !poseAssetId && timeSeconds === undefined
+  if (animationAssetId !== undefined || timesSeconds !== undefined) return false
+  if (kind === 'pose') return timeSeconds === undefined
+  if (kind === 'poseControls') return Boolean(objectId) && timeSeconds !== undefined && !poseAssetId
+  if (kind === 'animationTracks') return Boolean(objectId) && !poseAssetId && timeSeconds === undefined
+  return objectId === undefined && poseAssetId === undefined && timeSeconds === undefined
+}, {
+  message: 'Provide resource-specific parameters for the selected kind',
 })
 
 export type CameraAgentCommand = z.infer<typeof command>
@@ -244,15 +267,22 @@ const result = z.union([
       id: resourceId, label: z.string().max(255), rig: resourceId.optional(),
       durationSeconds: seconds.optional(), closed: z.boolean().optional(), bones: poseBones.optional(),
       position: vector.optional(), quaternion: ikQuaternion.optional(), canRotate: z.boolean().optional(),
+      clips: z.array(z.object({ id: resourceId, assetId: resourceId, ...stripTiming }).strict()).optional(),
+      parentId: resourceId.optional(),
+      samples: z.array(z.object({ timeSeconds: seconds, position: vector, quaternion: ikQuaternion, scale: vector }).strict()).max(8).optional(),
     }).strict()).max(32),
     nextOffset: z.number().int().nonnegative().safe().optional(),
+    durationSeconds: seconds.optional(),
   }).strict(),
   z.object({
     type: z.literal('editStage'), sceneId, revision,
     operation: z.discriminatedUnion('type', [
       placeModel.extend({ objectId: modelId }), placePrimitive.extend({ objectId: modelId }),
       transformModel, deleteObject, renameObject, createGroup.extend({ groupId }), updateGroup, deleteGroup, transformGroup,
-      createPath.extend({ pathId }), bindPath, setPathKeyframe, applyAnimation, applyPose, applyCustomPose, adjustPose,
+      createPath.extend({ pathId }), bindPath, setPathKeyframe, applyAnimation,
+      createAnimationTrack.extend({ trackId: resourceId }), removeAnimationTrack,
+      insertAnimationClip.extend({ clipId: resourceId }), updateAnimationClip, moveAnimationClip, removeAnimationClip,
+      applyPose, applyCustomPose, adjustPose,
       extendTimeline, seekTimeline,
     ]),
   }).strict(),

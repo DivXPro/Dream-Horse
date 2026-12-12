@@ -5,12 +5,28 @@ import { assertCameraAgentActive } from './desktopCamera.js'
 import { adjustCharacterPose, editCharacterPose, readCharacterRig, readLibraryPose, withPoseControls } from './cameraStagePose.js'
 import { setStageObjectName } from './stageObjectNames.js'
 import { isRetiredBuiltinBot } from './builtinMannequins.js'
+import { readAnimationFrames } from './cameraAnimationFrames.js'
 
 type ListResources = Extract<CameraAgentCommand, { type: 'listResources' }>
 type EditStage = Extract<CameraAgentCommand, { type: 'editStage' }>
 
 export async function listCameraStageResources(api: CameraStudioApi, command: ListResources, readScene: CameraStudioHandle['getCommittedSceneState'], signal: AbortSignal) {
   const { sceneId, kind, objectId, poseAssetId, offset = 0 } = command
+  if (kind === 'animationFrames') return readAnimationFrames(command, signal)
+  if (kind === 'animationTracks') {
+    if (!objectId) throw new CameraAgentError('INVALID_STAGE_EDIT')
+    await waitForMountedStageObject(api, objectId, signal)
+    const { tracks } = await api.animationStrips.list({ objectId })
+    const entries = tracks.filter((track) => !track.kind || track.kind === 'bone').map((track) => ({
+      id: track.id, label: track.id,
+      clips: track.strips.map(({ id, assetId, startMs, sourceInMs, sourceOutMs, repeat }) => ({
+        id, assetId, startMs, sourceInMs, sourceOutMs, repeat: repeat ?? 1,
+      })),
+    }))
+    const page = entries.slice(offset, offset + 32)
+    const nextOffset = offset + page.length
+    return { type: command.type, sceneId, kind, entries: page, ...(nextOffset < entries.length && { nextOffset }) }
+  }
   if (kind === 'poseControls') {
     if (!objectId || command.timeSeconds === undefined) throw new CameraAgentError('INVALID_STAGE_EDIT')
     await waitForMountedStageObject(api, objectId, signal)
@@ -164,6 +180,32 @@ async function runStageEdit(api: CameraStudioApi, project: IProject, { expectedR
     case 'applyAnimation': {
       const { objectId, assetId } = operation
       const { revision } = await api.animations.apply({ objectId, assetId, expectedRevision })
+      return { revision, operation }
+    }
+    case 'createAnimationTrack': {
+      const { revision, trackId } = await api.animationStrips.createTrack({ objectId: operation.objectId, kind: 'bone', expectedRevision })
+      return { revision, operation: { ...operation, trackId } }
+    }
+    case 'removeAnimationTrack': {
+      const { revision } = await api.animationStrips.removeTrack({ objectId: operation.objectId, trackId: operation.trackId, expectedRevision })
+      return { revision, operation }
+    }
+    case 'insertAnimationClip': {
+      const { type: _type, ...args } = operation
+      const { revision, stripId } = await api.animationStrips.insert({ ...args, expectedRevision })
+      return { revision, operation: { ...operation, clipId: stripId } }
+    }
+    case 'updateAnimationClip': {
+      const { type: _type, clipId, ...args } = operation
+      const { revision } = await api.animationStrips.updateTiming({ ...args, stripId: clipId, expectedRevision })
+      return { revision, operation }
+    }
+    case 'moveAnimationClip': {
+      const { revision } = await api.animationStrips.moveToTrack({ objectId: operation.objectId, stripId: operation.clipId, trackId: operation.trackId, expectedRevision })
+      return { revision, operation }
+    }
+    case 'removeAnimationClip': {
+      const { revision } = await api.animationStrips.remove({ objectId: operation.objectId, stripId: operation.clipId, expectedRevision })
       return { revision, operation }
     }
     case 'applyPose':

@@ -350,3 +350,134 @@ test('Web Agent saves library and custom character poses separately from timed p
     ])
   }
 })
+
+test('Web Agent edits skeletal animation tracks and persists the result', async ({ page, request }) => {
+  test.setTimeout(120_000)
+  const provider = `custom-${randomUUID()}`
+  const settings = '/api/settings/providers'
+  const modelName = 'stage-animation-test'
+  const stageName = 'Animation rehearsal'
+  const actorName = 'Performer'
+  const answer = 'Animation clips are arranged.'
+  let dramaId: string | undefined
+  let actorId = ''
+  let animationId = ''
+  let firstTrack = ''
+  let secondTrack = ''
+  let clipId = ''
+  let revision = 0
+  const failure = (id: string, content: string) => `${id}: ${content}`
+  const timing = { startMs: 1000, sourceInMs: 0, sourceOutMs: 500, repeat: 2 }
+  const model = await startModel((chat) => {
+    const last = chat.messages.findLast((message): message is ToolMessage => message.role === 'tool')
+    if (!last) return toolCall('inspect_camera_studio', {}, 'inspect')
+    let value: unknown
+    try { value = JSON.parse(last.content) } catch { throw new Error(failure(last.tool_call_id, last.content)) }
+    if (!value || typeof value !== 'object') throw new Error('Missing tool result')
+    if ('error' in value) throw new Error(`${last.tool_call_id}: ${JSON.stringify(value.error)}`)
+    const result = parseCameraAgentResult(value)
+    const read = (kind: string, id: string, extra = {}) => toolCall('list_camera_studio_resources', { sceneId: result.sceneId, kind, ...extra }, id)
+    const edit = (operation: object, id: string) => toolCall('edit_camera_studio_stage', { sceneId: result.sceneId, expectedRevision: revision, operation }, id)
+    if (result.type === 'editStage') revision = result.revision
+    switch (last.tool_call_id) {
+      case 'inspect':
+        if (result.type !== 'inspect') throw new Error('Missing inspection')
+        actorId = result.objects!.find(({ label }) => label === actorName)!.objectId
+        revision = result.revision
+        return read('animation', 'find-animation', { rig: 'rig-16a71e249f45355b', query: 'walk' })
+      case 'find-animation':
+        if (result.type !== 'listResources') throw new Error('Missing animation resources')
+        animationId = result.entries.find((entry) => (entry.durationSeconds ?? 0) >= 0.5)!.id
+        return read('animationFrames', 'sample-frames', { animationAssetId: animationId, timesSeconds: [0, 0.5] })
+      case 'sample-frames':
+        if (result.type !== 'listResources') throw new Error('Missing animation frames')
+        expect(result.durationSeconds).toBeGreaterThanOrEqual(0.5)
+        expect(result.entries).toHaveLength(32)
+        expect(result.entries[0]!.samples).toHaveLength(2)
+        expect(result.entries.some(({ samples }) => JSON.stringify(samples?.[0]?.quaternion) !== JSON.stringify(samples?.[1]?.quaternion))).toBe(true)
+        expect(result.nextOffset).toBe(32)
+        return read('animationFrames', 'sample-next-page', { animationAssetId: animationId, timesSeconds: [0, 0.5], offset: result.nextOffset })
+      case 'sample-next-page':
+        if (result.type !== 'listResources') throw new Error('Missing animation frame page')
+        expect(result.entries.length).toBeGreaterThan(0)
+        expect(result.entries.every(({ samples }) => samples?.length === 2)).toBe(true)
+        return edit({ type: 'createAnimationTrack', objectId: actorId }, 'create-first')
+      case 'create-first':
+        if (result.type !== 'editStage' || result.operation.type !== 'createAnimationTrack') throw new Error('Missing track')
+        firstTrack = result.operation.trackId
+        return edit({ type: 'createAnimationTrack', objectId: actorId }, 'create-second')
+      case 'create-second':
+        if (result.type !== 'editStage' || result.operation.type !== 'createAnimationTrack') throw new Error('Missing track')
+        secondTrack = result.operation.trackId
+        return edit({ type: 'insertAnimationClip', objectId: actorId, trackId: firstTrack, assetId: animationId, ...timing }, 'insert')
+      case 'insert':
+        if (result.type !== 'editStage' || result.operation.type !== 'insertAnimationClip') throw new Error('Missing clip')
+        clipId = result.operation.clipId
+        return edit({ type: 'updateAnimationClip', objectId: actorId, clipId, ...timing, startMs: 2000 }, 'update')
+      case 'update':
+        return edit({ type: 'moveAnimationClip', objectId: actorId, clipId, trackId: secondTrack }, 'move')
+      case 'move':
+        return read('animationTracks', 'verify-move', { objectId: actorId })
+      case 'verify-move':
+        if (result.type !== 'listResources') throw new Error('Missing tracks')
+        expect(result.entries.find(({ id }) => id === secondTrack)?.clips).toEqual([{ id: clipId, assetId: animationId, ...timing, startMs: 2000 }])
+        return edit({ type: 'removeAnimationTrack', objectId: actorId, trackId: firstTrack }, 'remove-track')
+      case 'remove-track':
+        return edit({ type: 'removeAnimationClip', objectId: actorId, clipId }, 'remove-clip')
+      case 'remove-clip':
+        return edit({ type: 'insertAnimationClip', objectId: actorId, trackId: secondTrack, assetId: animationId, ...timing }, 'restore')
+      case 'restore':
+        return read('animationTracks', 'verify-final', { objectId: actorId })
+      case 'verify-final':
+        if (result.type !== 'listResources') throw new Error('Missing tracks')
+        expect(result.entries).toHaveLength(1)
+        expect(result.entries[0]).toMatchObject({ id: secondTrack, clips: [{ assetId: animationId, ...timing }] })
+        return { content: answer }
+      default: throw new Error(`Unexpected step ${last.tool_call_id}`)
+    }
+  })
+  try {
+    await expect(await request.put(settings, { data: { agentLlm: { providers: {
+      [provider]: { added: true, protocol: 'openai', label: modelName, baseUrl: model.baseUrl, model: modelName, apiKey: 'test-key' },
+    } } } })).toBeOK()
+    const drama = await request.post('/api/dramas', { data: { name: 'Web Agent animations' } })
+    await expect(drama).toBeOK()
+    dramaId = (await drama.json()).id as string
+    const root = `/api/dramas/${dramaId}/scenes3d`
+    const created = await request.post(root, { data: { name: stageName } })
+    const { scene } = await created.json()
+    await expect(await request.put(`${root}/${scene.id}`, { data: {
+      name: stageName, expectedRevision: scene.revision,
+      state: { definitionVersion: '0.4.0', revisionHistory: [], sheetsById: { Scene: { staticOverrides: { byObject: {
+        Placements: { list: JSON.stringify([{ key: actorName, libraryEntryId: 'seed-model-fc55d96ed9b27445', position: { x: 0, y: 0, z: 0 } }]) },
+      } } } } },
+    } })).toBeOK()
+    await page.goto(`/#/dramas/${dramaId}/stage`)
+    await page.getByRole('button', { name: `Open scene ${stageName}`, exact: true }).click()
+    await expect(page.getByTestId('stage-editor').getByRole('button', { name: 'Add camera', exact: true })).toBeEnabled()
+    await page.getByRole('button', { name: 'DreamHorse', exact: true }).click()
+    const chat = page.getByTestId('pi-panel')
+    await chat.getByRole('combobox', { name: 'Choose model', exact: true }).click()
+    await page.getByRole('option', { name: modelName, exact: true }).click()
+    await chat.getByRole('textbox').fill('Arrange the performer’s walking animation clips.')
+    await chat.getByRole('button', { name: 'Send', exact: true }).click()
+    await expect.poll(async () => {
+      if (model.failures.length) throw model.failures[0]
+      return chat.getByText(answer, { exact: true }).isVisible()
+    }, { timeout: 90_000 }).toBe(true)
+    await expect.poll(async () => {
+      const { scene: saved } = await (await request.get(`${root}/${scene.id}`)).json()
+      const raw = saved.state?.sheetsById?.Scene?.staticOverrides?.byObject?.[actorName]?.animationTracks
+      return raw ? JSON.parse(raw) : null
+    }).toMatchObject({ tracks: [{ id: secondTrack, strips: [{ assetId: animationId, ...timing }] }] })
+  } catch (error) {
+    if (model.failures.length) throw new AggregateError([error, ...model.failures], 'The animation scenario failed')
+    throw error
+  } finally {
+    await Promise.allSettled([
+      model.close(),
+      request.put(settings, { data: { agentLlm: { providers: { [provider]: { added: false } } } } }),
+      ...(dramaId ? [request.delete(`/api/dramas/${dramaId}`)] : []),
+    ])
+  }
+})
