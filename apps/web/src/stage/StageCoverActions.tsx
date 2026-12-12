@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ImageSquare, LockSimpleOpen, SpinnerGap } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { useTranslation } from '@/i18n'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import type { createSceneCover } from './sceneCover.js'
 
 export function StageCoverActions({ cover }: { cover: ReturnType<typeof createSceneCover> }) {
@@ -25,19 +26,19 @@ export function StageCoverActions({ cover }: { cover: ReturnType<typeof createSc
   const label = t('stage.editor.setCover')
   const unlock = t('stage.editor.unlockCover')
   return (
-    <>
-      <button type="button" className="cs-toolbar-button cs-tooltip-trigger" aria-label={label}
-        disabled={pending} onClick={() => void save(true)}>
+    <DropdownMenu>
+      <DropdownMenuTrigger data-stage-cover className="cs-toolbar-button cs-tooltip-trigger" aria-label={label} disabled={pending}>
         {pending ? <SpinnerGap className="animate-spin" size={18} /> : <ImageSquare size={18} weight={locked ? 'fill' : 'regular'} />}
         <span className="tip">{label}</span>
-      </button>
-      {locked && (
-        <button type="button" className="cs-toolbar-button cs-tooltip-trigger" aria-label={unlock}
-          disabled={pending} onClick={() => void save(false)}>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="center" className="w-10 min-w-0">
+        <DropdownMenuItem className="justify-center p-2" aria-label={label} title={label} onClick={() => void save(true)}>
+          <ImageSquare size={18} />
+        </DropdownMenuItem>
+        <DropdownMenuItem className="justify-center p-2" aria-label={unlock} title={unlock} disabled={!locked} onClick={() => void save(false)}>
           <LockSimpleOpen size={18} />
-          <span className="tip">{unlock}</span>
-        </button>
-      )}
-    </>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }

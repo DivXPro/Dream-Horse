@@ -1504,6 +1504,18 @@ html[data-window-controls='custom'] body::before {
   overflow: hidden;
 }
 
+.stage-editor-canvas .cs-toolbar-tray:has([data-stage-cover]) > .cs-toolbar-group:has([data-stage-cover]) {
+  order: 1;
+}
+
+.stage-editor-canvas .cs-toolbar-tray:has([data-stage-cover]) > .cs-toolbar-group:nth-child(2) {
+  order: 2;
+}
+
+.stage-editor-canvas [data-stage-cover] {
+  order: 1;
+}
+
 .stage-editor-status {
   @apply pointer-events-none absolute top-16 left-1/2 z-30 flex w-max max-w-[90%] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-md bg-background/90 px-3 py-1.5 text-center text-xs shadow-sm;
 }
