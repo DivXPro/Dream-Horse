@@ -18,9 +18,12 @@ function studioButton(page: Page, name: string) {
 test('macOS application menu omits File and Camera Studio', async () => {
   test.skip(process.platform !== 'darwin')
   const workDir = await mkdtemp(join(tmpdir(), 'dreamloom-menu-e2e-'))
-  const env = { ...process.env, DREAMLOOM_USER_DATA_DIR: workDir }
+  const env: Record<string, string | undefined> = { ...process.env, DREAMLOOM_USER_DATA_DIR: workDir }
   delete env.DREAMLOOM_WEB_DEV_URL
-  const app = await electron.launch({ args: ['.', `--user-data-dir=${join(workDir, 'profile')}`], env }).catch(async (error) => {
+  const app = await electron.launch({
+    args: ['.', `--user-data-dir=${join(workDir, 'profile')}`],
+    env: Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
+  }).catch(async (error) => {
     await rm(workDir, { recursive: true, force: true })
     throw error
   })
