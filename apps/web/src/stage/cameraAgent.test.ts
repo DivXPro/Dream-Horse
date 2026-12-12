@@ -215,9 +215,9 @@ test('releases the IK session and permits readback after a revision conflict', a
   const seek = vi.fn().mockResolvedValue(undefined)
   const { execute } = setup({
     scene: { getSnapshot: async () => ({ revision: 8, objects: [] }) },
-    objects: { get: async () => ({ mounted: true }) } as CameraStudioApi['objects'],
-    sequence: { getState: async () => ({ length: 5, position: 2, playing: false }), seek } as CameraStudioApi['sequence'],
-    poses: { session: { start, cancel, commit, setIkTarget, listIkPoints: async () => ({ objectId, points: [point] }) } } as CameraStudioApi['poses'],
+    objects: { get: async () => ({ mounted: true }) } as unknown as CameraStudioApi['objects'],
+    sequence: { getState: async () => ({ length: 5, position: 2, playing: false }), seek } as unknown as CameraStudioApi['sequence'],
+    poses: { session: { start, cancel, commit, setIkTarget, listIkPoints: async () => ({ objectId, points: [point] }) } } as unknown as CameraStudioApi['poses'],
   })
   const edit = parseCameraAgentCommand({
     type: 'editStage', sceneId: scene.sceneId, expectedRevision: 7,

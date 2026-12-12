@@ -1,5 +1,45 @@
 import { expect, test } from '@playwright/test'
 
+test('新建角色只在有改动时确认放弃，摄影棚资源库可返回来源项目', async ({ page }) => {
+  await page.goto('/#/dramas/dreamloom/characters')
+  const create = page.getByRole('button', { name: '新建角色' })
+  const drawer = page.getByTestId('entity-edit-drawer')
+  await create.click()
+  await expect(drawer.getByRole('button', { name: '删除' })).toHaveCount(0)
+  const name = drawer.getByLabel('角色名称')
+  await name.press('Tab')
+  const selected = drawer.getByRole('radio', { checked: true })
+  await expect(selected).toBeFocused()
+  const original = await selected.inputValue()
+  await page.keyboard.press('ArrowRight')
+  await expect(selected).not.toHaveValue(original)
+  await page.keyboard.press('ArrowLeft')
+  await expect(selected).toHaveValue(original)
+  await page.keyboard.press('Tab')
+  await expect(drawer.getByRole('combobox', { name: '性别' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(drawer).toBeHidden()
+
+  await create.click()
+  await name.fill('角色草稿')
+  await drawer.getByRole('button', { name: '关闭', exact: true }).click()
+  await page.getByRole('button', { name: '继续编辑' }).click()
+  await expect(name).toHaveValue('角色草稿')
+  await drawer.getByRole('button', { name: '取消', exact: true }).click()
+  await page.getByRole('button', { name: '放弃更改' }).click()
+  await expect(drawer).toBeHidden()
+  await expect(page.getByText('角色草稿')).toHaveCount(0)
+
+  await page.getByRole('button', { name: '摄影棚资源库' }).click()
+  await page.getByRole('link', { name: /返回.*的虚拟摄影棚/ }).click()
+  await expect(page).toHaveURL(/#\/dramas\/dreamloom\/stage$/)
+  await expect(page.getByRole('heading', { name: '虚拟摄影棚' })).toBeVisible()
+  await page.getByRole('button', { name: '项目库', exact: true }).click()
+  await page.getByRole('button', { name: '摄影棚资源库' }).click()
+  await expect(page).toHaveURL(/#\/stage$/)
+  await expect(page.getByRole('link', { name: /返回.*的虚拟摄影棚/ })).toHaveCount(0)
+})
+
 /**
  * 应用级主流程（真实 server + 真实 web dev server）：
  * 新建角色 → 编辑改名 → 写作区写一场该角色的戏 → 角色区徽章 1场 →
@@ -33,7 +73,7 @@ test('实体主流程：建角色→写戏→统计→关系→图谱', async ({
   const drawer = page.getByTestId('entity-edit-drawer')
   await expect(drawer).toBeVisible()
   await page.getByLabel('角色名称').fill('测试角色')
-  await drawer.getByRole('button', { name: '保存' }).click()
+  await drawer.getByRole('button', { name: '创建角色' }).click()
 
   const testCard = page
     .locator('[data-testid^="entity-card-"]')
@@ -112,7 +152,7 @@ test('实体主流程：建角色→写戏→统计→关系→图谱', async ({
   await page.getByRole('tab', { name: '关系图谱' }).click()
   const graph = page.getByTestId('relation-graph')
   await expect(graph).toBeVisible()
-  await expect(graph.getByText('师徒')).toBeVisible()
+  await expect(graph.locator('tspan').filter({ hasText: /^师徒$/ })).toBeVisible()
 
   // ── 图谱交互:拖拽节点移动位置(抬手的 click 被抑制,抽屉不开) ──
   const node = graph.getByTestId(/^relation-node-/).first()

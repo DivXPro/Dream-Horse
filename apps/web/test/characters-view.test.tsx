@@ -363,7 +363,7 @@ test('总览展示角色卡片与统计徽章，新建角色保存后出现在�
   expect(runtime.entityStore.getCharacters()).toHaveLength(2)
 
   fireEvent.change(screen.getByLabelText('角色名称'), { target: { value: '新角色' } })
-  fireEvent.click(screen.getByRole('button', { name: '保存' }))
+  fireEvent.click(screen.getByRole('button', { name: '创建角色' }))
 
   // 保存后卡片数 +1
   expect(await screen.findByText('新角色')).toBeInTheDocument()

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { Cube as Box, DownloadSimple as Download, Package, UploadSimple as Upload } from '@phosphor-icons/react'
+import { ArrowLeft, Cube as Box, DownloadSimple as Download, Package, UploadSimple as Upload } from '@phosphor-icons/react'
+import { buildHash } from '../router.js'
 import { toast } from 'sonner'
 import type { StageLibraryEntry, StageSceneSummary } from '@dreamloom/script-core'
 import type { DramaSummary } from '../dramas/api.js'
@@ -46,6 +47,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 type StageGlobalViewProps = {
   dramas: DramaSummary[]
+  fromDramaId?: string | undefined
   fetchFn?: typeof fetch
 }
 
@@ -73,7 +75,8 @@ function EmptyCatalog({ title, description }: { title: string; description: stri
   )
 }
 
-export function StageGlobalView({ dramas, fetchFn }: StageGlobalViewProps) {
+export function StageGlobalView({ dramas, fromDramaId, fetchFn }: StageGlobalViewProps) {
+  const sourceDrama = dramas.find((drama) => drama.id === fromDramaId)
   const { t } = useTranslation()
   const targetSelectId = useId()
   const modelSelectId = useId()
@@ -255,7 +258,17 @@ export function StageGlobalView({ dramas, fetchFn }: StageGlobalViewProps) {
     <div className="h-full overflow-auto">
       <div className="w-full px-6 py-8 sm:px-8 xl:px-12">
         <div className="mb-7">
-          <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">DREAMLOOM STAGE</p>
+          {sourceDrama ? (
+            <a
+              href={buildHash({ name: 'stageDrama', dramaId: sourceDrama.id })}
+              className="inline-flex max-w-full items-center gap-1.5 rounded-sm text-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <ArrowLeft className="size-4 shrink-0" aria-hidden />
+              <span className="truncate">{t('stage.views.global.backToProject', { name: sourceDrama.name })}</span>
+            </a>
+          ) : (
+            <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">DREAMLOOM STAGE</p>
+          )}
           <h1 className="mt-2 text-2xl font-semibold tracking-tight">{t('stage.views.global.title')}</h1>
           <p className="mt-1 text-sm text-muted-foreground">{t('stage.views.global.subtitle')}</p>
         </div>

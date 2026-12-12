@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { TFunction } from 'i18next'
 import {
   CHARACTER_COLOR_PRESETS,
@@ -157,6 +157,9 @@ export function EntityEditDrawer({
   const { session, entityStore } = useAppRuntime()
   const { t } = useTranslation()
   const config = kindConfig(kind, t)
+  const creatingCharacter = isNew && kind === 'character'
+  const colorGroup = useId()
+  const [initialColor, setInitialColor] = useState('')
   const characterEntity =
     kind === 'character' && !isNew && entityId !== undefined
       ? entityStore.getCharacter(entityId as CharacterId)
@@ -224,6 +227,7 @@ export function EntityEditDrawer({
   const characterId = (entityId ?? newIdRef.current) as CharacterId
   const [relationEdits, setRelationEdits] = useState<RelationEdits>(new Map())
   const [editingRelation, setEditingRelation] = useState(false)
+  const [relationDraftChanged, setRelationDraftChanged] = useState(false)
   const activeSave = useRef<symbol | null>(null)
   const [saving, setSaving] = useState(false)
   const blockDismiss = saving && kind === 'character'
@@ -231,6 +235,19 @@ export function EntityEditDrawer({
   const relationWrites = [...relationEdits].filter(([, { before, after }]) => before || after)
 
   const [confirmOpen, setConfirmOpen] = useState(false)
+  const characterChanged = name !== (initialName ?? '') || color !== initialColor ||
+    bio !== '' || gender !== GENDER_UNSET || age !== '' || occupation !== '' ||
+    appearance !== '' || relationWrites.length > 0 || relationDraftChanged
+
+  function requestClose() {
+    if (blockDismiss || confirmOpen) return
+    if (creatingCharacter && characterChanged) {
+      setConfirmOpen(true)
+      return
+    }
+    activeSave.current = null
+    onOpenChange(false)
+  }
 
   // Load the entity into the form whenever the drawer opens for a (new) id.
   useLayoutEffect(() => {
@@ -239,17 +256,16 @@ export function EntityEditDrawer({
     setConfirmOpen(false)
     setRelationEdits(new Map())
     setEditingRelation(false)
+    setRelationDraftChanged(false)
     setSaveError(false)
     if (kind === 'character') {
       const character = isNew ? undefined : entityStore.getCharacter(entityId as CharacterId)
       setName(character?.name ?? initialName ?? '')
-      setColor(
-        character?.color ??
-          // 新建:随机分配一个色板颜色(保存前都可在抽屉里改)。
-          CHARACTER_COLOR_PRESETS[Math.floor(Math.random() * CHARACTER_COLOR_PRESETS.length)]
-            ?.name ??
-          DEFAULT_CHARACTER_COLOR,
-      )
+      const startingColor = character?.color ??
+        CHARACTER_COLOR_PRESETS[Math.floor(Math.random() * CHARACTER_COLOR_PRESETS.length)]?.name ??
+        DEFAULT_CHARACTER_COLOR
+      setInitialColor(startingColor)
+      setColor(startingColor)
       setBio(character?.bio ?? '')
       setGroupName('')
       setCategory('')
@@ -415,17 +431,14 @@ export function EntityEditDrawer({
           dialog's own backdrop/outside press only dismisses itself. */}
       <Sheet
         open={open}
-        onOpenChange={(next) => {
-          if (blockDismiss) return
-          if (!next) activeSave.current = null
-          onOpenChange(next)
-        }}
+        onOpenChange={(next) => next ? onOpenChange(true) : requestClose()}
         disablePointerDismissal={confirmOpen || blockDismiss}
       >
         <SheetContent
           className={`overflow-y-auto ${config.widthClass}`}
           data-testid="entity-edit-drawer"
           showCloseButton={!blockDismiss}
+          closeLabel={kind === 'character' ? t('common.close') : undefined}
           // 由 @mention tag 卡片打开时属于卡片会话:tag 卡片的外点关闭逻辑
           // 忽略 data-dl-mention-aux 内的交互(浮层 portal 在卡片 DOM 之外)。
           data-dl-mention-aux=""
@@ -434,7 +447,9 @@ export function EntityEditDrawer({
             <SheetTitle>
               {isNew ? t(`entity.drawer.newTitle.${kind}`) : config.title}
             </SheetTitle>
-            <SheetDescription>{config.subtitle}</SheetDescription>
+            <SheetDescription>
+              {creatingCharacter ? t('entity.drawer.createCharacterDescription') : config.subtitle}
+            </SheetDescription>
           </SheetHeader>
 
           <div className="flex flex-col gap-5 px-4" inert={saving}>
@@ -476,16 +491,17 @@ export function EntityEditDrawer({
                 {config.hasColor && (
                   <div className="flex flex-col gap-1.5">
                     <span className="text-sm font-medium">{t('entity.drawer.characterColor')}</span>
-                    <div role="group" aria-label={t('entity.drawer.characterColor')} className="flex flex-wrap gap-2">
+                    <div role="radiogroup" aria-label={t('entity.drawer.characterColor')} className="flex flex-wrap gap-2">
                       {CHARACTER_COLOR_PRESETS.map((preset) => (
-                        <button
+                        <input
                           key={preset.name}
-                          type="button"
-                          aria-label={t('entity.drawer.colorPreset', { name: preset.name })}
-                          aria-pressed={color === preset.name}
-                          onClick={() => setColor(preset.name)}
-                          className="size-6 rounded-full ring-offset-2 ring-offset-background transition-shadow data-[pressed=true]:ring-2 data-[pressed=true]:ring-foreground"
-                          data-pressed={color === preset.name}
+                          type="radio"
+                          name={colorGroup}
+                          value={preset.name}
+                          aria-label={t(`entity.drawer.colors.${preset.name}`)}
+                          checked={color === preset.name}
+                          onChange={() => setColor(preset.name)}
+                          className="size-6 cursor-pointer appearance-none rounded-full ring-offset-2 ring-offset-background transition-shadow checked:ring-2 checked:ring-foreground focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
                           style={{ backgroundColor: preset.hex }}
                         />
                       ))}
@@ -617,15 +633,22 @@ export function EntityEditDrawer({
                 saving={saving}
                 onEditsChange={setRelationEdits}
                 onEditingChange={setEditingRelation}
+                onDraftChange={setRelationDraftChanged}
               />
             )}
           </div>
 
           <SheetFooter className="sticky bottom-0 z-10 flex-row flex-wrap items-center justify-between border-t bg-popover">
             {saveError && <p role="alert" className="w-full text-xs text-destructive">{t('entity.drawer.relationEditor.saveError')}</p>}
-            <Button variant="destructive" disabled={saving} onClick={() => setConfirmOpen(true)}>
-              {t('common.delete')}
-            </Button>
+            {creatingCharacter ? (
+              <Button variant="outline" disabled={saving} onClick={requestClose}>
+                {t('common.cancel')}
+              </Button>
+            ) : (
+              <Button variant="destructive" disabled={saving} onClick={() => setConfirmOpen(true)}>
+                {t('common.delete')}
+              </Button>
+            )}
             <div className="ms-auto flex items-center gap-2">
               {relationWrites.length > 0 && !editingRelation && (
                 <Button variant="ghost" disabled={saving} onClick={() => { setRelationEdits(new Map()); setSaveError(false) }}>
@@ -633,7 +656,7 @@ export function EntityEditDrawer({
                 </Button>
               )}
               <Button variant={isNew ? 'accent' : 'default'} disabled={saving || editingRelation} onClick={save}>
-                {t(saving ? 'entity.drawer.relationEditor.saving' : 'common.save')}
+                {saving ? t('entity.drawer.relationEditor.saving') : creatingCharacter ? t('entity.drawer.createCharacter') : t('common.save')}
               </Button>
             </div>
           </SheetFooter>
@@ -648,10 +671,10 @@ export function EntityEditDrawer({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel onClick={() => setConfirmOpen(false)}>
-              {t('common.cancel')}
+              {creatingCharacter ? t('entity.drawer.keepEditing') : t('common.cancel')}
             </AlertDialogCancel>
             <AlertDialogAction variant="destructive" onClick={confirmDelete}>
-              {t('entity.drawer.confirmDelete')}
+              {creatingCharacter ? t('entity.drawer.discardChanges') : t('entity.drawer.confirmDelete')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

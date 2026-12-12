@@ -580,7 +580,10 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
           params: { count: droppedReferences },
         }]
       : []
-  const statusItems = [...missing, ...statusNotices]
+  const statusGroups = [
+    { title: t('production.nodes.beforeShooting'), items: missing },
+    { title: t('production.nodes.shootNotices'), items: statusNotices },
+  ].filter(({ items }) => items.length > 0)
 
   const selectedVersion =
     video.versions.find((version) => version.videoAssetId === roll.videoSelectedAssetId) ??
@@ -690,7 +693,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
       </TooltipTrigger>
       <TooltipContent>{t('production.prereq.checking')}</TooltipContent>
     </Tooltip>
-  ) : statusItems.length > 0 ? (
+  ) : statusGroups.length > 0 ? (
     <Popover>
       <PopoverTrigger
         openOnHover
@@ -699,7 +702,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
         render={
           <button
             type="button"
-            className={statusButtonClass}
+            className={cn(statusButtonClass, 'nodrag h-6 w-auto gap-1 px-2 text-xs font-medium whitespace-nowrap text-foreground')}
             aria-label={
               missing.length > 0
                 ? t('production.nodes.missingAria', { count: missing.length })
@@ -710,32 +713,40 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
         }
       >
         <WarningCircle className="size-3.5 text-amber-400" weight="fill" />
+        {missing.length > 0
+          ? t('production.nodes.missingCount', { count: missing.length })
+          : t('production.nodes.shootNotices')}
       </PopoverTrigger>
       <PopoverContent side="bottom" align="end" sideOffset={8} className="w-64 p-3 text-xs">
-        <div data-testid={`flow-shoot-missing-${roll.id}`}>
-          <ul className="flex flex-col gap-1.5">
-            {statusItems.map((item, index) => {
-              const names = item.params?.names
-              const params = Array.isArray(names)
-                ? {
-                    ...item.params,
-                    names: names.join(t('production.prereq.nameJoiner')),
-                  }
-                : item.params
-              return (
-                <li key={index} className="flex items-start gap-2 text-muted-foreground">
-                  <span
-                    aria-hidden="true"
-                    className={cn(
-                      'mt-1.5 size-1.5 shrink-0 rounded-full',
-                      MISSING_PREREQ_DOT_CLASS[item.key] ?? 'bg-muted-foreground/60',
-                    )}
-                  />
-                  <span>{params ? t(item.key, params) : t(item.key)}</span>
-                </li>
-              )
-            })}
-          </ul>
+        <div data-testid={`flow-shoot-missing-${roll.id}`} className="space-y-3">
+          {statusGroups.map(({ title, items }) => (
+            <section key={title}>
+              <h3 className="mb-1.5 font-medium">{title}</h3>
+              <ul className="flex flex-col gap-1.5">
+                {items.map((item, index) => {
+                  const names = item.params?.names
+                  const params = Array.isArray(names)
+                    ? {
+                        ...item.params,
+                        names: names.join(t('production.prereq.nameJoiner')),
+                      }
+                    : item.params
+                  return (
+                    <li key={index} className="flex items-start gap-2 text-muted-foreground">
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          'mt-1.5 size-1.5 shrink-0 rounded-full',
+                          MISSING_PREREQ_DOT_CLASS[item.key] ?? 'bg-muted-foreground/60',
+                        )}
+                      />
+                      <span>{params ? t(item.key, params) : t(item.key)}</span>
+                    </li>
+                  )
+                })}
+              </ul>
+            </section>
+          ))}
           {preflightError !== null && (
             <Button
               type="button"
