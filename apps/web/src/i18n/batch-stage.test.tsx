@@ -90,9 +90,9 @@ describe('batch B5b stage i18n', () => {
   test('en:StageGlobalView 库标题/副标题/空态/对话框渲染英文', async () => {
     await getI18n().changeLanguage('en')
     render(<StageGlobalView dramas={dramas} fetchFn={stageFetchStub()} />)
-    expect(await screen.findByText('Global Studio Scene Library')).toBeInTheDocument()
+    expect(await screen.findByText('Global Studio Library')).toBeInTheDocument()
     expect(
-      screen.getByText('Reuse published scene and model snapshots across projects.'),
+      screen.getByText('Reuse scenes, models, poses and motions across projects.'),
     ).toBeInTheDocument()
     expect(await screen.findByText('No global scenes yet')).toBeInTheDocument()
     expect(
@@ -105,15 +105,15 @@ describe('batch B5b stage i18n', () => {
     expect(await screen.findByText('No global models yet')).toBeInTheDocument()
     expect(screen.getByText('The current project has no models yet')).toBeInTheDocument()
     expect(
-      screen.getByText('Import a model in the scene editor, then publish it here.'),
+      screen.getByText('Import files or save assets in the editor, then publish them here.'),
     ).toBeInTheDocument()
   })
 
   test('zh-CN:StageGlobalView 回验原中文', async () => {
     await getI18n().changeLanguage('zh-CN')
     render(<StageGlobalView dramas={dramas} fetchFn={stageFetchStub()} />)
-    expect(await screen.findByText('全局摄影棚场景库')).toBeInTheDocument()
-    expect(screen.getByText('在项目之间复用已发布的场景与模型快照。')).toBeInTheDocument()
+    expect(await screen.findByText('全局摄影棚素材库')).toBeInTheDocument()
+    expect(screen.getByText('跨项目复用场景、模型、姿势和动作。')).toBeInTheDocument()
     expect(await screen.findByText('还没有全局场景')).toBeInTheDocument()
   })
 

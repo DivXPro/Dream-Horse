@@ -58,6 +58,15 @@ export default defineConfig({
     dedupe: ['react', 'react-dom', 'three', '@react-three/fiber', '@dreamerbird/core'],
     alias: [
       {
+        find: '@dreamloom/script-core/camera-agent',
+        replacement: fileURLToPath(new URL('../../packages/script-core/src/camera-agent.ts', import.meta.url)),
+      },
+      // Use the same parsers as Camera Studio without mounting or reconfiguring its singleton.
+      {
+        find: '@camera-sdk',
+        replacement: dirname(requireFromWeb.resolve('@dreamerbird/camera-studio')),
+      },
+      {
         find: /^@dreamloom\/script-core$/,
         replacement: fileURLToPath(
           new URL('../../packages/script-core/src/index.ts', import.meta.url),

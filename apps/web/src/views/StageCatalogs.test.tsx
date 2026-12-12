@@ -240,6 +240,33 @@ describe('DramaStageView', () => {
 })
 
 describe('StageGlobalView', () => {
+  test.each([['姿势', 'pose'], ['动作', 'animation']] as const)('filters %s by origin and pack, then publishes only the selected project asset', async (tab, kind) => {
+    const pack = { name: 'Studio Vol. 1', category: { name: '坐姿' } }
+    const plugin = { id: 'pack-item', kind, name: '素材 A', pack }
+    const file = { id: 'file-item', kind, name: '素材 B', studioOrigin: 'file' }
+    const created = { id: 'project-item', kind, name: '素材 C' }
+    vi.mocked(createHttpLibrarySource).mockImplementation(({ dramaId }) => ({
+      listEntries: async (type: string) => type !== kind ? [] : dramaId === 'global' ? [plugin] : [created, file],
+    }) as never)
+    render(<StageGlobalView dramas={dramas} />)
+    fireEvent.click(screen.getByRole('tab', { name: tab }))
+    expect(await screen.findByText('素材 A')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '本地导入' }))
+    expect(screen.getByText('素材 B')).toBeInTheDocument()
+    expect(screen.queryByText('素材 A')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '插件素材' }))
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'vol. 1' } })
+    expect(screen.getByText('素材 A')).toBeInTheDocument()
+    expect(screen.queryByText('素材 B')).not.toBeInTheDocument()
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: '自建素材' }))
+    fireEvent.click(screen.getByRole('button', { name: '发布素材 素材 C' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '发布' }))
+    await waitFor(() => expect(publishStageLibraryEntry).toHaveBeenCalledWith(
+      expect.objectContaining({ dramaId: 'w1' }), 'project-item',
+    ))
+  })
+
   test('imports a global scene into the selected drama', async () => {
     vi.mocked(listStageScenes).mockResolvedValue([globalScene])
     vi.mocked(importStageScene).mockResolvedValue(sceneDocument(scene))

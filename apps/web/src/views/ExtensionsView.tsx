@@ -1,6 +1,6 @@
 import {
   ArrowClockwise, ArrowLeft, BookOpenText, CaretRight, CircleNotch, CopySimple, DotsThree as MoreHorizontal,
-  GearSix, MagnifyingGlass, PersonSimpleRun, Plugs, Plus, Trash,
+  Cube, GearSix, MagnifyingGlass, PersonArmsSpread, PersonSimpleRun, Plugs, Plus, Trash,
 } from '@phosphor-icons/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
@@ -588,9 +588,14 @@ type StagePackView = {
   version: string
   name: string
   nameI18n?: AssetNameTranslations
-  kind: 'animation' | 'pose'
+  kind: 'animation' | 'pose' | 'model'
   previewUrls?: string[]
   categories: { id: string; name: string; nameI18n?: AssetNameTranslations; count: number; size: number; installed: boolean }[]
+}
+
+function PackIcon({ pack, className }: { pack: StagePackView; className: string }) {
+  const Icon = pack.kind === 'model' ? Cube : pack.kind === 'pose' ? PersonArmsSpread : PersonSimpleRun
+  return <Icon aria-hidden="true" className={className} />
 }
 
 function StagePacksPage({ selectedId, onNavigate }: { selectedId: string | undefined; onNavigate: (id?: string) => void }) {
@@ -643,7 +648,7 @@ function StagePacksPage({ selectedId, onNavigate }: { selectedId: string | undef
           <header className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex min-w-0 items-center gap-4">
               <span className="grid size-16 shrink-0 place-items-center rounded-2xl bg-accent-action/12 ring-1 ring-inset ring-foreground/8">
-                <PersonSimpleRun aria-hidden="true" className="size-8" />
+                <PackIcon pack={selected} className="size-8" />
               </span>
               <div className="min-w-0 space-y-1">
                 <h1 id="extensions-title" className="text-2xl font-semibold tracking-tight sm:text-3xl">{nameOf(selected)}</h1>
@@ -669,7 +674,7 @@ function StagePacksPage({ selectedId, onNavigate }: { selectedId: string | undef
             <ul className="divide-y divide-border/50">
               {selected.categories.map((category) => (
                 <li key={category.id} className="flex items-center gap-4 py-4">
-                  <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-muted"><PersonSimpleRun aria-hidden="true" className="size-5" /></span>
+                  <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-muted"><PackIcon pack={selected} className="size-5" /></span>
                   <span className="min-w-0 flex-1">{localizedAssetName(category.name, category.nameI18n, language)}</span>
                   <span className="text-xs text-muted-foreground">{category.installed ? t('stage.stagePacks.installed') : t('stage.stagePacks.count', { count: category.count, size: (category.size / 1024 / 1024).toFixed(1) })}</span>
                 </li>
@@ -700,7 +705,7 @@ function StagePacksPage({ selectedId, onNavigate }: { selectedId: string | undef
             {packs.map((pack) => (
               <li key={`${pack.id}@${pack.version}`}>
                 <button type="button" className="flex w-full items-center gap-4 rounded-xl px-2 py-4 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring" onClick={() => onNavigate(pack.id)}>
-                  <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-muted"><PersonSimpleRun aria-hidden="true" className="size-5" /></span>
+                  <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-muted"><PackIcon pack={pack} className="size-5" /></span>
                   <span className="min-w-0 flex-1"><span className="block font-medium">{nameOf(pack)}</span><span className="text-sm text-muted-foreground">v{pack.version}</span></span>
                   <CaretRight aria-hidden="true" className="size-4 text-muted-foreground" />
                 </button>

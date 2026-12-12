@@ -113,7 +113,7 @@ export function stageLibraryRoutes(app: FastifyInstance, { registry }: { registr
 
   app.get('/api/dramas/:dramaId/stage-library/entries', async (request, reply) => {
     const { dramaId } = request.params as { dramaId: string }
-    const { kind } = request.query as { kind?: string }
+    const { kind, scope } = request.query as { kind?: string; scope?: string }
     if (kind !== undefined && !ENTRY_KINDS.has(kind)) {
       return badRequest(reply, 'kind must be model, pose or animation')
     }
@@ -124,6 +124,9 @@ export function stageLibraryRoutes(app: FastifyInstance, { registry }: { registr
       ),
       stageCloneVisible(db, scene3dLibraryEntries.cloneGroupId),
     ]
+    if (scope === 'drama') {
+      conditions.push(eq(scene3dLibraryEntries.scope, 'drama'))
+    }
     if (kind !== undefined) {
       conditions.push(eq(scene3dLibraryEntries.kind, kind as 'model' | 'pose' | 'animation'))
     }

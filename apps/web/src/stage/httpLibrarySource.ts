@@ -25,7 +25,7 @@ function localizeEntry(entry: LibraryEntry): LibraryEntry {
   const pack = (entry as LibraryEntry & {
     pack?: LocalizedName & { id: string; version: string; category: LocalizedName & { id: string } }
   }).pack
-  if (entry.kind !== 'pose' || !pack) return localized
+  if (!pack?.category) return localized
   const localizedPack = localizeName(pack)
   return {
     ...entry,
@@ -35,7 +35,7 @@ function localizeEntry(entry: LibraryEntry): LibraryEntry {
       get name() { return localizedPack.name },
       category: localizeName(pack.category),
     },
-  }
+  } as LibraryEntry
 }
 
 export type HttpLibrarySourceOptions = {
@@ -43,6 +43,7 @@ export type HttpLibrarySourceOptions = {
   dramaId: string
   fetchFn?: typeof fetch
   includeBuiltinMannequins?: boolean
+  projectOnly?: boolean
 }
 
 function entryBlobRefs(entry: LibraryEntry): StageBlobRef[] {
@@ -61,6 +62,7 @@ export function createHttpLibrarySource({
   dramaId,
   fetchFn = fetch,
   includeBuiltinMannequins = true,
+  projectOnly = false,
 }: HttpLibrarySourceOptions): WritableLibrarySource {
   const root = `${baseUrl}/api/dramas/${encodeURIComponent(dramaId)}/stage-library`
   const builtins = includeBuiltinMannequins ? builtinMannequins : []
@@ -69,8 +71,10 @@ export function createHttpLibrarySource({
     id: `dreamloom:${dramaId}`,
     capabilities: { writable: true, permanentUrls: false },
     async listEntries(kind) {
-      const query = kind ? `?kind=${kind}` : ''
-      const body = await stageFetch<{ entries: LibraryEntry[] }>(fetchFn, `${root}/entries${query}`)
+      const query = new URLSearchParams()
+      if (kind) query.set('kind', kind)
+      if (projectOnly) query.set('scope', 'drama')
+      const body = await stageFetch<{ entries: LibraryEntry[] }>(fetchFn, `${root}/entries${query.size ? `?${query}` : ''}`)
       return [...(kind && kind !== 'model' ? [] : builtins), ...body.entries.map(localizeEntry)]
     },
     async getEntry(id) {
