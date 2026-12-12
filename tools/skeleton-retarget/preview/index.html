@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#182127">
+  <link rel="icon" href="data:,">
+  <title>骨骼重定向预览</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header><h1>骨骼重定向预览</h1><span>glTF 2.0 / GLB</span></header>
+  <main>
+    <aside>
+      <h2>导入设置</h2>
+      <div id="inputs"></div>
+      <label>导入类型<select id="input-kind"><option value="auto">自动识别</option><option value="pose">静态姿势</option></select></label>
+      <div class="parameters">
+        <label>源单位比例<input type="number" id="scale" value="1" min="0" step="any"></label>
+        <label>参考模型单位比例<input type="number" id="reference-scale" value="1" min="0" step="any"></label>
+        <label>采样率（帧/秒）<input type="number" id="fps" value="30" step="any" min="0" max="240"></label>
+      </div>
+      <label>根运动<select id="motion"><option value="preserve">保留位移</option><option value="horizontal-in-place">保留垂直位移，移除水平位移</option><option value="in-place">移除全部根位移</option></select></label>
+      <fieldset><legend>单动作锁脚</legend>
+        <label>接触脚<select id="contact-foot"><option value="">关闭</option><option value="left">左脚</option><option value="right">右脚</option></select></label>
+        <label>开始（秒）<input id="contact-start" type="number" min="0" step="any" value="0"></label>
+        <label>结束（秒）<input id="contact-end" type="number" min="0" step="any" value="0.1"></label>
+      </fieldset>
+      <button class="primary" id="prepare" disabled>生成预览</button>
+      <h2 class="results">转换结果</h2>
+      <nav id="items" aria-label="转换结果"></nav>
+      <p id="status" role="status">请选择源文件和目标模型。</p>
+    </aside>
+    <section class="workspace">
+      <h2 id="title">三维预览</h2>
+      <div class="viewport"><canvas aria-label="三维模型，可拖动旋转、滚轮缩放"></canvas><p id="empty">生成预览后可在此查看模型与动作</p></div>
+      <fieldset id="transport" hidden><legend>动作播放</legend>
+        <button id="previous">上一帧</button><button id="play">播放</button><button id="next">下一帧</button>
+        <input id="timeline" aria-label="当前帧" type="range" min="0" value="0" step="1">
+        <output id="frame"></output>
+        <label class="inline"><input id="loop" type="checkbox" checked>循环</label>
+      </fieldset>
+      <fieldset id="posing" hidden><legend>模型试摆（仅预览）</legend>
+        <label>关节<select id="bone"></select></label>
+        <div id="angles"></div><button id="restore">重置姿势</button>
+      </fieldset>
+      <details id="diagnostics" hidden><summary>转换提示</summary><ul></ul></details>
+      <footer><button id="cancel" disabled>取消此项</button><div><button id="confirm" disabled>确认此项</button><button class="primary" id="download" disabled>下载 ZIP（GLB 与来源附件）</button></div></footer>
+    </section>
+  </main>
+  <script type="module" src="./main.js"></script>
+</body></html>

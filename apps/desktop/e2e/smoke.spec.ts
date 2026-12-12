@@ -200,11 +200,17 @@ test('macOS window drag regions leave navigation, menus and the Stage canvas int
     await window.keyboard.press('Escape')
 
     await window.evaluate((id) => { location.hash = `#/stage/${id}` }, sceneId)
-    const canvas = window.locator('.stage-editor-canvas')
+    const stage = window.locator('.stage-editor-canvas')
+    const canvas = stage.locator('canvas').first()
     await expect(canvas).toBeVisible()
     await expect(strip).toHaveCSS('app-region', 'drag')
-    const [stripBounds, canvasBounds] = await Promise.all([strip.boundingBox(), canvas.boundingBox()])
-    expect(canvasBounds!.y).toBeGreaterThanOrEqual(stripBounds!.y + stripBounds!.height)
+    const toolbar = stage.getByRole('toolbar').first()
+    await expect(toolbar).toBeVisible()
+    const [stripBounds, canvasBounds, toolbarBounds] = await Promise.all([
+      strip.boundingBox(), canvas.boundingBox(), toolbar.boundingBox(),
+    ])
+    expect(canvasBounds!.y).toBe(stripBounds!.y)
+    expect(toolbarBounds!.y).toBeGreaterThanOrEqual(stripBounds!.y + stripBounds!.height)
   } finally {
     await app.close().catch(() => {})
     await rm(userDataDir, { recursive: true, force: true })

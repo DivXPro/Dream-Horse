@@ -350,7 +350,12 @@ html[data-window-controls='custom'] [data-window-drag-strip] {
   height: var(--window-drag-strip-height);
 }
 
-html[data-window-controls='custom'] [data-app-content]:has(> [data-window-drag-strip]) {
+html[data-window-controls='custom'] [data-window-drag-strip='overlay'] {
+  /* 拖拽区域止于 Camera Studio 工具栏上缘。 */
+  height: 12px;
+}
+
+html[data-window-controls='custom'] [data-app-content]:has(> [data-window-drag-strip='inset']) {
   padding-top: var(--window-drag-strip-height);
 }
 

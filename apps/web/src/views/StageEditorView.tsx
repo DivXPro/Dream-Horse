@@ -36,6 +36,7 @@ import { useStageObjectNames } from '../stage/stageObjectNames.js'
 import { stageObjectMenuItems } from '../stage/stageChatReference.js'
 import { DreamLoomModelPicker } from '../stage/components/ModelPicker.js'
 import { StageMediaExportDialog } from '../stage/components/StageMediaExportDialog.js'
+import { RetargetAnimationDialog } from '../stage/components/RetargetAnimationDialog.js'
 import { attachBrowserCameraEditor } from '../stage/browserCameraAgent.js'
 import { guardDesktopStageNavigation } from '../stage/desktopNavigation.js'
 import { createIsolatedStageRenderer } from '../stage/isolatedStageRenderer.js'
@@ -304,7 +305,10 @@ function StageEditorContent({
       )}
       <section className="stage-editor-canvas h-full" aria-label={t('stage.editor.canvasAria')}>
         {studio.ready && <CameraScene {...studio.sceneProps}
-          headerActions={!agentEditing && <StageCoverActions cover={cover} />}
+          headerActions={<>
+            {!agentEditing && <StageCoverActions cover={cover} />}
+            <RetargetAnimationDialog disabled={agentEditing} />
+          </>}
           {...(studio.sceneProps.onCloseScene && {
           onCloseScene: () => {
             if (agentLock.current) toast.info(t('stage.editor.agentEditing'))

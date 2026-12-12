@@ -15,7 +15,8 @@
     "package:desktop:mac:arm64": "node scripts/with-temp-dir.mjs node apps/desktop/scripts/build-local.mjs --target=mac --arch=arm64",
     "test:e2e": "node scripts/with-temp-dir.mjs @playwright/test test",
     "test:e2e:app": "node scripts/with-temp-dir.mjs @playwright/test test -c playwright.app.config.ts",
-    "plugins:release": "node scripts/release-wrangler-plugin.mjs"
+    "plugins:release": "node scripts/release-wrangler-plugin.mjs",
+    "release:desktop": "node apps/desktop/scripts/publish-local-release.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.55.0",

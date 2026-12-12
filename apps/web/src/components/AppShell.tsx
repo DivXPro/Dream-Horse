@@ -369,7 +369,11 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
         data-app-content
       >
         {(isPortal || route.name === 'stageEditor' || workspacePending) && (
-          <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 hidden" data-window-drag-strip />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 hidden"
+            data-window-drag-strip={route.name === 'stageEditor' ? 'overlay' : 'inset'}
+          />
         )}
         {isPortal ? (
           route.name === 'settings' ? (
