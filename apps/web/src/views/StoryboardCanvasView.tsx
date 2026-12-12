@@ -346,18 +346,12 @@ export function StoryboardCanvasView({
     },
   ]
 
-  const shotImageInput = (shot: Shot, maxReferences: number) => {
+  const shotImageInput = (shot: Shot) => {
     const set = scene.setId
       ? (entityStore.getSets().find((item) => item.id === scene.setId) ?? null)
       : null
     const characters = shotMentionedCharacters(shot, entityStore)
     const contentLanguage = session.getContentLanguage() ?? 'zh-CN'
-    const { ids, labels, note } = collectStoryboardReferences(
-      set,
-      characters,
-      maxReferences,
-      contentLanguage,
-    )
     const prompt = [
       shotPromptText(shot, entityStore),
       [shot.framing, shot.angle, shot.movement, shot.lens]
@@ -366,13 +360,14 @@ export function StoryboardCanvasView({
     ]
       .filter((part) => part !== '')
       .join(',')
-    return { set, characters, contentLanguage, ids, labels, note, prompt }
+    return { set, characters, contentLanguage, prompt }
   }
 
   const generateShotImage = async (shot: Shot) => {
     const resolvedModel = resolveShotModel(shot)
     if (!imageModelCanGenerate(resolvedModel)) return
-    const { set, characters, contentLanguage, ids, labels, note, prompt } = shotImageInput(shot, imageModelMaxReferences(resolvedModel))
+    const { set, characters, contentLanguage, prompt } = shotImageInput(shot)
+    const { ids, labels, note } = collectStoryboardReferences(set, characters, imageModelMaxReferences(resolvedModel), contentLanguage)
     return imageJobs.createJob({
       ...imageModelRequest(resolvedModel),
       prompt,
@@ -666,16 +661,14 @@ export function StoryboardCanvasView({
       {advancedShotId && (() => {
         const shot = shots.find((item) => item.id === advancedShotId)
         if (!shot) return null
-        const input = shotImageInput(shot, Number.MAX_SAFE_INTEGER)
-        const ids = [...new Set([...(shot.assetId ? [shot.assetId] : []), ...input.ids])]
+        const input = shotImageInput(shot)
         return <StoryboardImageAdvancedDialog
           key={shot.id}
           shot={shot}
           prompt={input.prompt}
-          initialReferences={ids.map((assetId) => ({
-            assetId, title: assetId === shot.assetId ? t('entity.cardGrid.currentImage') : input.labels[input.ids.indexOf(assetId)] ?? t('production.nodes.referenceImage'),
-            source: 'storyboard' as const, path: [],
-          }))}
+          set={input.set}
+          characters={input.characters}
+          contentLanguage={input.contentLanguage}
           providers={imageJobs.providers}
           defaultProvider={imageJobs.defaultProvider}
           onClose={() => setAdvancedShotId(null)}

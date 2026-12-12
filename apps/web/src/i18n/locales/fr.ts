@@ -95,6 +95,7 @@ export const fr: typeof zhCN = {
       nextShot: 'Plan suivant',
       sameScene: 'Plans de cette scène',
       currentLook: 'Stylisme actuel',
+      lookComposite: '{{name}} — Référence de portrait et de tenue',
       cast: 'Personnages en scène',
       currentSet: 'Décor actuel',
       relatedShot: 'Plan associé',

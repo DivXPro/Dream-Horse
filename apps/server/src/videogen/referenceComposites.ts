@@ -22,6 +22,49 @@ export type CharacterLookCompositeSource = {
   role: SourceRole
 }
 
+export class UnavailableCharacterLookSourceError extends VideoGenError {
+  constructor(readonly assetId: string, reason: 'not found' | 'file missing' | 'is unreadable') {
+    super('INVALID_REQUEST', `composite source asset ${reason}: ${assetId}`)
+  }
+}
+
+async function readCharacterLookSource(
+  deps: { db: Db; storage: ObjectStorage },
+  dramaId: string,
+  assetId: string,
+): Promise<Buffer> {
+  const [row] = await deps.db.select({ id: assets.id }).from(assets)
+    .where(and(eq(assets.id, assetId), eq(assets.dramaId, dramaId)))
+  if (!row) throw new UnavailableCharacterLookSourceError(assetId, 'not found')
+  const buffer = await deps.storage.get(assetId)
+  if (!buffer) throw new UnavailableCharacterLookSourceError(assetId, 'file missing')
+  return buffer
+}
+
+function characterLookSourceSize(assetId: string, buffer: Buffer) {
+  try {
+    return imageSize(buffer)
+  } catch {
+    throw new UnavailableCharacterLookSourceError(assetId, 'is unreadable')
+  }
+}
+
+async function decodeCharacterLookSource(assetId: string, buffer: Buffer) {
+  const image = await loadImage(buffer).catch(() => null)
+  if (!image?.width || !image.height) throw new UnavailableCharacterLookSourceError(assetId, 'is unreadable')
+  return image
+}
+
+export async function validateCharacterLookSource(
+  deps: { db: Db; storage: ObjectStorage },
+  dramaId: string,
+  assetId: string,
+): Promise<void> {
+  const buffer = await readCharacterLookSource(deps, dramaId, assetId)
+  characterLookSourceSize(assetId, buffer)
+  await decodeCharacterLookSource(assetId, buffer)
+}
+
 export function characterLookCompositeLayout(
   sizes: { width: number; height: number }[],
 ): { canvas: { width: number; height: number }; cells: { x: number; y: number; width: number; height: number }[] } {
@@ -60,15 +103,7 @@ export async function compositeCharacterLookReference(
   }
   const sources = []
   for (const source of input.sources) {
-    const row = (
-      await deps.db
-        .select({ id: assets.id })
-        .from(assets)
-        .where(and(eq(assets.id, source.assetId), eq(assets.dramaId, input.dramaId)))
-    )[0]
-    if (!row) throw new VideoGenError('INVALID_REQUEST', `composite source asset not found: ${source.assetId}`)
-    const buffer = await deps.storage.get(source.assetId)
-    if (!buffer) throw new VideoGenError('INVALID_REQUEST', `composite source asset file missing: ${source.assetId}`)
+    const buffer = await readCharacterLookSource(deps, input.dramaId, source.assetId)
     sources.push({ ...source, buffer, sha256: createHash('sha256').update(buffer).digest('hex') })
   }
   const revision = createHash('sha256').update(canonicalJson({
@@ -90,16 +125,13 @@ export async function compositeCharacterLookReference(
     if (buffer) return { assetId, buffer, cached: true }
   }
 
-  const layout = characterLookCompositeLayout(sources.map((source) => {
-    const size = imageSize(source.buffer)
-    return { width: size.width, height: size.height }
-  }))
+  const layout = characterLookCompositeLayout(sources.map(({ assetId, buffer }) => characterLookSourceSize(assetId, buffer)))
   const canvas = createCanvas(layout.canvas.width, layout.canvas.height)
   const context = canvas.getContext('2d')
   context.fillStyle = '#ffffff'
   context.fillRect(0, 0, canvas.width, canvas.height)
   for (const [index, source] of sources.entries()) {
-    const image = await loadImage(source.buffer)
+    const image = await decodeCharacterLookSource(source.assetId, source.buffer)
     const cell = layout.cells[index]!
     context.drawImage(image, cell.x, cell.y, cell.width, cell.height)
   }

@@ -271,6 +271,26 @@ export async function createCharacterLookJob(
   return payload.job
 }
 
+export type CharacterLookReference = {
+  characterId: string
+  assetId: string
+  avatarAssetId: string
+  costumeAssetId: string
+}
+
+export type CharacterLookReferenceResult = {
+  references: readonly CharacterLookReference[]
+  unavailableAssetIds: readonly string[]
+}
+
+export async function createCharacterLookReferences(
+  baseUrl: string, dramaId: string, characterIds: string[], fetchFn: typeof fetch,
+): Promise<CharacterLookReferenceResult> {
+  return request<CharacterLookReferenceResult>(
+    fetchFn, 'POST', `${base(baseUrl, dramaId)}/character-look-references`, { characterIds },
+  )
+}
+
 export async function createEntityImageJob(
   baseUrl: string,
   dramaId: string,

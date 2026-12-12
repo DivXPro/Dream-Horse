@@ -95,6 +95,7 @@ export const es: typeof zhCN = {
       nextShot: 'Plano siguiente',
       sameScene: 'Planos de esta escena',
       currentLook: 'Caracterización actual',
+      lookComposite: '{{name}} — Referencia de rostro y vestuario',
       cast: 'Personajes en escena',
       currentSet: 'Localización actual',
       relatedShot: 'Plano relacionado',

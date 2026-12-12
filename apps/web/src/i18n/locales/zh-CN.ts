@@ -93,6 +93,7 @@ const zhCNMessages = {
       nextShot: '下一镜',
       sameScene: '同场镜头',
       currentLook: '当前造型',
+      lookComposite: '角色「{{name}}」形象与造型参考',
       cast: '出场角色',
       currentSet: '当前布景',
       relatedShot: '关联镜头',

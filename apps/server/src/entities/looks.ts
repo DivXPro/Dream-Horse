@@ -40,13 +40,13 @@ export function defaultLookId(characterId: string): string {
   return `look_default_${characterId}`
 }
 
-async function assetsForLooks(db: Db, lookIds: string[]): Promise<Map<string, CharacterLookAssetDto[]>> {
+async function assetsForLooks(db: Db, dramaId: string, lookIds: string[]): Promise<Map<string, CharacterLookAssetDto[]>> {
   const grouped = new Map<string, CharacterLookAssetDto[]>()
   if (lookIds.length === 0) return grouped
   const rows = await db
     .select()
     .from(characterLookAssets)
-    .where(inArray(characterLookAssets.lookId, lookIds))
+    .where(and(eq(characterLookAssets.dramaId, dramaId), inArray(characterLookAssets.lookId, lookIds)))
     .orderBy(asc(characterLookAssets.sortOrder), asc(characterLookAssets.createdAt), asc(characterLookAssets.id))
   for (const row of rows) {
     const list = grouped.get(row.lookId) ?? []
@@ -83,7 +83,7 @@ export async function listCharacterLooks(
     .from(characterLooks)
     .where(and(eq(characterLooks.dramaId, dramaId), eq(characterLooks.characterId, characterId)))
     .orderBy(asc(characterLooks.createdAt))
-  const assets = await assetsForLooks(db, rows.map((row) => row.id))
+  const assets = await assetsForLooks(db, dramaId, rows.map((row) => row.id))
   return rows.map((row) => toLookDto(row, assets.get(row.id) ?? []))
 }
 
@@ -105,7 +105,7 @@ export async function readDefaultLooks(
         inArray(characterLooks.characterId, characterIds),
       ),
     )
-  const assets = await assetsForLooks(db, rows.map((row) => row.id))
+  const assets = await assetsForLooks(db, dramaId, rows.map((row) => row.id))
   for (const row of rows) result.set(row.characterId, toLookDto(row, assets.get(row.id) ?? []))
   return result
 }

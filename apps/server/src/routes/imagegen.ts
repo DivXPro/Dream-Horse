@@ -1,7 +1,9 @@
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { replaceEntityImageCommand } from '@dreamloom/script-core'
+import { z } from 'zod'
 import { storyboardImageJobsRoute } from '../agent/delegated-routes.js'
 import { AgentImagePlanner } from '../imagegen/agent-planner.js'
+import { prepareCharacterLookReferences } from '../imagegen/character-look-references.js'
 import { createCharacterLookJob } from '../imagegen/character-look.js'
 import { createEntityImageJob } from '../imagegen/entity-image.js'
 import { ImageGenError, isImageGenError } from '../imagegen/errors.js'
@@ -12,6 +14,8 @@ import { replaceEntityImage } from '../imagegen/replace-entity-image.js'
 import { ImageGenService } from '../imagegen/service.js'
 import { requireTenant } from '../tenancy.js'
 import { catalogEntry, mediaSupplier } from '../settings/types.js'
+
+const characterLookReferencesBody = z.object({ characterIds: z.array(z.string()).max(100) }).strict()
 
 function errorEnvelope(reply: FastifyReply, err: ImageGenError) {
   switch (err.code) {
@@ -107,6 +111,13 @@ export function imageGenRoutes(app: FastifyInstance) {
       if (isImageGenError(err)) return errorEnvelope(reply, err)
       throw err
     }
+  })
+
+  app.post('/api/dramas/:dramaId/image-gen/character-look-references', async (request, reply) => {
+    const { dramaId } = requireTenant(request)
+    const parsed = characterLookReferencesBody.safeParse(request.body)
+    if (!parsed.success) return errorEnvelope(reply, new ImageGenError('INVALID_REQUEST', parsed.error.issues[0]!.message))
+    return prepareCharacterLookReferences(app, dramaId, parsed.data.characterIds)
   })
 
   app.post('/api/dramas/:dramaId/image-gen/entity-image-jobs', async (request, reply) => {

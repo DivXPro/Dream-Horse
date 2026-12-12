@@ -97,6 +97,7 @@ export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = 
       nextShot: 'Next shot',
       sameScene: 'Shots in this scene',
       currentLook: 'Current look',
+      lookComposite: '{{name}} — Portrait and styling reference',
       cast: 'Cast',
       currentSet: 'Current set',
       relatedShot: 'Related shot',

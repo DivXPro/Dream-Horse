@@ -1,11 +1,12 @@
-import { preferredCharacterCostume, resolveProductionShotImage } from '@dreamloom/script-core'
+import { composePromptLanguage, preferredCharacterCostume, resolveProductionShotImage, STORYBOARD_PROMPT_TEXT } from '@dreamloom/script-core'
 import type {
-  DramaSession, EntityStore, ProductionImageNodeId, ProductionRollId, ReplaceEntityImageCommand, SceneId, Shot, ShotId,
+  Character, DramaContentLanguage, DramaSession, EntityStore, ProductionImageNodeId, ProductionRollId, ReplaceEntityImageCommand, SceneId, Shot, ShotId,
 } from '@dreamloom/script-core'
 import type { TFunction } from 'i18next'
 import { directoryName, scopedMediaAssetRef, type MediaDirectory, type MediaEntry, type MediaRole } from '../media-library/api.js'
 import { imageNodeDisplayName, resolveNodeReferences } from '../production/node-references.js'
 import { shotMentionedCharacters, shotPromptText } from './references.js'
+import type { CharacterLookReference } from './api.js'
 
 export type ReferenceSource = 'media' | 'storyboard' | 'character' | 'set' | 'prop' | 'production'
 export type ReferenceFolder = { id: string; label: string }
@@ -13,6 +14,7 @@ export type ReferenceImage = {
   assetId: string
   title: string
   detail?: string
+  promptLabel?: string
   source: ReferenceSource
   path: readonly ReferenceFolder[]
   productionNode?: { rollId: ProductionRollId; nodeId: ProductionImageNodeId }
@@ -37,6 +39,23 @@ type CatalogOptions = {
   media?: { entries: MediaEntry[]; directories: MediaDirectory[] }
   recent?: readonly { assetId: string; title?: string }[]
   characterHistory?: readonly ReplaceEntityImageCommand[]
+  characterLookReferences?: readonly CharacterLookReference[]
+}
+
+export function characterLookReferenceImage(
+  character: Character, references: readonly CharacterLookReference[], contentLanguage: DramaContentLanguage | undefined, t: TFunction,
+): ReferenceImage | undefined {
+  const costumeAssetId = preferredCharacterCostume(character.look?.assets)?.assetId
+  const reference = references.find((item) => item.characterId === character.id &&
+    item.avatarAssetId === character.avatarAssetId && item.costumeAssetId === costumeAssetId)
+  if (!reference) return undefined
+  return {
+    assetId: reference.assetId,
+    title: t('imageReferences.catalog.lookComposite', { name: character.name }),
+    promptLabel: STORYBOARD_PROMPT_TEXT[composePromptLanguage(contentLanguage)].lookComposite(character.name),
+    source: 'character',
+    path: [{ id: character.id, label: character.name }],
+  }
 }
 
 function byScene<Value extends { sceneId: string }>(values: readonly Value[]) {
@@ -147,9 +166,16 @@ export function buildReferenceCatalog(
   }
 
   const characterImages = new Map<string, ReferenceImage[]>()
+  const characterLookImages = new Map<string, ReferenceImage>()
+  const contentLanguage = session.getContentLanguage()
   for (const character of entityStore.getCharacters()) {
     const path = [{ id: character.id, label: character.name }]
     const start = images.length
+    const composite = options.characterLookReferences && characterLookReferenceImage(character, options.characterLookReferences, contentLanguage, t)
+    if (composite) {
+      characterLookImages.set(character.id, composite)
+      images.push(composite)
+    }
     add('character', path, character.avatarAssetId, character.name, roleName('frontal'))
     const look = character.look
     if (look) {
@@ -217,10 +243,11 @@ export function buildReferenceCatalog(
         return image && addReason(image, label(delta === -1 ? 'previousShot' : delta === 1 ? 'nextShot' : 'sameScene'))
       }), 'storyboard', path)
       const cast = shotMentionedCharacters(shot, entityStore).map((character) => {
-        const options = characterImages.get(character.id) ?? []
+        const choices = characterImages.get(character.id) ?? []
         const lookReference = preferredCharacterCostume(character.look?.assets)?.assetId
-        const image = options.find(({ assetId }) => assetId === lookReference) ?? options[0]
-        return image && addReason(image, label(image.assetId === lookReference ? 'currentLook' : 'cast'))
+        const composite = characterLookImages.get(character.id)
+        const image = composite ?? choices.find(({ assetId }) => assetId === lookReference) ?? choices[0]
+        return image && addReason(image, label(composite || image.assetId === lookReference ? 'currentLook' : 'cast'))
       }).filter((image) => image !== undefined)
       const setId = session.getScene(shot.sceneId)?.setId
       const set = setId ? setImages.get(setId)?.[0] : undefined

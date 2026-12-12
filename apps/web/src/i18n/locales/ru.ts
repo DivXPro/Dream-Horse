@@ -100,6 +100,7 @@ export const ru: typeof zhCN = {
       nextShot: 'Следующий кадр',
       sameScene: 'Кадры этой сцены',
       currentLook: 'Текущий образ',
+      lookComposite: '{{name}} — Референс внешности и образа',
       cast: 'Персонажи в сцене',
       currentSet: 'Текущая декорация',
       relatedShot: 'Связанный кадр',

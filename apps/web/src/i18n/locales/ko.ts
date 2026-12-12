@@ -95,6 +95,7 @@ export const ko: typeof zhCN = {
       nextShot: '다음 쇼트',
       sameScene: '같은 장면의 쇼트',
       currentLook: '현재 스타일링',
+      lookComposite: '{{name}} 인물 및 스타일링 참고 이미지',
       cast: '등장인물',
       currentSet: '현재 세트',
       relatedShot: '관련 쇼트',

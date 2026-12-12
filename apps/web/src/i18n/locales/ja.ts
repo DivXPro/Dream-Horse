@@ -100,6 +100,7 @@ export const ja: typeof zhCN = {
       nextShot: '次のカット',
       sameScene: '同じシーンのカット',
       currentLook: '現在の衣装・メイク',
+      lookComposite: '「{{name}}」の顔と衣装・メイクの参考画像',
       cast: '登場キャラクター',
       currentSet: '現在のセット',
       relatedShot: '関連カット',

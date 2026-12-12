@@ -39,7 +39,12 @@ export default defineConfig({
       url: 'http://127.0.0.1:8787/api/health',
       reuseExistingServer: false,
       timeout: 120_000,
-      env: { DATA_DIR: appE2eDataDir },
+      env: {
+        DATA_DIR: appE2eDataDir,
+        IMAGE_GEN_DEFAULT_PROVIDER: 'seedream',
+        ARK_API_KEY: 'app-e2e-local',
+        ARK_BASE_URL: 'http://127.0.0.1:9',
+      },
     },
     {
       command: `${pnpm} --filter @dreamloom/web dev --host 127.0.0.1 --port 5173`,

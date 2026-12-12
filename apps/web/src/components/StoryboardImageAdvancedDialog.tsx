@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, CircleNotch, ImageSquare, Sparkle, X } from '@phosphor-icons/react'
-import { imageGenerationDescriptionMaxLength, type ImageModelSelection, type Shot } from '@dreamloom/script-core'
+import { collectStoryboardReferences, imageGenerationDescriptionMaxLength, type Character, type DramaContentLanguage, type ImageModelSelection, type Set as StoryboardSet, type Shot } from '@dreamloom/script-core'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
@@ -8,17 +8,20 @@ import { OverlayTextarea } from '@/components/ui/overlay-textarea'
 import { useTranslation } from '@/i18n'
 import { errorText } from '@/i18n/ui-error.js'
 import { filterImageModels, imageModelMaxReferences, imageModelRequest, resolveImageModel } from '../imagegen/model-selection.js'
-import type { ReferenceImage } from '../imagegen/reference-catalog.js'
+import { characterLookReferenceImage, type ReferenceImage } from '../imagegen/reference-catalog.js'
+import { emptyCharacterLookReferences, useCharacterLookReferences } from '../imagegen/useCharacterLookReferences.js'
 import type { ImageGenProviderDto } from '../imagegen/api.js'
 import { ImageModelControl } from '../production/ImageModelControl.js'
 import { useAppRuntime } from '../runtime.js'
 import { useImageReferences, type ReferenceSelection } from './ImageEditReferences.js'
 import { PreviewIconButton } from './PreviewControls.js'
 
-export function StoryboardImageAdvancedDialog({ shot, prompt, initialReferences, providers, defaultProvider, onClose, onSubmit }: {
+export function StoryboardImageAdvancedDialog({ shot, prompt, set, characters, contentLanguage, providers, defaultProvider, onClose, onSubmit }: {
   shot: Shot
   prompt: string
-  initialReferences: ReferenceImage[]
+  set: StoryboardSet | null
+  characters: readonly Character[]
+  contentLanguage: DramaContentLanguage
   providers: ImageGenProviderDto[]
   defaultProvider: string | null
   onClose(): void
@@ -39,12 +42,30 @@ export function StoryboardImageAdvancedDialog({ shot, prompt, initialReferences,
   const selection = model ?? (shot.modelSelection && resolveImageModel(supported, defaultProvider, shot.modelSelection).available ? shot.modelSelection : undefined)
   const resolved = resolveImageModel(supported, defaultProvider, selection)
   const limit = imageModelMaxReferences(resolved)
-  const initial = initialReferences.slice(0, limit)
+  const { data: lookReferences, loading } = useCharacterLookReferences(runtime.imageGen, runtime.entityStore, characters, emptyCharacterLookReferences)
+  const asReferences = ({ ids, labels }: ReturnType<typeof collectStoryboardReferences>): ReferenceImage[] => ids.map((assetId, index) => ({
+    assetId, title: labels[index] ?? t('production.nodes.referenceImage'), source: 'storyboard', path: [],
+  }))
+  const candidates: ReferenceImage[] = loading ? [] : [
+    ...(shot.assetId ? [{ assetId: shot.assetId, title: t('entity.cardGrid.currentImage'), source: 'storyboard' as const, path: [] }] : []),
+    ...asReferences(collectStoryboardReferences(set, [], Infinity, contentLanguage)),
+    ...characters.flatMap((character) => {
+      const composite = characterLookReferenceImage(character, lookReferences.references, contentLanguage, t)
+      return composite ? [composite] : asReferences(collectStoryboardReferences(null, [character], Infinity, contentLanguage))
+    }),
+  ]
+  const unique = new Map<string, ReferenceImage>()
+  const unavailable = new Set(lookReferences.unavailableAssetIds)
+  for (const reference of candidates) {
+    if (!unique.has(reference.assetId) && !unavailable.has(reference.assetId)) unique.set(reference.assetId, reference)
+  }
+  const initial = [...unique.values()].slice(0, limit)
   const isPreviewed = (item: ReferenceSelection) => item.kind === 'file'
     ? preview?.kind === 'file' && item.file === preview.file
     : preview?.kind === 'asset' && item.image.assetId === preview.image.assetId
-  const refs = useImageReferences({ kind: 'storyboard', shotId: shot.id, assetId: '' }, limit, submitting, {
+  const refs = useImageReferences({ kind: 'storyboard', shotId: shot.id, assetId: '' }, limit, submitting || loading, {
     initial, locked: [], onPreview: setPreview, onOrderChange: () => setOrderChanged(true), active: isPreviewed,
+    characterLookReferences: lookReferences,
     contextLabel: [runtime.dramaName, t('agent.resources.shotLabel', { order: shot.order + 1 })].filter(Boolean).join(' · '),
   })
   const previewIndex = refs.items.findIndex(isPreviewed)
@@ -69,7 +90,7 @@ export function StoryboardImageAdvancedDialog({ shot, prompt, initialReferences,
     else onClose()
   }
   const submit = async () => {
-    if (pending.current || message || refs.items.length === 0) return
+    if (pending.current || loading || message || refs.items.length === 0) return
     pending.current = true
     setSubmitting(true)
     setFailure(undefined)
@@ -77,7 +98,7 @@ export function StoryboardImageAdvancedDialog({ shot, prompt, initialReferences,
       const referenceAssetIds = await refs.prepare()
       await onSubmit({
         ...imageModelRequest(resolved), prompt: description.trim(), referenceAssetIds,
-        references: refs.items.map((item) => item.kind === 'asset' ? item.image.title : item.file.name),
+        references: refs.items.map((item) => item.kind === 'asset' ? item.image.promptLabel ?? item.image.title : item.file.name),
       })
       onClose()
     } catch (error) {
@@ -93,7 +114,7 @@ export function StoryboardImageAdvancedDialog({ shot, prompt, initialReferences,
       <DialogContent aria-label={t('entity.cardGrid.advancedImage')} className="dark flex h-[min(90dvh,52rem)] w-[min(94vw,75rem)] max-w-none flex-col gap-3 rounded-none bg-transparent p-0 text-white shadow-none ring-0" overlayClassName="bg-black/80">
         <header className="flex items-center gap-2 pr-2"><DialogTitle>{t('entity.cardGrid.advancedImage')}</DialogTitle><span className="text-sm text-white/65">{t('agent.resources.shotLabel', { order: shot.order + 1 })}</span></header>
         <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-2xl bg-black/35 px-3 sm:px-14">
-          {imageUrl ? <img src={imageUrl} alt={previewItem?.kind === 'asset' ? previewItem.image.title : file?.name ?? t('entity.cardGrid.currentImage')} className="size-full object-contain" draggable={false} /> : <div className="flex flex-col items-center gap-3 text-sm text-white/60"><ImageSquare className="size-8" aria-hidden />{t('entity.cardGrid.noCurrentImage')}<Button size="sm" variant="outline" disabled={submitting || limit === 0} onClick={refs.openPicker}>{t('production.nodes.addReference')}</Button></div>}
+          {imageUrl ? <img src={imageUrl} alt={previewItem?.kind === 'asset' ? previewItem.image.title : file?.name ?? t('entity.cardGrid.currentImage')} className="size-full object-contain" draggable={false} /> : <div className="flex flex-col items-center gap-3 text-sm text-white/60"><ImageSquare className="size-8" aria-hidden />{t('entity.cardGrid.noCurrentImage')}<Button size="sm" variant="outline" disabled={submitting || loading || limit === 0} onClick={refs.openPicker}>{t('production.nodes.addReference')}</Button></div>}
           <div className="absolute right-2 top-2 flex flex-col gap-1.5">
             <PreviewIconButton label={t('common.close')} disabled={submitting} onClick={leave}><X /></PreviewIconButton>
             {previewItem && shot.assetId && <PreviewIconButton label={t('entity.cardGrid.currentImage')} disabled={submitting} onClick={() => setPreview(undefined)}><ImageSquare /></PreviewIconButton>}
@@ -106,9 +127,9 @@ export function StoryboardImageAdvancedDialog({ shot, prompt, initialReferences,
           {(failure || message) && <p role="alert" className="px-2 text-xs text-destructive">{failure ?? message}</p>}
           {orderChanged && <p role="status" className="px-2 text-xs text-muted-foreground">{t('entity.cardGrid.referenceOrderChanged')}</p>}
           <div className="flex min-w-0 flex-wrap items-center gap-1.5 px-1 py-0.5">
-            {refs.action}<span className="text-xs tabular-nums text-muted-foreground" aria-label={t('production.nodes.referenceImages')}>{refs.items.length}/{limit}</span>
+            {refs.action}{loading ? <span role="status" className="text-xs text-muted-foreground">{t('common.loading')}</span> : <span className="text-xs tabular-nums text-muted-foreground" aria-label={t('production.nodes.referenceImages')}>{refs.items.length}/{limit}</span>}
             <ImageModelControl providers={supported} defaultProvider={defaultProvider} selection={selection} onChange={setModel} disabled={submitting} showModelName searchable className="ml-auto [&_button]:max-w-full" />
-            <Button type="button" size="sm" variant="accent" disabled={submitting || !!message || refs.items.length === 0} aria-busy={submitting} onClick={() => void submit()}>{submitting ? <CircleNotch aria-hidden className="motion-safe:animate-spin" /> : <Sparkle aria-hidden weight="fill" />}{t(submitting ? 'production.nodes.generating' : 'entity.cardGrid.generate')}</Button>
+            <Button type="button" size="sm" variant="accent" disabled={submitting || loading || !!message || refs.items.length === 0} aria-busy={submitting} onClick={() => void submit()}>{submitting ? <CircleNotch aria-hidden className="motion-safe:animate-spin" /> : <Sparkle aria-hidden weight="fill" />}{t(submitting ? 'production.nodes.generating' : 'entity.cardGrid.generate')}</Button>
           </div>
         </div>
       </DialogContent>

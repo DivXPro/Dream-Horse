@@ -5,17 +5,18 @@ import { Button } from '@/components/ui/button'
 import { IconTooltipButton } from '@/components/ui/icon-tooltip'
 import { useTranslation } from '@/i18n'
 import { UiError } from '@/i18n/ui-error.js'
-import { listEntityImageVersions } from '../imagegen/api.js'
+import { listEntityImageVersions, type CharacterLookReferenceResult } from '../imagegen/api.js'
 import {
   buildReferenceCatalog, type ImageReferenceTarget, type ReferenceImage,
 } from '../imagegen/reference-catalog.js'
 import { loadRecentImageEditReferences } from '../imagegen/recent-edit-references.js'
+import { emptyCharacterLookReferences, useCharacterLookReferences } from '../imagegen/useCharacterLookReferences.js'
 import { loadMediaLibrary, resolveMediaAssetUrl } from '../media-library/api.js'
 import { AppRuntimeContext, type AppRuntime } from '../runtime.js'
 import { ImageReferencePicker } from './ImageReferencePicker.js'
 import { ImageSourceMenu } from './ImageSourceMenu.js'
 
-export function ImageAssetPicker({ runtime, target, references, limit, contextLabel, mode, excludedAssetIds, onConfirm, onClose }: {
+export function ImageAssetPicker({ runtime, target, references, limit, contextLabel, mode, excludedAssetIds, characterLookReferences, onConfirm, onClose }: {
   runtime: AppRuntime
   target: ImageReferenceTarget
   references: readonly ReferenceImage[]
@@ -23,6 +24,7 @@ export function ImageAssetPicker({ runtime, target, references, limit, contextLa
   contextLabel?: string
   mode?: 'sketch'
   excludedAssetIds?: readonly string[]
+  characterLookReferences?: CharacterLookReferenceResult
   onConfirm(items: ReferenceImage[]): void
   onClose(): void
 }) {
@@ -35,6 +37,12 @@ export function ImageAssetPicker({ runtime, target, references, limit, contextLa
   const [revision, setRevision] = useState(0)
   const { assetStore, imageGen, session, entityStore } = runtime
   const localAssetUrl = (assetId: string) => assetStore.url(assetId)
+  const { data: lookReferences } = useCharacterLookReferences(
+    imageGen,
+    entityStore,
+    characterLookReferences ? entityStore.getCharacters() : [],
+    characterLookReferences ?? emptyCharacterLookReferences,
+  )
 
   useEffect(() => {
     const update = () => setRevision((value) => value + 1)
@@ -54,8 +62,8 @@ export function ImageAssetPicker({ runtime, target, references, limit, contextLa
   }, [mediaRevision, runtime.dramaId])
 
   const catalog = useMemo(() => buildReferenceCatalog(runtime, target, t, {
-    ...(media ? { media } : {}), recent, characterHistory,
-  }), [runtime, target, t, media, recent, characterHistory, revision])
+    ...(media ? { media } : {}), recent, characterHistory, characterLookReferences: lookReferences.references,
+  }), [runtime, target, t, media, recent, characterHistory, lookReferences, revision])
   const hasNearby = catalog.nearby.some(({ id }) => id !== 'recent')
 
   useEffect(() => {
@@ -77,13 +85,14 @@ export function ImageAssetPicker({ runtime, target, references, limit, contextLa
     return () => controller.abort()
   }, [imageGen])
 
+  const excluded = new Set([...(excludedAssetIds ?? []), ...lookReferences.unavailableAssetIds])
   return (
     <ImageReferencePicker
       contextLabel={contextLabel ?? [runtime.dramaName, catalog.contextLabel].filter(Boolean).join(' · ')}
       originalAssetId={target.assetId}
-      images={excludedAssetIds ? catalog.images.filter(({ assetId }) => !excludedAssetIds.includes(assetId)) : catalog.images}
-      nearby={excludedAssetIds ? catalog.nearby.map((group) => ({
-        ...group, items: group.items.filter(({ assetId }) => !excludedAssetIds.includes(assetId)),
+      images={excluded.size > 0 ? catalog.images.filter(({ assetId }) => !excluded.has(assetId)) : catalog.images}
+      nearby={excluded.size > 0 ? catalog.nearby.map((group) => ({
+        ...group, items: group.items.filter(({ assetId }) => !excluded.has(assetId)),
       })).filter(({ items }) => items.length > 0) : catalog.nearby}
       defaultPaths={catalog.defaultPaths}
       assetUrl={target.kind === 'library' ? (ref) => resolveMediaAssetUrl(ref, localAssetUrl) : localAssetUrl}
@@ -173,6 +182,7 @@ export function useImageReferences(
     onOrderChange(): void
     active?(reference: ReferenceSelection): boolean
     contextLabel: string
+    characterLookReferences?: CharacterLookReferenceResult
   },
 ) {
   const runtime = useContext(AppRuntimeContext)
@@ -286,6 +296,7 @@ export function useImageReferences(
             references={references.flatMap((item) => item.kind === 'asset' ? [item.image] : [])}
             {...(generation ? { excludedAssetIds: generation.locked.map(({ assetId }) => assetId) } : {})}
             {...(generation ? { contextLabel: generation.contextLabel } : {})}
+            {...(generation?.characterLookReferences ? { characterLookReferences: generation.characterLookReferences } : {})}
             onClose={close}
             onConfirm={(images) => {
               const selected = new Map(images.map((image) => [image.assetId, image]))
