@@ -163,6 +163,72 @@ async function expectRestoredScene(
   expect(modelPositionKeyframes(scene.state, 'stage-gltf')).toContainEqual(expect.objectContaining(positionKeyframe))
 }
 
+test('Theatre characters can be placed and restored alongside legacy mannequins', async ({ page, request }) => {
+  test.setTimeout(120_000)
+  const drama = await request.post('/api/dramas', { data: { name: 'Character model compatibility' } })
+  expect(drama.ok()).toBe(true)
+  const { id: dramaId } = await drama.json()
+  const root = `/api/dramas/${dramaId}/scenes3d`
+  const created = await request.post(root, { data: { name: 'Characters' } })
+  expect(created.ok()).toBe(true)
+  const { scene } = await created.json()
+  const legacy = ['manny', 'quinn'].map((name, index) => ({
+    key: `Legacy ${name}`, libraryEntryId: `dreamhorse-mannequin-${name}-mixamo`,
+    position: { x: index * 2, y: 0, z: 0 },
+  }))
+  expect((await request.put(`${root}/${scene.id}`, { data: {
+    name: 'Characters', expectedRevision: scene.revision,
+    state: { definitionVersion: '0.4.0', revisionHistory: [], sheetsById: { Scene: { staticOverrides: { byObject: {
+      Placements: { list: JSON.stringify(legacy) },
+    } } } } },
+  } })).ok()).toBe(true)
+
+  const loadedModels = new Set<string>()
+  page.on('response', (response) => {
+    if (response.ok()) loadedModels.add(decodeURI(new URL(response.url()).pathname))
+  })
+  await page.goto(`/#/dramas/${dramaId}/stage/${scene.id}`)
+  const stage = page.getByRole('region', { name: '摄影棚画布', exact: true })
+  await expect(sceneObject(page, 'Legacy manny')).toBeVisible({ timeout: 30_000 })
+  await expect(sceneObject(page, 'Legacy quinn')).toBeVisible({ timeout: 30_000 })
+  for (const [label, name, id] of [
+    ['女性人体', 'Female', 'seed-model-a61fa9b1cc08f6d6'],
+    ['男性人体', 'Male', 'seed-model-fc55d96ed9b27445'],
+  ]) {
+    await stage.getByRole('button', { name: '添加模型', exact: true }).click()
+    await page.getByRole('button', { name: /人物.*2/ }).click()
+    await page.getByTestId(`native-model-entry-${id}`).getByRole('button', { name: `放置 ${label}`, exact: true }).click()
+    await expect(stage.getByText(`${name} · 点击视口放置 · Esc 取消`, { exact: true })).toBeVisible()
+    await stage.locator('canvas').first().click({ position: { x: 480, y: 260 } })
+    await expect(sceneObject(page, name)).toBeVisible({ timeout: 30_000 })
+  }
+  await expect.poll(() => [
+    '/mannequins/manny-mixamo.glb', '/mannequins/quinn-mixamo.glb',
+    '/camera-studio-catalog/models/X Bot.glb', '/camera-studio-catalog/models/Y Bot.glb',
+  ].every((path) => loadedModels.has(path))).toBe(true)
+  const thumbnail = await page.evaluate(async (moduleUrl) => {
+    const { thumbnail } = await import(moduleUrl)
+    const response = await fetch('/camera-studio-catalog/animations/Mixamo%20Action%20Adventure%20-%20Walking.glb')
+    if (!response.ok) throw new Error('Animation is unavailable')
+    const bytes = await response.arrayBuffer()
+    const image = await thumbnail({ kind: 'animation', rig: 'rig-16a71e249f45355b' }, async () => bytes, new AbortController().signal)
+    return image && { type: image.type, size: image.size }
+  }, '/src/stage/studioThumbnails.ts')
+  expect(thumbnail).toMatchObject({ type: 'image/png', size: expect.any(Number) })
+  expect(thumbnail!.size).toBeGreaterThan(0)
+  await expect.poll(async () => {
+    const saved = await getScene(request, dramaId, scene.id)
+    const placement = saved.state?.sheetsById['Scene' as SheetId]?.staticOverrides?.byObject?.['Placements' as ObjectAddressKey]
+    return JSON.parse(String(placement?.list ?? '[]')).map((item: { libraryEntryId: string }) => item.libraryEntryId)
+  }).toEqual(expect.arrayContaining([
+    ...legacy.map((item) => item.libraryEntryId), 'seed-model-a61fa9b1cc08f6d6', 'seed-model-fc55d96ed9b27445',
+  ]))
+  await page.reload()
+  for (const name of ['Legacy manny', 'Legacy quinn', 'Female', 'Male']) {
+    await expect(sceneObject(page, name)).toBeVisible({ timeout: 30_000 })
+  }
+})
+
 test('Stage covers reuse mounted models while other images load', async ({ page, request }, testInfo) => {
   test.setTimeout(60_000)
   const fixtures = await writeStageFixtures(testInfo.outputPath('models'), 3)

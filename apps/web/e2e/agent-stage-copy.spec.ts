@@ -385,7 +385,10 @@ test('Web Agent saves library and custom character poses separately from timed p
   }
 })
 
-test('Web Agent edits skeletal animation tracks and persists the result', async ({ page, request }) => {
+for (const [character, assetId] of [
+  ['Female', 'seed-model-a61fa9b1cc08f6d6'],
+  ['Male', 'seed-model-fc55d96ed9b27445'],
+] as const) test(`Web Agent edits skeletal animation tracks for ${character} and persists the result`, async ({ page, request }) => {
   test.setTimeout(120_000)
   const provider = `custom-${randomUUID()}`
   const settings = '/api/settings/providers'
@@ -423,6 +426,14 @@ test('Web Agent edits skeletal animation tracks and persists the result', async 
         if (result.type !== 'inspect') throw new Error('Missing inspection')
         actorId = result.objects!.find(({ label }) => label === actorName)!.objectId
         revision = result.revision
+        return read('model', 'find-female', { query: 'Female' })
+      case 'find-female':
+        if (result.type !== 'listResources') throw new Error('Missing character models')
+        expect(result.entries).toContainEqual(expect.objectContaining({ id: 'seed-model-a61fa9b1cc08f6d6', label: 'Female', rig: 'rig-16a71e249f45355b' }))
+        return read('model', 'find-male', { query: 'Male' })
+      case 'find-male':
+        if (result.type !== 'listResources') throw new Error('Missing character models')
+        expect(result.entries).toContainEqual(expect.objectContaining({ id: 'seed-model-fc55d96ed9b27445', label: 'Male', rig: 'rig-16a71e249f45355b' }))
         return read('animation', 'find-animation', { rig: 'rig-16a71e249f45355b', query: 'walk' })
       case 'find-animation':
         if (result.type !== 'listResources') throw new Error('Missing animation resources')
@@ -542,7 +553,7 @@ test('Web Agent edits skeletal animation tracks and persists the result', async 
     await expect(await request.put(`${root}/${scene.id}`, { data: {
       name: stageName, expectedRevision: scene.revision,
       state: { definitionVersion: '0.4.0', revisionHistory: [], sheetsById: { Scene: { staticOverrides: { byObject: {
-        Placements: { list: JSON.stringify([{ key: actorName, libraryEntryId: 'seed-model-fc55d96ed9b27445', position: { x: 0, y: 0, z: 0 } }]) },
+        Placements: { list: JSON.stringify([{ key: actorName, libraryEntryId: assetId, position: { x: 0, y: 0, z: 0 } }]) },
       } } } } },
     } })).toBeOK()
     await page.goto(`/#/dramas/${dramaId}/stage`)

@@ -12,11 +12,11 @@ const fetchFn = (async () => new Response(JSON.stringify({ entries: [] }), {
 })) as typeof fetch
 
 describe('built-in mannequins', () => {
-  test('are available in every scene as character models', async () => {
+  test('remain resolvable for existing scenes without appearing as new models', async () => {
     const source = createHttpLibrarySource({ baseUrl: '', dramaId: 'drama', fetchFn })
     const entries = await source.listEntries('model')
-    expect(entries.map((entry) => entry.name)).toEqual(['Manny', 'Quinn'])
-    for (const entry of entries) {
+    expect(entries).toEqual([])
+    for (const entry of builtinMannequins) {
       expect(entry.kind).toBe('model')
       if (entry.kind !== 'model') throw new Error('expected model')
       expect(describeModel(entry, 'en').folder).toBe('characters')

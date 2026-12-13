@@ -2088,6 +2088,8 @@ export const ru: typeof zhCN = {
       importIncomplete: 'Импорт модели не завершён',
     },
     modelPicker: {
+      femaleModel: 'Женская модель',
+      maleModel: 'Мужская модель',
       title: 'Добавить модель',
       description: 'Выберите модель для сцены или импортируйте файл GLB, glTF или FBX.',
       importing: 'Импорт…',

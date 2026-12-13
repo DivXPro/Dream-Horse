@@ -65,7 +65,6 @@ export function createHttpLibrarySource({
   projectOnly = false,
 }: HttpLibrarySourceOptions): WritableLibrarySource {
   const root = `${baseUrl}/api/dramas/${encodeURIComponent(dramaId)}/stage-library`
-  const builtins = includeBuiltinMannequins ? builtinMannequins : []
   const resolvableBuiltins = includeBuiltinMannequins ? [...builtinMannequins, ...legacyMannequins] : []
   return {
     id: `dreamloom:${dramaId}`,
@@ -75,7 +74,7 @@ export function createHttpLibrarySource({
       if (kind) query.set('kind', kind)
       if (projectOnly) query.set('scope', 'drama')
       const body = await stageFetch<{ entries: LibraryEntry[] }>(fetchFn, `${root}/entries${query.size ? `?${query}` : ''}`)
-      return [...(kind && kind !== 'model' ? [] : builtins), ...body.entries.map(localizeEntry)]
+      return body.entries.map(localizeEntry)
     },
     async getEntry(id) {
       const builtin = resolvableBuiltins.find((entry) => entry.id === id)
@@ -117,14 +116,14 @@ export function createHttpLibrarySource({
       return body.blobIds
     },
     async getBlobUrl(blobId) {
-      const builtin = builtins.length ? mannequinBlobUrl(blobId) : undefined
+      const builtin = resolvableBuiltins.length ? mannequinBlobUrl(blobId) : undefined
       if (builtin) return builtin
       return `${root}/blobs/${encodeURIComponent(blobId)}`
     },
     async getRigAliases() {
       const body = await stageFetch<{ aliases: RigAlias[] }>(fetchFn, `${root}/rig-aliases`)
       const aliases = [...body.aliases]
-      if (builtins.length) {
+      if (resolvableBuiltins.length) {
         for (const alias of [{ rig: mannequinRig, name: 'Mixamo' }, { rig: legacyMannequinRig, name: 'UE5 Mannequin' }]) {
           if (!aliases.some((item) => item.rig === alias.rig)) aliases.push(alias)
         }

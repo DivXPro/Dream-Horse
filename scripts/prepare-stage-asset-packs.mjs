@@ -135,7 +135,7 @@ export async function prepareStageAssetPacks(outputDirectory, version = '1.0.0',
   const { seedPosesQbx } = poseScope === 'foundation' ? { seedPosesQbx: [] } : await loadDataModule('seedPosesQbx.js')
   const messagesSource = await readFile(join(studioRoot, 'dist', 'poseNameMessages.js'))
   const { poseNameEn, poseNameZhCN } = await import(`data:text/javascript;base64,${messagesSource.toString('base64')}`)
-  const rig = seedAssetsManifest.models.find((model) => model.name === 'Y Bot')?.rig
+  const rig = seedAssetsManifest.models.find((model) => model.key === 'y-bot')?.rig
   if (!rig) throw new Error('Built-in pose rig is missing')
   const thumbs = new Map(seedAssetsManifest.poseThumbs.map((item) => [item.key, item.file]))
   async function thumbnailFor(key) {

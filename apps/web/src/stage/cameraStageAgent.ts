@@ -4,7 +4,6 @@ import { CameraAgentError, parseCameraAgentResult, type CameraAgentCommand } fro
 import { assertCameraAgentActive } from './desktopCamera.js'
 import { adjustCharacterPose, editCharacterPose, readCharacterRig, readLibraryPose, withPoseControls } from './cameraStagePose.js'
 import { setStageObjectName } from './stageObjectNames.js'
-import { isRetiredBuiltinBot } from './builtinMannequins.js'
 import { readAnimationFrames } from './cameraAnimationFrames.js'
 
 type ListResources = Extract<CameraAgentCommand, { type: 'listResources' }>
@@ -64,7 +63,7 @@ export async function listCameraStageResources(api: CameraStudioApi, command: Li
       .filter(({ id, name, en }) => matches(id, name, en))
       .map(({ id, name, closed, durSeconds }) => ({ id, label: name.slice(0, 255), closed, durationSeconds: durSeconds }))
     : (await api.assets.list({ kind })).flatMap((entry) => {
-      if (entry.kind !== kind || (rig && entry.rig !== rig) || isRetiredBuiltinBot(entry)) return []
+      if (entry.kind !== kind || (rig && entry.rig !== rig)) return []
       const aliases = entry.kind === 'animation' ? (entry.aliases ?? []).flatMap(({ id, name }) => [id, name]) : []
       if (!matches(entry.id, entry.name, ...aliases)) return []
       return [{

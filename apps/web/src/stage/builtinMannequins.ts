@@ -29,11 +29,6 @@ export const legacyMannequins: ModelEntry[] = [
   },
 ]
 
-export function isRetiredBuiltinBot(entry: { kind: string; blobId?: string }): boolean {
-  return entry.kind === 'model'
-    && (entry.blobId === 'catalog:models/X Bot.glb' || entry.blobId === 'catalog:models/Y Bot.glb')
-}
-
 export function mannequinBlobUrl(blobId: string): string | undefined {
   const model = [...builtinMannequins, ...legacyMannequins].find((entry) => entry.blobId === blobId)
   return model ? `/mannequins/${model.name.toLowerCase()}${model.rig === mannequinRig ? '-mixamo' : ''}.glb` : undefined

@@ -2,6 +2,8 @@ import type { ModelEntry } from '@dreamerbird/camera-studio'
 import { registerMessages, translate } from '@dreamerbird/studio/i18n'
 import { modelNamesJa } from './modelNamesJa.js'
 import { builtinMannequins } from './builtinMannequins.js'
+import { getI18n } from '@/i18n'
+import { modelCatalogName } from '@camera-sdk/assetLibrary/modelPickerEntries'
 
 registerMessages('ja', modelNamesJa)
 
@@ -52,6 +54,9 @@ function catalogNameParts(pack: string, asset: string, locale: string): [name: s
 
 export function describeModel(entry: ModelEntry, locale: string): { folder: ModelFolder; label: string } {
   if (builtinMannequins.some((model) => model.id === entry.id)) return { folder: 'characters', label: entry.name }
+  const catalogName = modelCatalogName(entry)
+  if (catalogName === 'Female' && entry.name === catalogName) return { folder: 'characters', label: getI18n().getFixedT(locale)('stage.modelPicker.femaleModel') }
+  if (catalogName === 'Male' && entry.name === catalogName) return { folder: 'characters', label: getI18n().getFixedT(locale)('stage.modelPicker.maleModel') }
   if (!entry.blobId.startsWith('catalog:models/')) return { folder: 'imported', label: entry.name }
 
   const name = entry.name.replace(/\.(glb|gltf|fbx)$/i, '')

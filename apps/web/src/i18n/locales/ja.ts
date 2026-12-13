@@ -2084,6 +2084,8 @@ export const ja: typeof zhCN = {
       importIncomplete: 'モデルの読み込みが完了していません',
     },
     modelPicker: {
+      femaleModel: '女性モデル',
+      maleModel: '男性モデル',
       title: 'モデルを追加',
       description: 'モデルを選んでステージに配置するか、GLB、glTF、FBX を読み込みます。',
       importing: '読み込み中…',

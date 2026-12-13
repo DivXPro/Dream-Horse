@@ -731,9 +731,11 @@ test('plays the Ferry loop, reveals conditional routes from variables and visits
   await warehouse.click()
   const sceneNav = page.getByRole('navigation', { name: '场次节点' })
   await sceneNav.getByRole('button', { name: /调查/ }).click()
-  await inspector.getByRole('button', { name: '走侧门' }).click()
-  await page.getByRole('combobox', { name: '目标节点' }).click()
+  await editConnection(page, inspector.getByRole('button', { name: '走侧门' }))
+  const routeDialog = page.getByRole('dialog', { name: '连线属性' })
+  await routeDialog.getByRole('combobox', { name: '目标节点' }).click()
   await page.getByRole('option', { name: /走侧门 · 跳转节点/ }).click()
+  await routeDialog.getByRole('button', { name: '保存', exact: true }).click()
   await expect.poll(async () => {
     const source = (await restoreDrama(store, dramaId)).getInteractiveProject()?.flows[0]
     return source?.edges.find(({ label }) => label === '走侧门')?.to.nodeId === source?.nodes.find(({ jumpTarget }) => jumpTarget)?.id

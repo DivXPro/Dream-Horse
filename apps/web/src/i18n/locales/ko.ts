@@ -2103,6 +2103,8 @@ export const ko: typeof zhCN = {
       importIncomplete: '모델 가져오기가 완료되지 않았습니다',
     },
     modelPicker: {
+      femaleModel: '여성 모델',
+      maleModel: '남성 모델',
       title: '모델 추가',
       description: '장면에 배치할 모델을 선택하거나 GLB, glTF 또는 FBX 파일을 가져오세요.',
       importing: '가져오는 중…',

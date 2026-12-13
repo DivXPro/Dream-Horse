@@ -2103,6 +2103,8 @@ export const pt: typeof zhCN = {
       importIncomplete: 'A importação do modelo ficou incompleta',
     },
     modelPicker: {
+      femaleModel: 'Modelo feminino',
+      maleModel: 'Modelo masculino',
       title: 'Adicionar modelo',
       description: 'Escolha um modelo para inserir na cena ou importe arquivos GLB, glTF ou FBX.',
       importing: 'Importando…',

@@ -11,7 +11,7 @@ import { legacyMannequinRig, mannequinRig } from './builtinMannequins.js'
 import type { StudioAsset } from './studioAssets.js'
 
 export function mannequinUrl(rig: string) {
-  return rig === legacyMannequinRig ? '/mannequins/manny.glb' : '/mannequins/manny-mixamo.glb'
+  return rig === legacyMannequinRig ? '/mannequins/manny.glb' : '/camera-studio-catalog/models/Y%20Bot.glb'
 }
 
 export function previewBones(asset: PoseEntry, root: Object3D) {

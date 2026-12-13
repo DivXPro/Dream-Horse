@@ -2017,6 +2017,8 @@ const zhCNMessages = {
       importIncomplete: '模型导入未完成',
     },
     modelPicker: {
+      femaleModel: '女性人体',
+      maleModel: '男性人体',
       title: '添加模型',
       description: '选择模型放入场景，或导入 GLB、glTF 或 FBX 文件。',
       importing: '导入中…',

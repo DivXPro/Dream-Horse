@@ -5,7 +5,8 @@ import type { ModelEntry } from '@dreamerbird/camera-studio'
 import { describe, expect, test, vi } from 'vitest'
 import { getI18n } from '@/i18n'
 import { DreamLoomModelPicker } from './ModelPicker.js'
-import { builtinMannequins } from '../builtinMannequins.js'
+import { StaticCatalogSource } from '@camera-sdk/assetLibrary/staticCatalogSource'
+import { describeModel } from '../modelCatalog.js'
 
 const entry: ModelEntry = {
   id: 'model_chair',
@@ -41,18 +42,36 @@ function renderPicker(overrides: Partial<ComponentProps<typeof DreamLoomModelPic
 }
 
 describe('DreamLoomModelPicker', () => {
-  test('shows both built-in mannequins in the character folder', () => {
-    const oldBots = ['X Bot', 'Y Bot'].map((name) => ({
-      ...entry, id: `seed-model-${name}`, name, blobId: `catalog:models/${name}.glb`,
-    }))
-    const props = renderPicker({ entries: [...builtinMannequins, ...oldBots] })
+  test.each([
+    ['zh-CN', '女性人体', '男性人体'], ['en', 'Female', 'Male'], ['ja', '女性モデル', '男性モデル'],
+    ['ko', '여성 모델', '남성 모델'], ['es', 'Modelo femenino', 'Modelo masculino'],
+    ['fr', 'Modèle féminin', 'Modèle masculin'], ['pt', 'Modelo feminino', 'Modelo masculino'],
+    ['ru', 'Женская модель', 'Мужская модель'],
+  ])('labels the Theatre characters in %s', async (locale, female, male) => {
+    const catalog = new StaticCatalogSource({ baseUrl: '/camera-studio-catalog/' })
+    const femaleEntry = await catalog.getEntry('seed-model-a61fa9b1cc08f6d6') as ModelEntry
+    const maleEntry = await catalog.getEntry('seed-model-fc55d96ed9b27445') as ModelEntry
+    expect(describeModel(femaleEntry, locale)).toEqual({ folder: 'characters', label: female })
+    expect(describeModel(maleEntry, locale)).toEqual({ folder: 'characters', label: male })
+    expect(describeModel({ ...femaleEntry, id: 'installed-female', blobId: 'pack-blob' }, locale))
+      .toEqual({ folder: 'characters', label: female })
+    expect(describeModel({ ...maleEntry, id: 'installed-male', blobId: 'pack-blob' }, locale))
+      .toEqual({ folder: 'characters', label: male })
+    expect(describeModel({ ...maleEntry, id: 'custom-male', blobId: 'user-blob', name: 'Custom' }, locale))
+      .toEqual({ folder: 'imported', label: 'Custom' })
+  })
+
+  test('shows the Theatre characters in the character folder', async () => {
+    const catalog = new StaticCatalogSource({ baseUrl: '/camera-studio-catalog/' })
+    const entries = (await catalog.listEntries('model')).filter((item) => item.name === 'Female' || item.name === 'Male') as ModelEntry[]
+    const props = renderPicker({ entries })
 
     fireEvent.click(screen.getByRole('button', { name: /人物.*2/ }))
-    fireEvent.click(screen.getByRole('button', { name: '放置 Manny' }))
-    expect(props.onPlace).toHaveBeenCalledWith(builtinMannequins[0])
-    expect(screen.getByRole('button', { name: '放置 Quinn' })).toBeVisible()
-    expect(screen.queryByRole('button', { name: '放置 X Bot' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '放置 Y Bot' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '放置 女性人体' }))
+    expect(props.onPlace).toHaveBeenCalledWith(entries.find((item) => item.name === 'Female'))
+    expect(screen.getByRole('button', { name: '放置 男性人体' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: '放置 Manny' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '放置 Quinn' })).not.toBeInTheDocument()
   })
 
   test('uses DreamHorse dialog and cards to place a model', () => {

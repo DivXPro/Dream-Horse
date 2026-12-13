@@ -14,10 +14,20 @@ test('builds versioned categories from all shipped motions and poses', async () 
     const catalog = await prepareStageAssetPacks(output)
     const animations = catalog.packs.find((pack) => pack.id === 'mixamo')
     const poses = catalog.packs.find((pack) => pack.id === 'general-poses')
+    const models = catalog.packs.find((pack) => pack.id === 'studio-models')
     assert.ok(animations.categories.length > 1)
     assert.ok(poses.categories.length > 1)
     assert.ok(animations.categories.reduce((count, category) => count + category.count, 0) > 500)
     assert.equal(poses.categories.reduce((count, category) => count + category.count, 0), 180)
+    const characterCategory = models.categories.find((category) => category.name === 'Studio')
+    assert.ok(characterCategory)
+    const characterFile = join(output, 'releases', `${models.id}-v${models.version}`, characterCategory.asset)
+    const characters = JSON.parse(gunzipSync(readFileSync(characterFile))).entries
+    for (const name of ['Female', 'Male']) {
+      const character = characters.find((entry) => entry.name === name)
+      assert.ok(character)
+      assert.equal(character.rig, 'rig-16a71e249f45355b')
+    }
     for (const pack of catalog.packs) {
       const category = pack.categories[0]
       const file = join(output, 'releases', `${pack.id}-v${pack.version}`, category.asset)

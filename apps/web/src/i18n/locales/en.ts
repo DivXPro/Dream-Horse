@@ -2105,6 +2105,8 @@ export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = 
       importIncomplete: 'Model import did not finish',
     },
     modelPicker: {
+      femaleModel: 'Female',
+      maleModel: 'Male',
       title: 'Add model',
       description: 'Pick a model to place in the scene, or import GLB, glTF or FBX files.',
       importing: 'Importing…',
