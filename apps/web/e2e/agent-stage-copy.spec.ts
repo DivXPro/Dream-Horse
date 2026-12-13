@@ -238,13 +238,17 @@ test('Web Agent saves library and custom character poses separately from timed p
   let actorId: string
   let poseId: string
   let boneName: string
+  let pathId: string
+  let pathClipId: string
   let libraryWriteVerified = false
   const model = await startModel((chat) => {
     const last = chat.messages.findLast((message): message is ToolMessage => message.role === 'tool')
     if (!last) return toolCall(inspect, {}, 'inspect-stage')
-    const value = JSON.parse(last.content)
+    let value
+    try { value = JSON.parse(last.content) } catch { throw new Error(`${last.tool_call_id}: ${last.content}`) }
     if (value.error) throw new Error(`${last.tool_call_id}: ${JSON.stringify(value.error)}`)
-    const result = parseCameraAgentResult(value)
+    let result: ReturnType<typeof parseCameraAgentResult>
+    try { result = parseCameraAgentResult(value) } catch { throw new Error(`${last.tool_call_id}: ${last.content}`) }
     const resources = (input: object, id: string) => toolCall(list, { sceneId: result.sceneId, ...input }, id)
     const change = (operation: object, expectedRevision: number, id: string) =>
       toolCall(edit, { sceneId: result.sceneId, expectedRevision, operation }, id)
@@ -256,7 +260,7 @@ test('Web Agent saves library and custom character poses separately from timed p
         actorId = result.objects!.find(({ label }) => label === actorName)!.objectId
         return resources({ kind: 'pose', objectId: actorId, query: 'arms-akimbo' }, 'find-pose')
       case 'find-pose':
-        if (result.type !== 'listResources' || result.entries.length !== 1) throw new Error('Expected one compatible preset')
+        if (result.type !== 'listResources' || result.entries.length !== 1) throw new Error(`Expected one compatible preset: ${JSON.stringify(result)}`)
         poseId = result.entries[0]!.id
         return resources({ kind: 'pose', objectId: actorId, poseAssetId: poseId }, 'read-pose')
       case 'read-pose':
@@ -281,6 +285,31 @@ test('Web Agent saves library and custom character poses separately from timed p
         return change({ ...custom(), timeSeconds: 0 }, result.revision, 'set-initial-frame')
       case 'set-initial-frame':
         expect(result).toMatchObject({ operation: { type: 'applyCustomPose', timeSeconds: 0 } })
+        if (result.type !== 'editStage') throw new Error('Missing initial pose receipt')
+        return change({ type: 'createCustomPath', points: [{ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }], closed: false }, result.revision, 'create-path')
+      case 'create-path':
+        if (result.type !== 'editStage' || result.operation.type !== 'createCustomPath') throw new Error('Missing path receipt')
+        pathId = result.operation.pathId
+        return change({ type: 'bindPath', objectId: actorId, pathId, orient: true, offset: 10, influence: 0.8, tilt: true }, result.revision, 'bind-path')
+      case 'bind-path':
+        if (result.type !== 'editStage') throw new Error('Missing path binding')
+        return change({ type: 'insertPathClip', objectId: actorId, pathId, startMs: 0, durationMs: 2000, orient: true }, result.revision, 'insert-path-clip')
+      case 'insert-path-clip':
+        if (result.type !== 'editStage' || result.operation.type !== 'insertPathClip') throw new Error('Missing path clip receipt')
+        pathClipId = result.operation.clipId
+        return resources({ kind: 'pathClips', objectId: actorId }, 'list-path-clips')
+      case 'list-path-clips':
+        if (result.type !== 'listResources') throw new Error('Missing path clips')
+        expect(result.entries).toContainEqual(expect.objectContaining({ id: pathClipId, pathId, durationMs: 2000 }))
+        return toolCall(inspect, { sceneId: result.sceneId }, 'inspect-path-clip')
+      case 'inspect-path-clip':
+        if (result.type !== 'inspect') throw new Error('Missing revision')
+        return change({ type: 'updatePathClip', objectId: actorId, clipId: pathClipId, durationMs: 3000 }, result.revision, 'update-path-clip')
+      case 'update-path-clip':
+        if (result.type !== 'editStage') throw new Error('Missing path clip update')
+        return change({ type: 'removePathClip', objectId: actorId, clipId: pathClipId }, result.revision, 'remove-path-clip')
+      case 'remove-path-clip':
+        if (result.type !== 'editStage') throw new Error('Missing path clip removal')
         return { content: answer }
       default:
         throw new Error(`Unexpected step ${last.tool_call_id}`)
@@ -295,6 +324,11 @@ test('Web Agent saves library and custom character poses separately from timed p
     await expect(drama).toBeOK()
     dramaId = (await drama.json()).id as string
     const root = `/api/dramas/${dramaId}/scenes3d`
+    await expect(await request.put(`/api/dramas/${dramaId}/stage-library/entries/test-arms-akimbo`, { data: {
+      entry: { id: 'test-arms-akimbo', kind: 'pose', name: 'Arms akimbo', rig: 'rig-16a71e249f45355b',
+        bones: { mixamorigRightForeArm: { rotation: [0, 0, 0, 1] } }, createdAt: 0 },
+      blobRefs: [],
+    } })).toBeOK()
     const created = await request.post(root, { data: { name: stageName } })
     await expect(created).toBeOK()
     const { scene } = await created.json()
@@ -366,6 +400,11 @@ test('Web Agent edits skeletal animation tracks and persists the result', async 
   let secondTrack = ''
   let clipId = ''
   let revision = 0
+  let actionChannel: { kind: 'bone'; boneName: string }
+  let actionValue: { position: { x: number; y: number; z: number }; quaternion: { x: number; y: number; z: number; w: number }; scale: { x: number; y: number; z: number } }
+  let pathId = ''
+  let cameraId = ''
+  let seatId = ''
   const failure = (id: string, content: string) => `${id}: ${content}`
   const timing = { startMs: 1000, sourceInMs: 0, sourceOutMs: 500, repeat: 2 }
   const model = await startModel((chat) => {
@@ -432,6 +471,60 @@ test('Web Agent edits skeletal animation tracks and persists the result', async 
         if (result.type !== 'listResources') throw new Error('Missing tracks')
         expect(result.entries).toHaveLength(1)
         expect(result.entries[0]).toMatchObject({ id: secondTrack, clips: [{ assetId: animationId, ...timing }] })
+        clipId = result.entries[0]!.clips![0]!.id
+        return toolCall('get_camera_studio_action', { sceneId: result.sceneId, objectId: actorId, clipId }, 'read-action')
+      case 'read-action': {
+        if (result.type !== 'getAction') throw new Error('Missing action')
+        const channel = result.availableChannels.find((item) => item.kind === 'bone')
+        if (!channel || channel.kind !== 'bone') throw new Error('Missing bone channel')
+        actionChannel = channel
+        return toolCall('get_camera_studio_action', { sceneId: result.sceneId, objectId: actorId, clipId, channel, timeMs: 100 }, 'sample-action')
+      }
+      case 'sample-action':
+        if (result.type !== 'getAction' || !result.sample || !('position' in result.sample)) throw new Error('Missing bone sample')
+        actionValue = result.sample
+        return edit({ type: 'setActionKeyframe', objectId: actorId, clipId, timeMs: 175, assignment: { channel: actionChannel, value: actionValue } }, 'set-key')
+      case 'set-key':
+        return edit({ type: 'setActionKeyframe', objectId: actorId, clipId, timeMs: 275, assignment: { channel: actionChannel, value: actionValue } }, 'set-second-key')
+      case 'set-second-key':
+        return edit({ type: 'moveActionKeyframe', objectId: actorId, clipId, timeMs: 275, toTimeMs: 325, channel: actionChannel }, 'move-key')
+      case 'move-key':
+        return edit({ type: 'deleteActionKeyframe', objectId: actorId, clipId, timeMs: 325, channel: actionChannel }, 'delete-key')
+      case 'delete-key':
+        return toolCall('get_camera_studio_action', { sceneId: result.sceneId, objectId: actorId, clipId, channel: actionChannel }, 'verify-key')
+      case 'verify-key':
+        if (result.type !== 'getAction') throw new Error('Missing edited action')
+        expect(result.channels[0]?.keys.some((key) => key.timeMs === 175)).toBe(true)
+        expect(result.channels[0]?.keys.some((key) => key.timeMs === 325)).toBe(false)
+        return edit({ type: 'createCustomPath', points: [{ x: 0, y: 1, z: 3 }, { x: 2, y: 1, z: 3 }], closed: false }, 'create-camera-path')
+      case 'create-camera-path':
+        if (result.type !== 'editStage' || result.operation.type !== 'createCustomPath') throw new Error('Missing camera path')
+        pathId = result.operation.pathId
+        return toolCall('add_camera_studio_camera', { sceneId: result.sceneId }, 'create-camera')
+      case 'create-camera':
+        if (result.type !== 'createCamera') throw new Error('Missing camera')
+        cameraId = result.objectId
+        revision = result.revision
+        return edit({ type: 'bindCameraPath', objectId: cameraId, pathId, progressMode: 'independent', progress: 0.25, offset: 0.1, influence: 0.8, orient: true, tilt: true, roll: 10 }, 'bind-camera-path')
+      case 'bind-camera-path':
+        return toolCall('get_camera_studio_camera_path', { sceneId: result.sceneId, objectId: cameraId }, 'read-camera-path')
+      case 'read-camera-path':
+        if (result.type !== 'getCameraPath') throw new Error('Missing camera path state')
+        expect(result).toMatchObject({ status: 'bound', pathId, progressMode: 'independent', progress: 0.25, offset: 0.1, influence: 0.8, orient: true, tilt: true, roll: 10 })
+        revision = result.revision
+        return edit({ type: 'setCameraPathKeyframe', objectId: cameraId, timeSeconds: 1, progress: 0.5 }, 'key-camera-path')
+      case 'key-camera-path':
+        return edit({ type: 'unbindCameraPath', objectId: cameraId }, 'unbind-camera-path')
+      case 'unbind-camera-path':
+        return edit({ type: 'placePrimitive', kind: 'box', position: { x: 0, y: 0, z: 0 }, name: 'Seat' }, 'place-seat')
+      case 'place-seat':
+        if (result.type !== 'editStage' || result.operation.type !== 'placePrimitive') throw new Error('Missing seat')
+        seatId = result.operation.objectId
+        return toolCall('measure_camera_studio_seat_contact', { sceneId: result.sceneId, characterId: actorId, seatId, timeSeconds: 2 }, 'measure-seat')
+      case 'measure-seat':
+        if (result.type !== 'measureSeatContact') throw new Error('Missing seat contact')
+        expect(result).toMatchObject({ characterId: actorId, seatId, timeSeconds: 2 })
+        expect(result.sampleCount).toBeGreaterThan(0)
         return { content: answer }
       default: throw new Error(`Unexpected step ${last.tool_call_id}`)
     }

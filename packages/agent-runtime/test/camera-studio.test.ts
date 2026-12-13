@@ -29,6 +29,9 @@ test('Camera Studio tools are assembled only when a host capability is supplied'
 
   expect(Object.keys(desktop).filter((name) => !(name in headless))).toEqual([
     'inspect_camera_studio',
+    'get_camera_studio_action',
+    'get_camera_studio_camera_path',
+    'measure_camera_studio_seat_contact',
     'list_camera_studio_resources',
     'edit_camera_studio_stage',
     'add_camera_studio_camera',

@@ -18,7 +18,7 @@ const vector = z.object({ x: z.number().finite(), y: z.number().finite(), z: z.n
 const previewView = z.object({ position: vector, target: vector, fov: z.number().finite().gt(0).lt(180).optional() }).strict()
 export type CameraPreviewView = z.infer<typeof previewView>
 const resourceId = z.string().min(1).max(255).regex(/^[^\u0000-\u001f\u007f]+$/)
-const resourceKind = z.enum(['model', 'pose', 'animation', 'path', 'poseControls', 'animationTracks', 'animationFrames'])
+const resourceKind = z.enum(['model', 'pose', 'animation', 'path', 'poseControls', 'animationTracks', 'animationFrames', 'pathClips'])
 const progress = z.number().finite().min(0).max(100)
 const output = z.object({
   width: z.number().int().min(1).max(16_384),
@@ -93,7 +93,15 @@ const transformGroup = z.object({
 const createPath = z.object({
   type: z.literal('createPath'), preset: resourceId, center: vector.optional(),
 }).strict()
-const bindPath = z.object({ type: z.literal('bindPath'), objectId: modelId, pathId, orient: z.boolean() }).strict()
+const createCustomPath = z.object({ type: z.literal('createCustomPath'), points: z.array(vector).min(2).max(100).describe('Path-local points in meters. The path origin is chosen automatically.'), closed: z.boolean() }).strict()
+const bindPath = z.object({ type: z.literal('bindPath'), objectId: modelId, pathId, orient: z.boolean(),
+  offset: z.number().finite().min(-100).max(100).describe('Path progress offset in percentage points.').optional(),
+  influence: z.number().finite().min(0).max(1).describe('Path influence weight.').optional(), tilt: z.boolean().optional() }).strict()
+const insertPathClip = z.object({ type: z.literal('insertPathClip'), objectId: modelId, pathId,
+  startMs: milliseconds, durationMs: milliseconds.positive(), orient: z.boolean().nullable().optional() }).strict()
+const updatePathClip = z.object({ type: z.literal('updatePathClip'), objectId: modelId, clipId: resourceId,
+  pathId: pathId.optional(), startMs: milliseconds.optional(), durationMs: milliseconds.positive().optional(), orient: z.boolean().nullable().optional() }).strict()
+const removePathClip = z.object({ type: z.literal('removePathClip'), objectId: modelId, clipId: resourceId }).strict()
 const setPathKeyframe = z.object({ type: z.literal('setPathKeyframe'), objectId: modelId, timeSeconds: seconds, progress }).strict()
 const applyAnimation = z.object({ type: z.literal('applyAnimation'), objectId: modelId, assetId: resourceId }).strict()
 const stripTiming = {
@@ -139,6 +147,30 @@ const adjustPose = z.object({
   type: z.literal('adjustPose'), objectId: modelId, mode: z.enum(['local', 'fullbody']),
   timeSeconds: seconds, targets: z.array(ikTarget).min(1).max(32),
 }).strict()
+const actionChannel = z.union([
+  z.object({ kind: z.enum(['position', 'scale', 'quaternion']) }).strict(),
+  z.object({ kind: z.literal('bone'), boneName: resourceId }).strict(),
+])
+const actionQuaternion = vector.extend({ w: z.number().finite() }).strict().refine(
+  ({ x, y, z, w }) => Math.hypot(x, y, z, w) >= 1e-10, 'Provide a nonzero quaternion',
+)
+const actionBone = z.object({ position: vector, quaternion: actionQuaternion, scale: vector }).strict()
+const actionAssignment = z.union([
+  z.object({ channel: z.object({ kind: z.enum(['position', 'scale']) }).strict(), value: vector }).strict(),
+  z.object({ channel: z.object({ kind: z.literal('quaternion') }).strict(), value: actionQuaternion }).strict(),
+  z.object({ channel: z.object({ kind: z.literal('bone'), boneName: resourceId }).strict(), value: actionBone }).strict(),
+])
+const actionTarget = { objectId: modelId, clipId: resourceId, timeMs: milliseconds, scope: z.enum(['strip', 'all']).optional() }
+const setActionKeyframe = z.object({ type: z.literal('setActionKeyframe'), ...actionTarget, assignment: actionAssignment }).strict()
+const moveActionKeyframe = z.object({ type: z.literal('moveActionKeyframe'), ...actionTarget, channel: actionChannel, toTimeMs: milliseconds }).strict()
+const deleteActionKeyframe = z.object({ type: z.literal('deleteActionKeyframe'), ...actionTarget, channel: actionChannel }).strict()
+const bindCameraPath = z.object({ type: z.literal('bindCameraPath'), objectId: cameraId, pathId,
+  progressMode: z.enum(['shared', 'independent']).optional(), progress: z.number().finite().min(0).max(1).optional(),
+  offset: z.number().finite().min(-1).max(1).optional(), influence: z.number().finite().min(0).max(1).optional(),
+  orient: z.boolean().optional(), tilt: z.boolean().optional(), roll: z.number().finite().optional() }).strict()
+const unbindCameraPath = z.object({ type: z.literal('unbindCameraPath'), objectId: cameraId }).strict()
+const setCameraPathKeyframe = z.object({ type: z.literal('setCameraPathKeyframe'), objectId: cameraId,
+  timeSeconds: seconds, progress: z.number().finite().min(0).max(1) }).strict()
 const extendTimeline = z.object({ type: z.literal('extendTimeline'), durationSeconds: seconds.positive() }).strict()
 const seekTimeline = z.object({ type: z.literal('seekTimeline'), timeSeconds: seconds }).strict()
 const previewInput = z.object({ sceneId, cameraId: cameraId.optional(), view: previewView.optional(), timesMs: previewTimes.optional() }).strict()
@@ -146,8 +178,9 @@ const hasOnePreviewCamera = ({ cameraId, view }: z.infer<typeof previewInput>) =
 
 const stageOperation = z.discriminatedUnion('type', [
   placeModel, placePrimitive, transformModel, deleteObject, renameObject, createGroup, updateGroup, deleteGroup, transformGroup,
-  createPath, bindPath, setPathKeyframe, applyAnimation, createAnimationTrack, removeAnimationTrack,
+  createPath, createCustomPath, bindPath, insertPathClip, updatePathClip, removePathClip, setPathKeyframe, applyAnimation, createAnimationTrack, removeAnimationTrack,
   insertAnimationClip, updateAnimationClip, moveAnimationClip, removeAnimationClip, applyPose, applyCustomPose, adjustPose,
+  setActionKeyframe, moveActionKeyframe, deleteActionKeyframe, bindCameraPath, unbindCameraPath, setCameraPathKeyframe,
   extendTimeline, seekTimeline,
 ]).refine((operation) => operation.type !== 'updateGroup' || operation.name !== undefined || operation.objectIds !== undefined, {
   message: 'Provide a new name, a replacement member list, or both',
@@ -161,10 +194,13 @@ const stageOperation = z.discriminatedUnion('type', [
 
 export const cameraAgentInputs = {
   inspect: z.object({ sceneId: sceneId.optional() }).strict(),
+  getAction: z.object({ sceneId, objectId: modelId, clipId: resourceId, channel: actionChannel.optional(), timeMs: milliseconds.optional() }).strict(),
+  getCameraPath: z.object({ sceneId, objectId: cameraId }).strict(),
+  measureSeatContact: z.object({ sceneId, characterId: modelId, seatId: modelId, timeSeconds: seconds.optional() }).strict(),
   listResources: z.object({
     sceneId, kind: resourceKind, query: z.string().trim().min(1).max(120).optional(),
     rig: resourceId.optional(), offset: z.number().int().nonnegative().safe().optional(),
-    objectId: modelId.optional().describe('Character to inspect for poses, pose controls, or animation tracks.'),
+    objectId: modelId.optional().describe('Character to inspect for poses, pose controls, animation tracks, or path clips.'),
     poseAssetId: resourceId.optional().describe('For kind pose, fetch this exact entry with its bone transforms.'),
     timeSeconds: seconds.optional().describe('For poseControls, inspect controls at this time.'),
     animationAssetId: resourceId.optional().describe('For animationFrames, sample this animation asset.'),
@@ -203,6 +239,9 @@ export const cameraAgentInputs = {
 
 const command = z.discriminatedUnion('type', [
   cameraAgentInputs.inspect.extend({ type: z.literal('inspect') }),
+  cameraAgentInputs.getAction.extend({ type: z.literal('getAction') }),
+  cameraAgentInputs.getCameraPath.extend({ type: z.literal('getCameraPath') }),
+  cameraAgentInputs.measureSeatContact.extend({ type: z.literal('measureSeatContact') }),
   cameraAgentInputs.listResources.extend({ type: z.literal('listResources') }),
   cameraAgentInputs.editStage.extend({ type: z.literal('editStage') }),
   cameraAgentInputs.createFormaModel.extend({ type: z.literal('createFormaModel') }),
@@ -216,6 +255,10 @@ const command = z.discriminatedUnion('type', [
   cameraAgentInputs.exportVideo.extend({ type: z.literal('exportVideo') }),
 ]).refine((value) => value.type !== 'updateCamera' || value.position !== undefined || value.rotation !== undefined, {
   message: 'Provide position, rotation, or both',
+}).refine((value) => value.type !== 'getAction' || value.timeMs === undefined || value.channel !== undefined, {
+  message: 'Provide a channel when sampling an action',
+}).refine((value) => value.type !== 'measureSeatContact' || value.characterId !== value.seatId, {
+  message: 'Character and seat must be different models',
 }).refine((value) => value.type !== 'previewFrames' || hasOnePreviewCamera(value), {
   message: 'Specify a scene camera or a temporary viewpoint',
 }).refine((value) => {
@@ -225,7 +268,7 @@ const command = z.discriminatedUnion('type', [
   if (animationAssetId !== undefined || timesSeconds !== undefined) return false
   if (kind === 'pose') return timeSeconds === undefined
   if (kind === 'poseControls') return Boolean(objectId) && timeSeconds !== undefined && !poseAssetId
-  if (kind === 'animationTracks') return Boolean(objectId) && !poseAssetId && timeSeconds === undefined
+  if (kind === 'animationTracks' || kind === 'pathClips') return Boolean(objectId) && !poseAssetId && timeSeconds === undefined
   return objectId === undefined && poseAssetId === undefined && timeSeconds === undefined
 }, {
   message: 'Provide resource-specific parameters for the selected kind',
@@ -241,6 +284,23 @@ const fileName = z.string().min(1).max(255)
   .regex(/^[^/\\\u0000-\u001f\u007f]+$/).refine((name) => name !== '.' && name !== '..')
 
 const result = z.union([
+  z.object({ type: z.literal('getAction'), sceneId, objectId: modelId, clipId: resourceId,
+    actionId: resourceId.nullable(), durationMs: milliseconds, sourceInMs: milliseconds, sourceOutMs: milliseconds,
+    referenceCount: z.number().int().nonnegative(), canApplyToAll: z.boolean(), availableChannels: z.array(actionChannel),
+    channels: z.array(z.object({ kind: z.enum(['position', 'scale', 'quaternion', 'bone']), boneName: resourceId.optional(),
+      keys: z.array(z.object({ timeMs: milliseconds, value: z.union([vector, actionQuaternion, actionBone]) }).strict()) }).strict()),
+    sample: z.union([vector, actionQuaternion, actionBone]).optional(),
+  }).strict(),
+  z.object({ type: z.literal('getCameraPath'), sceneId, objectId: cameraId,
+    status: z.enum(['unbound', 'missing', 'bound']), pathId: z.string().regex(/^path:[^\u0000-\u001f\u007f]{1,248}$/).optional(),
+    position: vector.optional(), progressMode: z.enum(['shared', 'independent']), progress: z.number().finite(),
+    offset: z.number().finite(), influence: z.number().finite(), orient: z.boolean(), tilt: z.boolean(), roll: z.number().finite(), revision,
+  }).strict(),
+  z.object({ type: z.literal('measureSeatContact'), sceneId, characterId: modelId, seatId: modelId, timeSeconds: seconds,
+    status: z.enum(['separated', 'contact', 'penetrating', 'no_surface']), signedDistance: z.number().finite().nullable(),
+    characterPoint: z.array(z.number().finite()).length(3).nullable(), seatPoint: z.array(z.number().finite()).length(3).nullable(),
+    sampleCount: z.number().int().nonnegative(), candidateCount: z.number().int().nonnegative(), tolerance: z.number().finite(),
+  }).strict(),
   cameraAgentInputs.openProductionStage.extend({ type: z.literal('openProductionStage') }),
   cameraAgentInputs.openStage.extend({ type: z.literal('openStage'), name: stageName }),
   z.object({
@@ -268,6 +328,8 @@ const result = z.union([
       durationSeconds: seconds.optional(), closed: z.boolean().optional(), bones: poseBones.optional(),
       position: vector.optional(), quaternion: ikQuaternion.optional(), canRotate: z.boolean().optional(),
       clips: z.array(z.object({ id: resourceId, assetId: resourceId, ...stripTiming }).strict()).optional(),
+      pathId: z.string().regex(/^path:[^\u0000-\u001f\u007f]{1,248}$/).nullable().optional(),
+      startMs: milliseconds.optional(), durationMs: milliseconds.positive().optional(), orient: z.boolean().nullable().optional(),
       parentId: resourceId.optional(),
       samples: z.array(z.object({ timeSeconds: seconds, position: vector, quaternion: ikQuaternion, scale: vector }).strict()).max(8).optional(),
     }).strict()).max(32),
@@ -279,10 +341,13 @@ const result = z.union([
     operation: z.discriminatedUnion('type', [
       placeModel.extend({ objectId: modelId }), placePrimitive.extend({ objectId: modelId }),
       transformModel, deleteObject, renameObject, createGroup.extend({ groupId }), updateGroup, deleteGroup, transformGroup,
-      createPath.extend({ pathId }), bindPath, setPathKeyframe, applyAnimation,
+      createPath.extend({ pathId }), createCustomPath.extend({ pathId }), bindPath,
+      insertPathClip.extend({ clipId: resourceId }), updatePathClip, removePathClip, setPathKeyframe, applyAnimation,
       createAnimationTrack.extend({ trackId: resourceId }), removeAnimationTrack,
       insertAnimationClip.extend({ clipId: resourceId }), updateAnimationClip, moveAnimationClip, removeAnimationClip,
       applyPose, applyCustomPose, adjustPose,
+      setActionKeyframe.extend({ actionId: resourceId.nullable() }), moveActionKeyframe.extend({ actionId: resourceId.nullable() }),
+      deleteActionKeyframe.extend({ actionId: resourceId.nullable() }), bindCameraPath, unbindCameraPath, setCameraPathKeyframe,
       extendTimeline, seekTimeline,
     ]),
   }).strict(),

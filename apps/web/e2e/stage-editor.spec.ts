@@ -43,9 +43,7 @@ function sceneObject(page: Page, name: string) {
 }
 
 function positionX(page: Page) {
-  return page.getByRole('button', { name: /^位置 X · / })
-    .locator('..')
-    .getByRole('textbox')
+  return page.getByRole('textbox', { name: '位置 X', exact: true })
 }
 
 async function editNumber(input: Locator, value: number) {
@@ -256,7 +254,9 @@ test('Stage editor: models, materials, native playback, persistence, publish and
   await page.locator('[data-pos="0"]').first().dblclick()
   const positionInput = page.getByText('Sequence position', { exact: true }).locator('..').getByRole('textbox')
   await editNumber(positionInput, positionKeyframe.position)
-  await page.getByRole('button', { name: '位置 X · 添加关键帧', exact: true }).click()
+  await page.getByRole('button', { name: '位置', exact: true, expanded: false }).click()
+  await page.getByRole('button', { name: '位置 X · 为属性创建动画通道', exact: true }).click()
+  await page.getByRole('button', { name: '位置 X · 插入关键帧', exact: true }).click()
   await editNumber(positionX(page), positionKeyframe.value)
   await expect(positionX(page)).toHaveValue(String(positionKeyframe.value))
 

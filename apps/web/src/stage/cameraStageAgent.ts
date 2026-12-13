@@ -12,6 +12,16 @@ type EditStage = Extract<CameraAgentCommand, { type: 'editStage' }>
 
 export async function listCameraStageResources(api: CameraStudioApi, command: ListResources, readScene: CameraStudioHandle['getCommittedSceneState'], signal: AbortSignal) {
   const { sceneId, kind, objectId, poseAssetId, offset = 0 } = command
+  if (kind === 'pathClips') {
+    if (!objectId) throw new CameraAgentError('INVALID_STAGE_EDIT')
+    await waitForMountedStageObject(api, objectId, signal)
+    const { clips } = await api.characterPathClips.list({ objectId })
+    const page = clips.slice(offset, offset + 32)
+    const nextOffset = offset + page.length
+    return { type: command.type, sceneId, kind, entries: page.map(({ clipId, ...clip }) => ({
+      id: clipId, label: clipId, ...clip,
+    })), ...(nextOffset < clips.length && { nextOffset }) }
+  }
   if (kind === 'animationFrames') return readAnimationFrames(command, signal)
   if (kind === 'animationTracks') {
     if (!objectId) throw new CameraAgentError('INVALID_STAGE_EDIT')
@@ -159,11 +169,34 @@ async function runStageEdit(api: CameraStudioApi, project: IProject, { expectedR
       const { pathId, revision } = await api.paths.createPreset({ preset, ...(center && { at: center }), expectedRevision })
       return { revision, operation: { ...operation, pathId } }
     }
+    case 'createCustomPath': {
+      const { pathId, revision } = await api.paths.create({ points: operation.points, closed: operation.closed, expectedRevision })
+      return { revision, operation: { ...operation, pathId } }
+    }
     case 'bindPath': {
-      const { objectId, pathId, orient } = operation
+      const { objectId, pathId, orient, offset, influence, tilt } = operation
       await waitForMountedStageObject(api, pathId, signal, 2_000)
       assertCameraAgentActive(signal)
-      const { revision } = await api.characterPaths.bind({ objectId, pathId, orient, expectedRevision })
+      const { revision } = await api.characterPaths.bind({ objectId, pathId, orient, expectedRevision,
+        ...(offset !== undefined && { offset }), ...(influence !== undefined && { influence }), ...(tilt !== undefined && { tilt }) })
+      return { revision, operation }
+    }
+    case 'insertPathClip': {
+      const { type: _type, orient, ...args } = operation
+      await waitForMountedStageObject(api, args.pathId, signal, 2_000)
+      const { revision, clipId } = await api.characterPathClips.insert({ ...args, ...(orient !== undefined && { orient }), expectedRevision })
+      return { revision, operation: { ...operation, clipId } }
+    }
+    case 'updatePathClip': {
+      const { objectId, clipId, pathId, startMs, durationMs, orient } = operation
+      const { revision } = await api.characterPathClips.update({ objectId, clipId, expectedRevision,
+        ...(pathId !== undefined && { pathId }), ...(startMs !== undefined && { startMs }),
+        ...(durationMs !== undefined && { durationMs }), ...(orient !== undefined && { orient }) })
+      return { revision, operation }
+    }
+    case 'removePathClip': {
+      const { type: _type, ...args } = operation
+      const { revision } = await api.characterPathClips.remove({ ...args, expectedRevision })
       return { revision, operation }
     }
     case 'setPathKeyframe': {
@@ -206,6 +239,44 @@ async function runStageEdit(api: CameraStudioApi, project: IProject, { expectedR
     }
     case 'removeAnimationClip': {
       const { revision } = await api.animationStrips.remove({ objectId: operation.objectId, stripId: operation.clipId, expectedRevision })
+      return { revision, operation }
+    }
+    case 'setActionKeyframe': {
+      const { objectId, clipId, timeMs, scope, assignment } = operation
+      const result = await api.actions.setKeyframe({ objectId, stripId: clipId, timeMs, ...assignment,
+        ...(scope !== undefined && { scope }), expectedRevision })
+      return { revision: result.revision, operation: { ...operation, actionId: result.actionId } }
+    }
+    case 'moveActionKeyframe':
+    case 'deleteActionKeyframe': {
+      const { objectId, clipId, timeMs, scope, channel } = operation
+      const args = { objectId, stripId: clipId, timeMs, channel, ...(scope !== undefined && { scope }), expectedRevision }
+      const result = operation.type === 'moveActionKeyframe'
+        ? await api.actions.moveKeyframe({ ...args, toTimeMs: operation.toTimeMs })
+        : await api.actions.deleteKeyframe(args)
+      return { revision: result.revision, operation: { ...operation, actionId: result.actionId } }
+    }
+    case 'bindCameraPath': {
+      const { objectId, pathId, progressMode, progress, offset, influence, orient, tilt, roll } = operation
+      await waitForMountedStageObject(api, pathId, signal, 2_000)
+      const { revision } = await api.cameras.bindPath({ objectId, pathId, expectedRevision,
+        ...(progressMode !== undefined && { progressMode }), ...(progress !== undefined && { progress }),
+        ...(offset !== undefined && { offset }), ...(influence !== undefined && { influence }),
+        ...(orient !== undefined && { orient }), ...(tilt !== undefined && { tilt }), ...(roll !== undefined && { roll }) })
+      return { revision, operation }
+    }
+    case 'unbindCameraPath': {
+      const { revision } = await api.cameras.unbindPath({ objectId: operation.objectId, expectedRevision })
+      return { revision, operation }
+    }
+    case 'setCameraPathKeyframe': {
+      const [path, timeline] = await Promise.all([api.cameras.getPath({ objectId: operation.objectId }), api.sequence.getState()])
+      assertCameraAgentActive(signal)
+      if (path.status !== 'bound' || path.progressMode !== 'independent' || operation.timeSeconds > timeline.length) {
+        throw new CameraAgentError('INVALID_STAGE_EDIT')
+      }
+      const { revision } = await api.keyframes.set({ objectId: operation.objectId, propPath: ['pathProgress'],
+        at: operation.timeSeconds, value: operation.progress, expectedRevision })
       return { revision, operation }
     }
     case 'applyPose':
@@ -253,6 +324,7 @@ export async function editCameraStage(api: CameraStudioApi, project: IProject, c
       case 'OBJECT_NOT_FOUND': throw new CameraAgentError('STAGE_OBJECT_UNAVAILABLE')
       case 'INVALID_ARGUMENT':
       case 'INVALID_ID_KIND':
+      case 'KEYFRAME_NOT_FOUND':
       case 'ASSET_NOT_FOUND': throw new CameraAgentError('INVALID_STAGE_EDIT')
       default: throw cause
     }

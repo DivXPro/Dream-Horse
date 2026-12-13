@@ -658,6 +658,9 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime, cre
       if (result.type !== command.type || result.sceneId !== sceneId) {
         throw new CameraAgentError('COMMAND_FAILED')
       }
+      if (command.type === 'getAction' && (result.type !== 'getAction' || result.objectId !== command.objectId || result.clipId !== command.clipId)) throw new CameraAgentError('COMMAND_FAILED')
+      if (command.type === 'getCameraPath' && (result.type !== 'getCameraPath' || result.objectId !== command.objectId)) throw new CameraAgentError('COMMAND_FAILED')
+      if (command.type === 'measureSeatContact' && (result.type !== 'measureSeatContact' || result.characterId !== command.characterId || result.seatId !== command.seatId)) throw new CameraAgentError('COMMAND_FAILED')
       if (command.type === 'updateCamera' || command.type === 'activateCamera') {
         if (!('objectId' in result) || result.objectId !== command.objectId) {
           throw new CameraAgentError('COMMAND_FAILED')

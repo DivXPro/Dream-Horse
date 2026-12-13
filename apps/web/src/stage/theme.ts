@@ -22,6 +22,7 @@ export function observeStageTimelineTheme(container: HTMLElement) {
   style.textContent = `
     [data-sequence-editor-tracks] span:is(.full-unit, .sub-unit),
     [data-sequence-editor-tracks] div[style*="transform: translate3d(calc("],
+    [data-panel-id="sequenceEditor"] span:has(> span[title][aria-disabled]),
     div:has(> div > button[title] + span):has(> div > button[title] + button[title] + button[title]) > span {
       color: var(--accent-action, var(--primary));
     }

@@ -335,7 +335,7 @@ test('摄影棚导入按钮和时间戳同步重点色，选中态保持中性�
   const expandTimeline = editor.getByRole('button', { name: '展开时间轴' })
   if (await expandTimeline.isVisible()) await expandTimeline.click()
   const stamp = timeline.locator('.full-unit').first()
-  const timeReadout = timeline.getByText(/^00s00f\s*\/\s*10\.00s/)
+  const timeReadout = timeline.getByText(/^00:00:00\s*\/\s*00:10:00/)
   await expect(stamp).toHaveCSS('color', 'rgb(238, 238, 236)')
   await expect(timeReadout).toHaveCSS('color', 'rgb(238, 238, 236)')
   const getStudioColor = (name: string) => editor.evaluate(

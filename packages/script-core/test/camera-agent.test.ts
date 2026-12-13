@@ -2,6 +2,17 @@ import { describe, expect, it } from 'vitest'
 import { parseCameraAgentCommand, parseCameraAgentResult } from '../src/camera-agent.js'
 
 describe('Camera Studio Agent contract', () => {
+  it('validates action channels, camera path units and seat measurement inputs', () => {
+    const action = { type: 'getAction', sceneId: 'stage_abc', objectId: 'model:Actor', clipId: 'clip', timeMs: 20 }
+    expect(() => parseCameraAgentCommand(action)).toThrow()
+    expect(parseCameraAgentCommand({ ...action, channel: { kind: 'bone', boneName: 'Arm' } })).toMatchObject(action)
+    const edit = { type: 'editStage', sceneId: 'stage_abc', expectedRevision: 2 }
+    expect(() => parseCameraAgentCommand({ ...edit, operation: { type: 'setActionKeyframe', objectId: 'model:Actor', clipId: 'clip', timeMs: 0,
+      assignment: { channel: { kind: 'quaternion' }, value: { x: 0, y: 0, z: 0, w: 0 } } } })).toThrow()
+    expect(() => parseCameraAgentCommand({ ...edit, operation: { type: 'bindCameraPath', objectId: 'camera:One', pathId: 'path:One', progress: 1.1 } })).toThrow()
+    expect(() => parseCameraAgentCommand({ type: 'measureSeatContact', sceneId: 'stage_abc', characterId: 'model:Actor', seatId: 'camera:One' })).toThrow()
+    expect(() => parseCameraAgentCommand({ type: 'measureSeatContact', sceneId: 'stage_abc', characterId: 'model:Actor', seatId: 'model:Actor' })).toThrow()
+  })
   it('validates animation sampling times and resource-specific parameters', () => {
     const query = { type: 'listResources', sceneId: 'stage_abc', kind: 'animationFrames',
       animationAssetId: 'walk', timesSeconds: [0, 0.5, 1] }

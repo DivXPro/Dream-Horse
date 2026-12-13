@@ -5,7 +5,7 @@ import type { CameraPreviewView } from '@dreamloom/script-core/camera-agent'
 import type { CameraAgentRequest, CameraIpc } from '../../../desktop/src/camera-protocol.js'
 import { assertCameraAgentActive, renderCameraExport, type CameraExportCommand } from './desktopCamera.js'
 import type { StagePreviewCamera } from './cameraPreviewRenderer.js'
-import { editCameraStage, listCameraStageResources } from './cameraStageAgent.js'
+import { editCameraStage, listCameraStageResources, waitForMountedStageObject } from './cameraStageAgent.js'
 import { describeDefaultPose } from './cameraStagePose.js'
 import { readStageObjectNames } from './stageObjectNames.js'
 
@@ -42,7 +42,7 @@ export function sequenceCameraAgentCommands(execute: CommandHandler): CommandHan
     })
     const { type } = request.command
     // A second edit waits for the first to finish. Exports can wait in a native dialog.
-    if (type === 'inspect' || type === 'listResources' || type === 'previewFrames' || type === 'editStage' || type === 'createFormaModel' ||
+    if (type === 'inspect' || type === 'listResources' || type === 'getAction' || type === 'getCameraPath' || type === 'measureSeatContact' || type === 'previewFrames' || type === 'editStage' || type === 'createFormaModel' ||
         type === 'createCamera' || type === 'updateCamera' || type === 'activateCamera') {
       mutations = pending.then(() => {}, () => {})
     }
@@ -165,6 +165,42 @@ export async function runCameraAgentCommand(
       const result = await listCameraStageResources(api, command, editor.getCommittedSceneState, signal)
       assertCameraAgentActive(signal)
       return result
+    }
+    case 'getAction': {
+      const { objectId, clipId, channel, timeMs } = command
+      await waitForMountedStageObject(api, objectId, signal)
+      const details = await api.actions.get({ objectId, stripId: clipId,
+        ...(channel !== undefined ? { channel, ...(timeMs !== undefined && { timeMs }) } : {}) })
+      assertCameraAgentActive(signal)
+      const { stripId: _stripId, ...action } = details
+      return { type: command.type, sceneId, objectId, clipId, ...action }
+    }
+    case 'getCameraPath': {
+      const { objectId } = command
+      await waitForMountedStageObject(api, objectId, signal)
+      const state = await api.cameras.getPath({ objectId })
+      assertCameraAgentActive(signal)
+      return { type: command.type, sceneId, objectId, ...state }
+    }
+    case 'measureSeatContact': {
+      const { characterId, seatId } = command
+      await Promise.all([waitForMountedStageObject(api, characterId, signal), waitForMountedStageObject(api, seatId, signal)])
+      const timeline = await api.sequence.getState()
+      const timeSeconds = command.timeSeconds ?? timeline.position
+      if (timeline.playing || timeSeconds > timeline.length) throw new CameraAgentError('INVALID_STAGE_EDIT')
+      const changed = Math.abs(timeSeconds - timeline.position) > 1e-6
+      try {
+        if (changed) {
+          await api.sequence.seek({ position: timeSeconds })
+        }
+        await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+        assertCameraAgentActive(signal)
+        const contact = await api.geometry.measureSeatContact({ characterId, seatId })
+        assertCameraAgentActive(signal)
+        return { type: command.type, sceneId, characterId, seatId, timeSeconds, ...contact }
+      } finally {
+        if (changed) await api.sequence.seek({ position: timeline.position })
+      }
     }
     case 'editStage': {
       const { operation } = command

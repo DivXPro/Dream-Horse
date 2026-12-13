@@ -2,7 +2,7 @@
 name: camera-studio-character-posing
 description: 当用户要求在梦马 3D 编辑台摆放或修改人体姿势时使用，包括套用姿势预设、调整指定帧的重心与四肢、抬手或转头、坐下或跪姿、让手脚接触道具或地面、按参考图摆姿势。走位、连续动作和机位编排另用 camera-studio-production。
 metadata:
-  version: '1.2.0'
+  version: '1.4.0'
   localizations:
     en:
       name: 3D Character Posing
@@ -24,6 +24,7 @@ metadata:
    - **局部调整或全身调整。** 读[用 IK 控制人物](references/ik-controls.md)。先在目标时刻读 `poseControls`，再用 `adjustPose` 写该帧。肢体独立微调优先用 `local`，需要重心、躯干与四肢配合时用 `fullbody`。
    - **已知精确骨骼数据或要编辑自定义默认姿势。** 读[骨骼局部变换](references/bone-transforms.md)，确认有兼容的基础姿势和所需骨骼数据，再用 `applyCustomPose`。
    - 要处理**坐姿、单膝跪姿、与道具接触或取景视线**时，读[常见姿势与验收](references/pose-recipes.md)。
+   - **检查人物与座面的接触。** 暂停时间轴，用 `measure_camera_studio_seat_contact` 传入人物 `characterId`、座面模型 `seatId` 和目标 `timeSeconds`。根据 `status`、`signedDistance`、采样点和 `tolerance` 调整坐姿，再在相同时间复测并查看画面。
 4. 每次用 `edit_camera_studio_stage` 提交一项操作，第一次用查看结果的 `revision` 作为 `expectedRevision`，以后用上一次写入回执的 `revision`。先完成会改变基准的预设或人物移位，再读控制点。遇到版本冲突、写入结果不明、预览失败，或回查结果仍有偏差时，读[失败恢复与停止条件](references/recovery.md)。
 5. 修改默认姿势后用 `inspect_camera_studio` 核对 `defaultPose`。修改关键帧后，在同一时刻重读相关控制点或取图。用 `preview_camera_studio_frames` 的 `timesMs: [timeSeconds * 1000]` 查看最终机位，可用独立的 `view` 补一张能看清接触和重心的临时视角。一次检查一帧，换视角前记录观察。已有动作、姿势帧或手势时，按需检查相邻帧是否覆盖、穿插或变形，并保留请求范围以外的轨道和关键帧。
 6. 以实际回执、控制点回读和画面为准汇报人物、帧位、完成的调整和仍有偏差的条件。预览不可用时可核对可读的控制点，并说明哪些外观或接触仍待画面验证。用户要求导出时再使用摄影棚导出流程。

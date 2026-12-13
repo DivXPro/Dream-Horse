@@ -1,8 +1,8 @@
 ---
 name: camera-studio-production
-description: 当任务涉及梦马 3D 摄影棚的基础场景复制与剧情布景、物件命名与编组、模型导入与选择、人物走位、动画片段、路径轨、机位取景、漫画模式、中间帧截图，或摄影棚与制片胶片的挂接和素材回存时使用。
+description: 当任务涉及梦马 3D 摄影棚的基础场景复制与剧情布景、物件命名与编组、模型导入与选择、人物走位、动画片段和动作关键帧、路径轨、机位沿路径运动、机位取景、漫画模式、中间帧截图，或摄影棚与制片胶片的挂接和素材回存时使用。
 metadata:
-  version: '1.9.0'
+  version: '1.11.0'
 ---
 
 # 3D 摄影棚
@@ -16,7 +16,7 @@ metadata:
 ## 按任务加载参考
 
 - 搭建或修改场景、摆角色和道具、命名或编组物件、调整构图时，读[布景与机位](references/scene-layout.md)。
-- 编排单路径走位、查看漫画预览或验收动画时，读[动画与画面验收](references/animation-review.md)。
+- 编排路径与机位、编辑动作关键帧、检查坐姿接触或验收动画时，读[动画与画面验收](references/animation-review.md)。
 - 查找、导入或准备新模型时，读[模型库与导入](references/model-library.md)。
 - 应用姿势库预设、自定义人物姿势、设置指定帧姿势或用 IK 调整人体时，用 `load_agent_skill` 读取 `camera-studio-character-posing`。
 - 使用编辑器的姿势选择器、手势、动画片段、路径片段或 Fullbody IK 时，读[编辑器工作流](references/editor-workflows.md)。
@@ -31,6 +31,8 @@ metadata:
 4. 用 `renameObject` 修改已放置对象的显示名，传入查看结果中的 `objectId` 和新名称 `name`。名称无法唯一定位目标时，先确认具体实例。
 5. 当前工具提供编组操作时，从 `inspect_camera_studio` 核对成员和已有组。用 `createGroup` 新建，用 `updateGroup` 修改组名或成员，用 `transformGroup` 整体调整支持的成员，用 `deleteGroup` 解散组并保留成员。按 [建组判断](references/scene-layout.md#何时主动建组) 决定何时使用。
 6. 用户明确要求删除场景对象时，用 `deleteObject`，并传入 `inspect_camera_studio` 返回的模型、路径、锚点或机位的 `objectId`。名称无法唯一确定目标时，先确认要删除哪些实例。
+
+工具调用失败时，先按当前工具的错误与回读结果处理：版本冲突后重新查看场景和相关轨道，使用新版本决定后续修改；对象或资产不可用时重新查询 ID 和加载状态；输入或状态不满足时检查时间范围、骨架、轨道占用与操作前提。写入结果不明时先回读，确认已经生效的部分，再处理剩余部分。可用工具和参数以本轮提供的定义为准。
 
 聊天回执简述完成的操作及相关的场景、摆放位置或保存去向。用「大厅中央」这类场景描述反馈摆位。用户明确要求技术细节时，再提供对应的 ID、精确坐标、修订号或工具状态。
 

@@ -404,7 +404,7 @@ test('a character can follow a preset path with scoped progress keyframes and a 
   const { execute } = setup({
     paths: { createPreset } as unknown as CameraStudioApi['paths'],
     objects: { get } as unknown as CameraStudioApi['objects'],
-    characterPaths: { bind, unbind: vi.fn(), get: async () => ({ status: 'active', pathId: 'path:Orbit', orient: true, progress: 0 }) },
+    characterPaths: { bind, unbind: vi.fn(), get: async () => ({ status: 'active', pathId: 'path:Orbit', orient: true, progress: 0, offset: 0, influence: 1, tilt: false }) },
     keyframes: { set } as unknown as CameraStudioApi['keyframes'],
     sequence: { getState: async () => ({ length: 10, position: 0, playing: false }) } as CameraStudioApi['sequence'],
     animations: { apply } as unknown as CameraStudioApi['animations'],
