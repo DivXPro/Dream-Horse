@@ -1,3 +1,4 @@
+import { createReadStream } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import type { APIRequestContext, Locator, Page } from '@playwright/test'
 import type { ModelEntry } from '@dreamerbird/camera-studio'
@@ -163,6 +164,61 @@ async function expectRestoredScene(
   const scene = await getScene(request, dramaId, sceneId)
   expect(modelPositionKeyframes(scene.state, 'stage-gltf')).toContainEqual(expect.objectContaining(positionKeyframe))
 }
+
+test('Stage covers reuse mounted models while other images load', async ({ page, request }, testInfo) => {
+  test.setTimeout(60_000)
+  const fixtures = await writeStageFixtures(testInfo.outputPath('models'), 3)
+  const drama = await request.post('/api/dramas', { data: { name: 'Stage cover E2E' } })
+  expect(drama.status()).toBe(201)
+  const { id: dramaId } = await drama.json()
+  const root = `/api/dramas/${dramaId}`
+  const upload = await request.post(`${root}/assets?type=set_image`, { multipart: { file: createReadStream(fixtures.gltf[2]!) } })
+  expect(upload.ok()).toBe(true)
+  const { assetId } = await upload.json()
+  const response = await request.post(`${root}/scenes3d`, { data: { name: 'Cover E2E' } })
+  expect(response.status()).toBe(201)
+  const { scene } = await response.json()
+  await page.goto(`/#/stage/${scene.id}`)
+  await expect(page.getByTestId('stage-editor')).toBeVisible({ timeout: 30_000 })
+  await importModel(page, fixtures.glb, 'stage-glb')
+  const loads: string[] = []
+  page.on('request', req => {
+    if (req.method() === 'GET' && /stage-renderer|stage-library\/blobs\//.test(req.url())) loads.push(req.url())
+  })
+  const url = `${root}/scenes3d/${scene.id}/cover`
+  const nextCover = () => page.waitForResponse(res => res.url().endsWith(url) && res.request().method() === 'PUT')
+  const pin = nextCover()
+  await page.locator('[data-stage-cover]').click()
+  const action = page.getByRole('menuitem', { name: '将当前画面设为封面并锁定' })
+  await action.evaluate((el, src) => {
+    el.addEventListener('click', () => {
+      const image = document.createElement('img')
+      image.id = 'concurrent-image'
+      image.src = src
+      document.body.append(image)
+    }, { once: true })
+  }, `${root}/assets/${assetId}`)
+  await action.click()
+  expect(await (await pin).json()).toMatchObject({ coverLocked: true })
+  await expect(page.locator('#concurrent-image')).toHaveJSProperty('naturalWidth', 1)
+  expect(loads).toEqual([])
+
+  const unlock = nextCover()
+  await page.locator('[data-stage-cover]').click()
+  await page.getByRole('menuitem', { name: '恢复封面自动更新' }).click()
+  expect(await (await unlock).json()).toMatchObject({ coverLocked: false })
+  const automatic = nextCover()
+  const changed = page.waitForResponse(res => res.request().method() === 'PATCH' && res.url().endsWith('/' + scene.id))
+  await page.getByRole('button', { name: '添加相机', exact: true }).click()
+  expect((await changed).ok()).toBe(true)
+  await page.goto(`/#/dramas/${dramaId}/stage`)
+  const updated = await (await automatic).json()
+  expect(updated).toMatchObject({ coverLocked: false })
+  const cover = page.locator(`img[src*="/${scene.id}/cover?v=${updated.coverVersion}"]`)
+  await expect(cover).toHaveJSProperty('naturalWidth', 640)
+  await expect(cover).toHaveJSProperty('naturalHeight', 360)
+  expect(loads).toEqual([])
+})
 
 test('Stage editor: models, materials, native playback, persistence, publish and import', async ({
   page,

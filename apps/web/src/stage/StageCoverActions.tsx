@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import { ImageSquare, LockSimpleOpen, SpinnerGap } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { useTranslation } from '@/i18n'
@@ -9,6 +9,7 @@ export function StageCoverActions({ cover }: { cover: ReturnType<typeof createSc
   const { t } = useTranslation()
   const [pending, setPending] = useState(false)
   const [locked, setLocked] = useState(cover.locked)
+  useLayoutEffect(() => cover.prepareExit, [cover])
 
   async function save(pin: boolean) {
     setPending(true)
