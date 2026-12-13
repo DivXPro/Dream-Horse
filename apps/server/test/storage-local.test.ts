@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { setImmediate } from 'node:timers/promises'
 import { afterEach, describe, expect, test } from 'vitest'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 
@@ -16,6 +17,46 @@ afterEach(() => {
 })
 
 describe('local object storage', () => {
+  test('large model reads and writes yield to the event loop', async () => {
+    const storage = createLocalObjectStorage(tmpDir())
+    const model = Buffer.alloc(8 * 1024 * 1024, 42)
+    const write = storage.put('stage/model', model, 'model/gltf-binary')
+    const firstWrite = await Promise.race([write.then(() => 'write'), setImmediate('tick')])
+    await write
+    const read = storage.get('stage/model')
+    const firstRead = await Promise.race([read.then(() => 'read'), setImmediate('tick')])
+    expect((await read)?.equals(model)).toBe(true)
+    expect([firstWrite, firstRead]).toEqual(['tick', 'tick'])
+  })
+
+  test('overlapping writes, reads and deletion of one object preserve call order', async () => {
+    const storage = createLocalObjectStorage(tmpDir())
+    const model = Buffer.alloc(2 * 1024 * 1024, 42)
+    const replacement = Buffer.from('replacement')
+    const [, first, , second, , deleted] = await Promise.all([
+      storage.put('stage/model', model, 'model/gltf-binary'),
+      storage.get('stage/model'),
+      storage.put('stage/model', replacement, 'model/gltf-binary'),
+      storage.get('stage/model'),
+      storage.delete('stage/model'),
+      storage.get('stage/model'),
+    ])
+    expect(first?.equals(model)).toBe(true)
+    expect(second).toEqual(replacement)
+    expect(deleted).toBeNull()
+  })
+
+  test('an offline primary is not recreated and a failed write still allows fallback reads', async () => {
+    const offline = join(tmpDir(), 'offline')
+    const previous = tmpDir()
+    await createLocalObjectStorage(previous).put('legacy', Buffer.from('old'), 'text/plain')
+    const storage = createLocalObjectStorage(() => [offline, previous])
+    await expect(storage.put('legacy', Buffer.from('new'), 'text/plain')).rejects.toMatchObject({ code: 'ENOENT' })
+    expect(await storage.get('legacy')).toEqual(Buffer.from('old'))
+    await storage.delete('legacy')
+    expect(await storage.get('legacy')).toBeNull()
+  })
+
   test('put/get round-trips bytes at <dir>/<key>', async () => {
     const dir = tmpDir()
     const storage = createLocalObjectStorage(dir)
