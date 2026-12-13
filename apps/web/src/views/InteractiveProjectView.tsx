@@ -526,7 +526,9 @@ export function InteractiveProjectView() {
       )}>
       {sidebar}
       <section aria-label={labels.flowCanvas} className="@container relative min-h-0 min-w-0 max-md:h-[30rem]"
-        onContextMenuCapture={(event) => event.preventDefault()}>
+        onContextMenuCapture={(event) => {
+          if (event.target instanceof Node && event.currentTarget.contains(event.target)) event.preventDefault()
+        }}>
         <InteractiveFlowCanvas key={flow.id} flow={flow} project={project} blocks={blocks}
           selectedNodeIds={playback ? [] : selectedNodeIds}
           edgeStyle={edgeStyle}

@@ -364,6 +364,7 @@ export function ImagePreview({
           )}
           style={{ opacity: closing ? 0 : undefined }}
           onClick={(event) => event.stopPropagation()}
+          onContextMenu={(event) => event.stopPropagation()}
           onKeyDownCapture={(event) => {
             if (event.key !== 'Escape' || event.nativeEvent.isComposing || collection || discard || references.isOpen) return
             event.preventDefault()

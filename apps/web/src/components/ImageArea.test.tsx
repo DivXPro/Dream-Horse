@@ -29,6 +29,19 @@ test('普通图片预览保留原有按钮', () => {
   expect(preview.getByRole('img', { name: main.alt })).toHaveClass('sm:max-w-[calc(100dvw-15.75rem)]')
 })
 
+test('图片预览的右键保留浏览器菜单且不触发卡片菜单', () => {
+  let cardMenuOpened = false
+  render(
+    <div onContextMenu={(event) => { event.preventDefault(); cardMenuOpened = true }}>
+      <ImageArea imageUrl={main.url} alt={main.alt} />
+    </div>,
+  )
+  const preview = openPreview()
+
+  expect(fireEvent.contextMenu(preview.getByRole('img', { name: main.alt }))).toBe(true)
+  expect(cardMenuOpened).toBe(false)
+})
+
 test('图片预览按屏幕居中，工具栏和画廊留白不参与图片布局', () => {
   render(<ImageArea imageUrl={main.url} alt={main.alt} previewImages={[main, look]} />)
   const preview = openPreview()
