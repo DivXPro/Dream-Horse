@@ -759,7 +759,14 @@ export class ProviderSettingsService {
           const models = module === 'agentLlm'
             ? languageModels(preferredModel, override, entry.models)
             : mediaModels(module, entry, this.options.env, override?.model)
-              .map((model) => ({ ...model, enabled: !disabledModels.includes(model.id) }))
+              .map((model) => {
+                const image = module === 'imageGen' ? this.current.imageGen.jobProviders?.get(entry.id) : undefined
+                const caps = image?.capabilitiesFor?.(model.id) ?? image?.capabilities
+                return {
+                  ...model, enabled: !disabledModels.includes(model.id),
+                  ...(caps && !caps.modes.includes('edit') ? { supportsEdit: false } : {}),
+                }
+              })
           const runtimeModel = module === 'agentLlm'
             ? this.current.agentLlm.providers.get(entry.id)?.capabilities.models[0]
             : this.current[module].providers.get(entry.id)?.defaultModel

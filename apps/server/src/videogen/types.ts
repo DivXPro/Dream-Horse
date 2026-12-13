@@ -34,6 +34,7 @@ export interface VideoGenCapabilities {
   aspectRatios: string[]
   /** Inclusive [min,max] duration in seconds. */
   durationRange: [number, number]
+  durationOptions?: number[]
   /** Canonical resolutions the provider can emit. */
   resolutions: VideoGenResolution[]
   /** Max reference frames accepted (0 = text-to-video only). */
@@ -83,6 +84,8 @@ export interface VideoGenCapabilities {
    * existing providers keep their behaviour without declaring these.
    */
   maxKeyframes?: number
+  minReferenceImages?: number
+  minReferenceVideos?: number
   maxReferenceImages?: number
   maxReferenceVideos?: number
   maxReferenceAudios?: number

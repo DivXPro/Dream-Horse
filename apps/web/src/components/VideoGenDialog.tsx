@@ -26,7 +26,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { useTranslation } from '@/i18n/index.js'
 import { shotSettingLabel } from './shot-settings-labels.js'
 import { useAppRuntime } from '../runtime.js'
-import type { VideoGenCapabilitiesDto, VideoGenProviderDto } from '../videogen/api.js'
+import { videoDuration, type VideoGenCapabilitiesDto, type VideoGenProviderDto } from '../videogen/api.js'
 import type { VideoBrief } from '../videogen/brief.js'
 
 export type VideoGenDialogInput = {
@@ -62,7 +62,7 @@ function videoDialogProviderLabel(provider: VideoGenProviderDto): string {
 function videoDialogModelOptions(providers: readonly VideoGenProviderDto[]): VideoDialogModelOption[] {
   return providers.flatMap<VideoDialogModelOption>((provider) => {
     if (provider.models !== undefined) {
-      return provider.models.map((model) => ({
+      return provider.models.filter((model) => !model.capabilities.minReferenceVideos).map((model) => ({
         value: JSON.stringify([provider.id, model.id]),
         provider,
         model: model.id,
@@ -177,6 +177,7 @@ export function VideoGenDialog({
     ? aspectRatioRaw
     : (ratioOptions[0] ?? '16:9')
   const durationRange = caps?.durationRange
+  const selectedDuration = videoDuration(durationSec, caps)
 
   // Materials the composer will use (Laper-style: the client ships structure,
   // the server writes the final prompt). Camera chips mirror the card's tags;
@@ -203,9 +204,7 @@ export function VideoGenDialog({
     try {
       await onGenerate({
         prompt: prompt.trim(),
-        durationSec: durationRange
-          ? Math.min(durationRange[1], Math.max(durationRange[0], Math.round(durationSec)))
-          : durationSec,
+        durationSec: selectedDuration,
         resolution,
         aspectRatio,
         ...(provider ? { provider: provider.id } : {}),
@@ -280,15 +279,28 @@ export function VideoGenDialog({
           <div className="flex gap-2.5">
             <label className="flex w-24 shrink-0 flex-col gap-1.5">
               <span className="text-xs text-muted-foreground">{t('media.videoGen.duration')}</span>
-              <Input
-                aria-label={t('media.videoGen.duration')}
-                type="number"
-                min={durationRange?.[0] ?? 1}
-                max={durationRange?.[1] ?? 60}
-                step={1}
-                value={durationSec}
-                onChange={(event) => setDurationSec(Number(event.target.value))}
-              />
+              {caps?.durationOptions ? (
+                <Select value={String(selectedDuration)} onValueChange={(next) => next && setDurationSec(Number(next))}>
+                  <SelectTrigger aria-label={t('media.videoGen.duration')} size="sm" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent alignItemWithTrigger={false}>
+                    {caps.durationOptions.map((seconds) => (
+                      <SelectItem key={seconds} value={String(seconds)}>{seconds}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <Input
+                  aria-label={t('media.videoGen.duration')}
+                  type="number"
+                  min={durationRange?.[0] ?? 1}
+                  max={durationRange?.[1] ?? 60}
+                  step={1}
+                  value={durationSec}
+                  onChange={(event) => setDurationSec(Number(event.target.value))}
+                />
+              )}
             </label>
             <label className="flex flex-1 flex-col gap-1.5">
               <span className="text-xs text-muted-foreground">{t('media.videoGen.resolution')}</span>

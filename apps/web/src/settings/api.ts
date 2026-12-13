@@ -4,7 +4,7 @@ export type ProviderKeySource = 'settings' | 'env' | 'none'
 export type CustomProviderProtocol = 'openai' | 'anthropic'
 export type ImageModelDefaultKind = 'generation' | 'edit'
 export type ModelSelection = { provider: string; model: string }
-export type ProviderModel = { id: string; label: string; enabled: boolean }
+export type ProviderModel = { id: string; label: string; enabled: boolean; supportsEdit?: boolean }
 
 export type ProviderSettingsView = {
   id: string

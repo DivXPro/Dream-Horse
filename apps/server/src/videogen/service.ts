@@ -672,6 +672,9 @@ export class VideoGenService implements GenJobAdvancer {
     ) {
       throw new VideoGenError('INVALID_REQUEST', `The selected video model accepts ${min}–${max}s in whole seconds`)
     }
+    if (caps.durationOptions && !caps.durationOptions.includes(durationSec)) {
+      throw new VideoGenError('INVALID_REQUEST', `Supported video durations in seconds: ${caps.durationOptions.join(', ')}`)
+    }
     const defaultResolution = caps.resolutions.find((value) => value === '720p' || value === '768p') ?? caps.resolutions[0]
     const requestedResolution = body['resolution'] ?? defaultResolution
     const resolution = (requestedResolution === '720p' && caps.resolutions.includes('768p')
@@ -1994,6 +1997,9 @@ export class VideoGenService implements GenJobAdvancer {
     }
     if ((videoOperation === 'edit' || videoOperation === 'extend') && videoCount === 0) {
       throw new VideoGenError('INVALID_REQUEST', `videoOperation "${videoOperation}" requires a reference video`)
+    }
+    if (videoCount < (caps.minReferenceVideos ?? 0) || referenceImageAssetIds.length < (caps.minReferenceImages ?? 0)) {
+      throw new VideoGenError('INVALID_REQUEST', 'This model requires a source video and a reference image')
     }
     if (videoCount > (caps.maxReferenceVideos ?? 0)) {
       throw new VideoGenError(

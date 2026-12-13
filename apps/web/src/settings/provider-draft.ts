@@ -90,7 +90,8 @@ export function providerModels(provider: ProviderSettingsView, local: DraftProvi
   const modelIds = new Set([...ids, ...(legacy && (local.modelIds || !provider.models) ? [legacy] : [])])
   return Array.from(modelIds, (id) => ({
     id,
-    label: catalog.find((model) => model.id === id)?.label ?? id,
+    label: id,
+    ...catalog.find((model) => model.id === id),
     enabled: !local.disabledModels.includes(id),
   }))
 }

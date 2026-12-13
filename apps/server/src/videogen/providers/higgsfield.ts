@@ -13,10 +13,11 @@ import { VideoGenError } from '../errors.js'
 import { clampDuration, mapResolution, MINIMAX_VIDEO_RESOLUTIONS, nearestAspectRatio } from '../map.js'
 import { compileSeedancePrompt } from '../prompt/seedanceCompiler.js'
 import type { VideoGenCapabilities, VideoGenProvider, VideoGenRequest } from '../types.js'
+import { additionalVideoModels, requiredUrl } from './higgsfield-catalog.js'
 
 const seedanceCapabilities: VideoGenCapabilities = {
   modes: ['text_to_video', 'image_to_video'],
-  resolutions: ['480p', '720p', '1080p'],
+  resolutions: ['480p', '720p', '1080p', '4k'],
   aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
   durationRange: [4, 30],
   frameInput: 'url',
@@ -38,6 +39,8 @@ const seedanceCapabilities: VideoGenCapabilities = {
     cameraFixed: false,
     lastFrame: true,
     keyframes: true,
+    videoEdit: true,
+    videoExtend: true,
   },
   execution: 'async',
 }
@@ -49,7 +52,7 @@ const seedanceDraftCapabilities: VideoGenCapabilities = {
 
 const klingCapabilities: VideoGenCapabilities = {
   modes: ['text_to_video', 'image_to_video'],
-  resolutions: ['720p', '1080p'],
+  resolutions: ['720p', '1080p', '4k'],
   aspectRatios: ['16:9', '9:16', '1:1', '21:9'],
   durationRange: [3, 30],
   maxFrames: 2,
@@ -61,7 +64,7 @@ const klingCapabilities: VideoGenCapabilities = {
   maxTotalReferences: 15,
   referenceImageConstraint: { mimeTypes: HIGGSFIELD_IMAGE_TYPES },
   referenceVideoConstraint: { mimeTypes: HIGGSFIELD_VIDEO_TYPES },
-  supports: { ...seedanceCapabilities.supports, videoEdit: true },
+  supports: { ...seedanceCapabilities.supports, audio: false, videoExtend: false },
   execution: 'async',
 }
 
@@ -80,38 +83,44 @@ const minimaxCapabilities: VideoGenCapabilities = {
   referenceImageConstraint: { mimeTypes: HIGGSFIELD_IMAGE_TYPES },
   referenceVideoConstraint: { mimeTypes: HIGGSFIELD_VIDEO_TYPES },
   referenceAudioConstraint: { mimeTypes: HIGGSFIELD_AUDIO_TYPES },
-  supports: { ...seedanceCapabilities.supports, audio: false, keyframes: false },
+  supports: { ...klingCapabilities.supports, videoEdit: false, keyframes: false },
   execution: 'async',
 }
 
-function requiredUrl(ref: { url?: string }): string {
-  if (!ref.url) throw new VideoGenError('INVALID_REQUEST', 'Higgsfield reference media requires a public HTTPS URL')
-  return ref.url
-}
-
-function seedanceRequest(request: VideoGenRequest, draft = false) {
+function seedanceRequest(request: VideoGenRequest, draft: boolean) {
   const [first, last] = request.keyframeUrls?.length
     ? request.keyframeUrls
     : [request.frameUrls?.first, request.frameUrls?.last]
   const images = request.referenceImageUrls ?? []
-  const videos = (request.referenceVideos ?? []).map(requiredUrl)
+  const operation = request.videoOperation ?? 'generate'
+  const inputVideos = request.referenceVideos ?? []
+  const source = operation === 'generate' ? undefined : inputVideos.find((video) => video.role === 'edit') ?? inputVideos[0]
+  const references = inputVideos.filter((video) => video !== source)
+  const videos = references.map(requiredUrl)
   const audios = (request.referenceAudios ?? []).map(requiredUrl)
+  if (operation !== 'generate' && !source) {
+    throw new VideoGenError('INVALID_REQUEST', 'Seedance video editing and extension require a source video')
+  }
   const withReferences = images.length + videos.length + audios.length > 0
+  if (audios.length && !source && !images.length && !videos.length) {
+    throw new VideoGenError('INVALID_REQUEST', 'Seedance audio references require an image or video')
+  }
   const aspectRatio = nearestAspectRatio(request.aspectRatio, seedanceCapabilities.aspectRatios)
   const prompt = request.compiled?.prompt ?? (withReferences ? compileSeedancePrompt({
     prompt: request.prompt,
     imageLabels: images.map((_, index) => request.referenceImageLabels?.[index] ?? `参考图 ${index + 1}`),
     imageUsages: request.referenceImageUsages,
-    videoLabels: (request.referenceVideos ?? []).map((item, index) => item.label ?? `参考视频 ${index + 1}`),
+    videoLabels: references.map((item, index) => item.label ?? `参考视频 ${index + 1}`),
     audioLabels: (request.referenceAudios ?? []).map((item, index) => item.label ?? `参考音频 ${index + 1}`),
   }).prompt : request.prompt)
   const payload = {
     prompt,
-    duration: Math.round(request.durationSec),
+    ...(operation === 'edit' ? {} : { duration: Math.round(request.durationSec) }),
     resolution: draft ? '480p' : request.resolution,
     ...(draft ? { draft: true } : {}),
     ...(request.options.audio !== undefined ? { generate_audio: request.options.audio } : {}),
   }
+  if (last && !first) throw new VideoGenError('INVALID_REQUEST', 'Seedance requires a first frame with the last frame')
   if (first) {
     return {
       workflow: 'image-to-video',
@@ -119,10 +128,10 @@ function seedanceRequest(request: VideoGenRequest, draft = false) {
     }
   }
   return {
-    workflow: withReferences ? 'reference-to-video' : 'text-to-video',
+    workflow: source ? `video-${operation}` : withReferences ? 'reference-to-video' : 'text-to-video',
     payload: {
       ...payload,
-      aspect_ratio: aspectRatio,
+      ...(source ? { video_url: requiredUrl(source) } : { aspect_ratio: aspectRatio }),
       ...(images.length ? { image_urls: images } : {}),
       ...(videos.length ? { video_urls: videos } : {}),
       ...(audios.length ? { audio_urls: audios } : {}),
@@ -159,6 +168,9 @@ function klingRequest(request: VideoGenRequest) {
     }
   }
 
+  if (request.frameUrls?.last && !request.frameUrls.first) {
+    throw new VideoGenError('INVALID_REQUEST', 'Kling requires a first frame with the last frame')
+  }
   const keyframes = request.keyframeUrls ?? []
   const first = keyframes[0] ?? request.frameUrls?.first
   if (first) {
@@ -216,32 +228,45 @@ function minimaxRequest(request: VideoGenRequest, adaptiveReferences: boolean) {
   }
 }
 
+function workflowModel(
+  path: string,
+  capabilities: VideoGenCapabilities,
+  build: (request: VideoGenRequest) => { workflow: string; payload: Record<string, unknown> },
+) {
+  return {
+    capabilities,
+    request(request: VideoGenRequest) {
+      const { workflow, payload } = build(request)
+      return { endpoint: `${path}/${workflow}`, payload }
+    },
+  }
+}
+
 const videoModels = {
-  'seedance-2.5': {
-    endpoint: 'bytedance/seedance-2.5',
-    capabilities: seedanceCapabilities,
-    request: seedanceRequest,
-  },
-  [HIGGSFIELD_SEEDANCE_DRAFT_MODEL]: {
-    endpoint: 'bytedance/seedance-2.5',
-    capabilities: seedanceDraftCapabilities,
-    request: (request: VideoGenRequest) => seedanceRequest(request, true),
-  },
-  'kling-4.0': {
-    endpoint: 'kling-video/v4.0',
-    capabilities: klingCapabilities,
-    request: klingRequest,
-  },
-  'minimax-h3-highspeed': {
-    endpoint: 'minimax/h3-highspeed',
-    capabilities: minimaxCapabilities,
-    request: (request: VideoGenRequest) => minimaxRequest(request, true),
-  },
-  'minimax-h3-lite': {
-    endpoint: 'minimax/h3-lite',
-    capabilities: minimaxCapabilities,
-    request: (request: VideoGenRequest) => minimaxRequest(request, false),
-  },
+  ...additionalVideoModels,
+  'seedance-2.5': workflowModel('bytedance/seedance-2.5', seedanceCapabilities, (request) => seedanceRequest(request, false)),
+  [HIGGSFIELD_SEEDANCE_DRAFT_MODEL]: workflowModel(
+    'bytedance/seedance-2.5', seedanceDraftCapabilities, (request) => seedanceRequest(request, true),
+  ),
+  'seedance-2.0': workflowModel('bytedance/seedance-2.0', {
+    ...seedanceCapabilities,
+    supports: { ...seedanceCapabilities.supports, videoEdit: false, videoExtend: false },
+    durationRange: [4, 15],
+    maxReferenceImages: 9, maxReferenceVideos: 3, maxReferenceAudios: 3, maxTotalImages: 9, maxTotalReferences: 12,
+    referenceVideoConstraint: { mimeTypes: HIGGSFIELD_VIDEO_TYPES, maxTotalDurationSec: 15 },
+    referenceAudioConstraint: { mimeTypes: HIGGSFIELD_AUDIO_TYPES, maxTotalDurationSec: 15 },
+  }, (request) => seedanceRequest(request, false)),
+  'kling-4.0': workflowModel('kling-video/v4.0', klingCapabilities, klingRequest),
+  'kling-4.0-flash': workflowModel('kling-video/v4.0-flash', {
+    ...klingCapabilities,
+    resolutions: ['720p'], durationRange: [3, 20], maxFrames: 1, maxKeyframes: 0,
+    referenceVideoConstraint: { mimeTypes: HIGGSFIELD_VIDEO_TYPES, maxTotalDurationSec: 20 },
+    supports: { ...klingCapabilities.supports, lastFrame: false, keyframes: false },
+  }, klingRequest),
+  'minimax-h3-highspeed': workflowModel(
+    'minimax/h3-highspeed', minimaxCapabilities, (request) => minimaxRequest(request, true),
+  ),
+  'minimax-h3-lite': workflowModel('minimax/h3-lite', minimaxCapabilities, (request) => minimaxRequest(request, false)),
 }
 
 export function createHiggsfieldVideoProvider(
@@ -263,8 +288,8 @@ export function createHiggsfieldVideoProvider(
       const id = modelFor(request.model)
       if (!id) throw new VideoGenError('INVALID_REQUEST', 'Select an enabled Higgsfield video model')
       const model = videoModels[id]
-      const { workflow, payload } = model.request(request)
-      const providerTaskId = await client.submit(`${model.endpoint}/${workflow}`, payload, request.idempotencyKey)
+      const { endpoint, payload } = model.request({ ...request, model: id })
+      const providerTaskId = await client.submit(endpoint, payload, request.idempotencyKey)
       return { kind: 'pending', providerTaskId }
     },
     async checkTask(providerTaskId) {

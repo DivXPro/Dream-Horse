@@ -52,7 +52,8 @@ type ShootToolbarControlProps = ShootSettingsControlProps & {
 type ShootModelMode = Omit<VideoGenModelModeDto, 'id' | 'label'> & { id: string; label: string }
 
 function shootModelModes(provider: VideoGenProviderDto | undefined): ShootModelMode[] {
-  return provider?.models?.map((model) => ({ ...model, model: model.id, available: true })) ?? provider?.modelModes ?? []
+  return provider?.models?.filter((model) => !model.capabilities.minReferenceVideos)
+    .map((model) => ({ ...model, model: model.id, available: true })) ?? provider?.modelModes ?? []
 }
 
 export function resolveShootProvider(
@@ -215,12 +216,14 @@ export function ShootDurationControl({
   value,
   automaticValue,
   durationRange,
+  durationOptions,
   collisionBoundary,
   onChange,
 }: {
   rollId: string
   value: number | undefined
   automaticValue: number
+  durationOptions?: readonly number[] | undefined
   durationRange?: readonly [number, number] | undefined
   collisionBoundary?: HTMLElement | undefined
   onChange(value: number | undefined): void
@@ -229,7 +232,7 @@ export function ShootDurationControl({
   const effective = value ?? automaticValue
   const min = Math.ceil(durationRange?.[0] ?? 1)
   const max = Math.floor(durationRange?.[1] ?? ROLL_MAX_SEC)
-  const options = Array.from({ length: Math.max(0, max - min + 1) }, (_, index) => min + index)
+  const options = durationOptions ?? Array.from({ length: Math.max(0, max - min + 1) }, (_, index) => min + index)
   return (
     <DropdownMenu>
       <DropdownMenuTrigger

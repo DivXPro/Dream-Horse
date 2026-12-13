@@ -95,6 +95,7 @@ function availableMediaProviders<T extends ImageGenProvider | VideoGenProvider>(
       ...provider,
       models,
       defaultModel,
+      ...(provider.capabilitiesFor ? { capabilities: provider.capabilitiesFor(defaultModel) } : {}),
       ...(pro && models.some(({ id }) => id === pro) ? { proModel: pro } : {}),
     })
   }
@@ -107,9 +108,12 @@ export function configureImages(config: ImageGenEnvConfig, settings: ProviderMod
   const modelDefaults: NonNullable<ImageGenEnvConfig['modelDefaults']> = {}
   for (const kind of IMAGE_GEN_MODEL_DEFAULT_KINDS) {
     const selection = settings?.modelDefaults?.[kind]
-    if (selection && providers.get(selection.provider)?.models?.some(({ id }) => id === selection.model)) {
-      modelDefaults[kind] = selection
-    }
+    if (!selection) continue
+    const provider = providers.get(selection.provider)
+    if (!provider?.models?.some(({ id }) => id === selection.model)) continue
+    const caps = provider.capabilitiesFor?.(selection.model) ?? provider.capabilities
+    if (kind === 'edit' && !caps.modes.includes('edit')) continue
+    modelDefaults[kind] = selection
   }
   return availableConfig({ ...config, jobProviders, modelDefaults }, providers)
 }
@@ -117,10 +121,5 @@ export function configureImages(config: ImageGenEnvConfig, settings: ProviderMod
 export function configureVideos(config: VideoGenEnvConfig, settings: ProviderModuleSettings | undefined, env: Env) {
   const jobProviders = config.providers
   const providers = availableMediaProviders('videoGen', jobProviders, settings, env)
-  for (const [id, provider] of providers) {
-    if (provider.models && provider.capabilitiesFor) {
-      providers.set(id, { ...provider, capabilities: provider.capabilitiesFor(provider.defaultModel) })
-    }
-  }
   return availableConfig({ ...config, jobProviders }, providers)
 }

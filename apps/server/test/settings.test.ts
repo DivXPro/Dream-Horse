@@ -500,7 +500,7 @@ describe('provider settings', () => {
         ]),
       }))
       expect(catalog.providers).toContainEqual(expect.objectContaining({
-        id: 'higgsfield', models: [
+        id: 'higgsfield', models: expect.arrayContaining([
           expect.objectContaining({ id: 'seedance-2.5' }),
           expect.objectContaining({
             id: 'seedance-2.5-draft', capabilities: expect.objectContaining({ resolutions: ['480p'] }),
@@ -508,7 +508,9 @@ describe('provider settings', () => {
           expect.objectContaining({ id: 'kling-4.0' }),
           expect.objectContaining({ id: 'minimax-h3-highspeed' }),
           expect.objectContaining({ id: 'minimax-h3-lite' }),
-        ],
+          expect.objectContaining({ id: 'kling-4.0-flash', capabilities: expect.objectContaining({ resolutions: ['720p'] }) }),
+          expect.objectContaining({ id: 'wan-3.0', capabilities: expect.objectContaining({ maxReferenceImages: 10 }) }),
+        ]),
       }))
       expect(catalog.providers).toContainEqual(expect.objectContaining({
         id: 'minimax-video', defaultModel: 'MiniMax-H3', models: [
@@ -540,6 +542,48 @@ describe('provider settings', () => {
         },
       })
       expect(preflight.statusCode, preflight.body).toBe(200)
+    } finally {
+      await app.close()
+    }
+  })
+
+  test('applies Higgsfield model limits to defaults and rejects unsupported jobs before submission', async () => {
+    const app = await makeApp({ env: env({ HF_CREDENTIALS: 'local:integration', HF_API_BASE: 'http://127.0.0.1:9' }) })
+    try {
+      const dramaId = 'higgsfield-model-limits'
+      const base = `/api/dramas/${dramaId}`
+      await registerTestDramas(app, [dramaId])
+      const settings = await app.inject({
+        method: 'PUT', url: '/api/settings/providers',
+        payload: {
+          imageGen: { providers: { higgsfield: { model: 'soul-2' } } },
+          videoGen: { providers: { higgsfield: { model: 'ltx-2.5-pro' } } },
+        },
+      })
+      expect(settings.statusCode).toBe(200)
+      expect(settings.json().modules.imageGen.providers).toContainEqual(expect.objectContaining({
+        id: 'higgsfield',
+        models: expect.arrayContaining([expect.objectContaining({ id: 'recraft-4.1', supportsEdit: false })]),
+      }))
+      expect(app.imageGen.providers.get('higgsfield')?.capabilities).toMatchObject({ maxReferences: 1, outputCounts: [1, 4] })
+      expect(app.videoGen.providers.get('higgsfield')?.capabilities.durationOptions).toEqual([6, 8, 10])
+      const invalidEdit = await app.inject({
+        method: 'PUT', url: '/api/settings/providers',
+        payload: { imageGen: { modelDefaults: { edit: { provider: 'higgsfield', model: 'recraft-4.1' } } } },
+      })
+      expect(invalidEdit.statusCode).toBe(400)
+      for (const [module, input] of [
+        ['image-gen', { n: 2, targetAssetType: 'production_image' }],
+        ['video-gen', { durationSec: 7 }],
+        ['video-gen', { model: 'genjutsu', mode: 'image_to_video' }],
+        ['video-gen', { model: 'kling-4.0-flash', resolution: '1080p' }],
+      ] as const) {
+        const result = await app.inject({
+          method: 'POST', url: `${base}/${module}/jobs`,
+          payload: { prompt: 'Seaside', provider: 'higgsfield', ...input },
+        })
+        expect(result.statusCode, result.body).toBe(400)
+      }
     } finally {
       await app.close()
     }

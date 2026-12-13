@@ -97,7 +97,7 @@ export type ProviderSettingsView = {
   model: string | null
   defaultBaseUrl: string | null
   defaultModel: string | null
-  models?: { id: string; label: string; enabled: boolean }[]
+  models?: { id: string; label: string; enabled: boolean; supportsEdit?: boolean }[]
   supportsImageInput?: boolean
   supplier?: MediaSupplier
 }

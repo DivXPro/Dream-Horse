@@ -458,7 +458,11 @@ function modelSelection(draft: Draft[ProviderModuleKey]): ModelSelection | null 
   return provider && model ? { provider, model } : null
 }
 
-function groupModels(connections: ProviderConnection[], supplierFor: (provider: ProviderSettingsView) => { id: string; label: string }) {
+function groupModels(
+  connections: ProviderConnection[],
+  supplierFor: (provider: ProviderSettingsView) => { id: string; label: string },
+  kind?: 'edit',
+) {
   const groups = new Map<string, {
     id: string
     label: string
@@ -468,7 +472,8 @@ function groupModels(connections: ProviderConnection[], supplierFor: (provider: 
     if (!canUseProvider(local, provider)) continue
     const supplier = supplierFor(provider)
     const group = groups.get(supplier.id) ?? { ...supplier, models: [] }
-    for (const { id, label, enabled } of providerModels(provider, local)) {
+    for (const { id, label, enabled, supportsEdit } of providerModels(provider, local)) {
+      if (kind === 'edit' && supportsEdit === false) continue
       if (enabled) group.models.push({ label, selection: { provider: provider.id, model: id } })
     }
     groups.set(supplier.id, group)
@@ -1250,7 +1255,8 @@ export function ProviderSettingsPanel({ view, draft, onChange, saveFeedback }: {
   const mediaCatalog = mediaSupplierGroups(media, supplierFor)
   const mediaSuppliers = mediaCatalog.filter(({ connections }) => connections.some(listed))
   const availableMediaSuppliers = mediaCatalog.filter(({ connections }) => connections.every(available))
-  const imageGroups = groupModels(media.filter(({ moduleKey }) => moduleKey === 'imageGen'), supplierFor)
+  const images = media.filter(({ moduleKey }) => moduleKey === 'imageGen')
+  const imageGroups = groupModels(images, supplierFor)
 
   const updateProvider = ({ moduleKey, provider }: ProviderConnection, patch: Partial<DraftProvider>) => onChange((current) => ({
     ...current,
@@ -1401,7 +1407,7 @@ export function ProviderSettingsPanel({ view, draft, onChange, saveFeedback }: {
               label={t('settings.models.defaultImageEdit')}
               description={t('settings.models.defaultImageEditHint')}
             >
-              <DefaultModelPicker label={t('settings.models.defaultImageEdit')} moduleKey="imageGen" groups={imageGroups} inherit
+              <DefaultModelPicker label={t('settings.models.defaultImageEdit')} moduleKey="imageGen" groups={groupModels(images, supplierFor, 'edit')} inherit
                 selection={draft.imageGen.modelDefaults?.edit ?? null}
                 onChange={(selection) => onChange((current) => ({
                   ...current,

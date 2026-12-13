@@ -65,7 +65,8 @@ describe('Higgsfield integration', () => {
         videoGen: {
           providers: { higgsfield: {
             added: true,
-            disabledModels: ['seedance-2.5', 'seedance-2.5-draft', 'minimax-h3-lite'],
+            disabledModels: HIGGSFIELD_VIDEO_MODELS.map(({ id }) => id)
+              .filter((id) => id !== 'kling-4.0' && id !== 'minimax-h3-highspeed'),
           } },
         },
       },
@@ -97,12 +98,12 @@ describe('Higgsfield integration', () => {
       payload: { provider: 'higgsfield', model: 'seedance-2.5', prompt: 'Seaside', durationSec: 5 },
     })
     expect(rejected.statusCode).toBe(400)
-    const retired = await app.inject({
+    const unknown = await app.inject({
       method: 'POST',
       url: `${dramaUrl}/video-gen/jobs`,
-      payload: { provider: 'higgsfield', model: 'kling-o3', prompt: 'Seaside', durationSec: 5 },
+      payload: { provider: 'higgsfield', model: 'unknown-model', prompt: 'Seaside', durationSec: 5 },
     })
-    expect(retired.statusCode).toBe(400)
+    expect(unknown.statusCode).toBe(400)
     expect(upstream).not.toHaveBeenCalled()
   })
 

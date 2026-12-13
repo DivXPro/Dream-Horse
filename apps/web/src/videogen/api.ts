@@ -96,15 +96,28 @@ export type RollVideoPreview = ({ rollId: string } | { sceneId: string }) & {
   createdAt: number
 }
 
+export function videoDuration(seconds: number, caps: VideoGenCapabilitiesDto | undefined) {
+  const rounded = Math.round(seconds)
+  if (!caps) return Math.max(1, rounded)
+  const options = caps.durationOptions
+  if (options?.length) {
+    return options.reduce((best, value) => Math.abs(value - rounded) <= Math.abs(best - rounded) ? value : best)
+  }
+  return Math.min(caps.durationRange[1], Math.max(caps.durationRange[0], rounded))
+}
+
 export type VideoGenCapabilitiesDto = {
   modes: Array<'text_to_video' | 'image_to_video'>
   aspectRatios: string[]
   durationRange: [number, number]
+  durationOptions?: number[]
   resolutions: string[]
   maxFrames: 0 | 1 | 2
   frameInput: 'bytes' | 'url'
   /** Advanced, capability-gated limits (omitted = unsupported). */
   maxKeyframes?: number
+  minReferenceImages?: number
+  minReferenceVideos?: number
   maxReferenceImages?: number
   maxReferenceVideos?: number
   maxReferenceAudios?: number

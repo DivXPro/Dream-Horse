@@ -75,7 +75,7 @@ import {
 import { resolveShotSketch } from './shot-sketch.js'
 import { useProductionFlow } from './flow-context.js'
 import { assembleSceneRollBrief } from '../videogen/brief.js'
-import type { VideoPreflightBody } from '../videogen/api.js'
+import { videoDuration, type VideoPreflightBody } from '../videogen/api.js'
 import type { SceneVideoVersion } from '../videogen/useVideoGenJobs.js'
 import { NodeShell } from './FlowNodeFrame.js'
 import { nodeInputPortRail, NodeInputPort } from './NodePorts.js'
@@ -416,18 +416,11 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
   const totalDuration = shots.every((shot) => Number.isFinite(shot.durationMs) && (shot.durationMs ?? 0) > 0)
     ? Math.min(budgetSec, videoDurationSec(shots, budgetSec))
     : budgetSec
-  const roundedDurationSec = Math.round(totalDuration)
-  const defaultDurationSec = capabilities
-    ? Math.min(capabilities.durationRange[1], Math.max(capabilities.durationRange[0], roundedDurationSec))
-    : Math.max(1, roundedDurationSec)
+  const defaultDurationSec = videoDuration(totalDuration, capabilities)
   const storedDurationSec = rollShootDurationSec(roll)
-  const explicitDurationSec =
-    storedDurationSec !== undefined &&
-    (capabilities === undefined ||
-      (storedDurationSec >= capabilities.durationRange[0] &&
-        storedDurationSec <= capabilities.durationRange[1]))
-      ? storedDurationSec
-      : undefined
+  const explicitDurationSec = storedDurationSec !== undefined && videoDuration(storedDurationSec, capabilities) === storedDurationSec
+    ? storedDurationSec
+    : undefined
   const durationSec = explicitDurationSec ?? defaultDurationSec
   const storyboardAssets = shots.map((shot) => {
     const frames = shot.referenceFrameAssetIds
@@ -842,6 +835,7 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
         value={explicitDurationSec}
         automaticValue={defaultDurationSec}
         durationRange={capabilities?.durationRange}
+        durationOptions={capabilities?.durationOptions}
         collisionBoundary={flow.canvasElement === null ? undefined : flow.canvasElement}
         onChange={(shootDurationSec) => patchRoll({ shootDurationSec })}
       />
