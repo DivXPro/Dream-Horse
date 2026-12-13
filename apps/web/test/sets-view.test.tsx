@@ -5,7 +5,6 @@ import userEvent from '@testing-library/user-event'
 import { createEpisode, type SetId } from '@dreamloom/script-core'
 import { SetsView } from '../src/views/SetsView.js'
 import { EntityCardById } from '../src/components/EntityMentionCard.js'
-import { Toaster } from '../src/components/ui/sonner.js'
 import { GenerationQueue } from '../src/components/GenerationQueue.js'
 import { AppRuntimeContext } from '../src/runtime.js'
 import { createTestRuntime, renderWithRuntime } from './helpers.js'
@@ -91,13 +90,6 @@ test('Agent 生图让已打开的卡片显示目标槽位，完成后刷新图�
   expect(events.connections).toHaveLength(1)
 
   act(() => events.disconnect())
-  jobs.push({
-    ...queued, id: 'agent_multi_failed', status: 'failed', createdAt: 8, updatedAt: 9,
-    request: { ...queued.request, binding: { entity: 'set', entityId: set.id, field: 'multiViewAssetId' } },
-    error: { code: 'PROVIDER_ERROR', message: '多视角生成失败' },
-  })
-  expect(await within(card).findByText(/多视角.*生成失败/, {}, { timeout: 3000 })).toBeVisible()
-  expect(screen.queryByRole('alertdialog')).toBeNull()
 })
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -150,83 +142,7 @@ function makeImageGenFetch(
   }) as unknown as typeof fetch
 }
 
-test('首次生成多视角时自动生成俯视图，成功后再以主图和俯视图继续', async () => {
-  const posted: Record<string, unknown>[] = []
-  const { runtime } = renderSetsWithImageGen(makeImageGenFetch(posted, [], { status: 'succeeded' }))
-  const card = await screen.findByTestId('entity-card-set_001')
-  expect(within(card).queryByRole('button', { name: '生成多视角' })).toBeNull()
-
-  fireEvent.change(screen.getByTestId('avatar-input-set_001'), {
-    target: { files: [new File(['x'], 'dock.png', { type: 'image/png' })] },
-  })
-  await waitFor(() => {
-    expect(runtime.entityStore.getSet('set_001')?.imageAssetId).toBe('asset_test')
-  })
-  fireEvent.click(await within(card).findByRole('tab', { name: '多视角' }))
-  fireEvent.click(within(card).getByRole('button', { name: '生成多视角' }))
-  expect(screen.queryByRole('alertdialog')).toBeNull()
-  await waitFor(() => expect(posted).toHaveLength(2))
-  expect(posted[0]).toEqual({ entityId: 'set_001', kind: 'top_view' })
-  expect(posted[1]).toEqual({ entityId: 'set_001', kind: 'multi_view', topViewJobId: 'job_1' })
-})
-
-test('多视角任务提交失败时显示服务端错误并恢复生成入口', async () => {
-  const baseFetch = makeImageGenFetch([])
-  const fetchFn = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
-    if (String(input).includes('/image-gen/entity-image-jobs') && init?.method === 'POST') {
-      return Promise.resolve(
-        jsonResponse({ error: { code: 'INVALID_BODY', message: '参考图不可用' } }, 400),
-      )
-    }
-    return baseFetch(input, init)
-  }) as unknown as typeof fetch
-  const runtime = {
-    ...createTestRuntime(),
-    imageGen: { baseUrl: '/api', dramaId: 'dreamloom', fetchFn },
-  }
-  const set = runtime.entityStore.getSet('set_001')!
-  runtime.entityStore.upsertSet({ ...set, imageAssetId: 'asset_main' })
-  render(
-    <AppRuntimeContext.Provider value={runtime}>
-      <SetsView />
-      <Toaster />
-    </AppRuntimeContext.Provider>,
-  )
-  const card = await screen.findByTestId('entity-card-set_001')
-
-  fireEvent.click(await within(card).findByRole('tab', { name: '多视角' }))
-  fireEvent.click(within(card).getByRole('button', { name: '生成多视角' }))
-
-  expect(await screen.findByText('多视角生成任务提交失败')).toBeVisible()
-  expect(await screen.findByText('参考图不可用')).toBeVisible()
-  expect(await within(card).findByRole('button', { name: '生成多视角' })).toBeEnabled()
-  expect(within(card).getByTestId('media-busy')).toHaveAttribute('data-busy', 'false')
-})
-
-test('自动俯视图生成失败时停止接力，不提交多视角任务', async () => {
-  const posted: Record<string, unknown>[] = []
-  const { runtime } = renderSetsWithImageGen(
-    makeImageGenFetch(posted, [], { status: 'failed', error: '俯视布局失败' }),
-  )
-  await screen.findByText('旧货码头')
-  const set = runtime.entityStore.getSet('set_001')!
-  act(() => {
-    runtime.entityStore.upsertSet({ ...set, imageAssetId: 'asset_main' })
-  })
-  const card = screen.getByTestId('entity-card-set_001')
-
-  fireEvent.click(await within(card).findByRole('tab', { name: '多视角' }))
-  fireEvent.click(within(card).getByRole('button', { name: '生成多视角' }))
-
-  const errorDialog = await screen.findByRole('alertdialog')
-  expect(errorDialog).toHaveTextContent('俯视布局失败')
-  expect(posted).toHaveLength(1)
-  expect(posted[0]).toEqual({ entityId: 'set_001', kind: 'top_view' })
-  fireEvent.click(within(errorDialog).getByRole('button', { name: '关闭' }))
-  expect(await within(card).findByRole('button', { name: '生成多视角' })).toBeEnabled()
-})
-
-test('布景默认展示多视角并可切换堪景图、俯视图与多视角', async () => {
+test('布景默认展示俯视图并可切换堪景图和俯视图', async () => {
   const { runtime } = renderSetsWithImageGen(makeImageGenFetch([]))
   await screen.findByText('旧货码头')
   const set = runtime.entityStore.getSet('set_001')!
@@ -239,9 +155,9 @@ test('布景默认展示多视角并可切换堪景图、俯视图与多视角',
     })
   })
   const card = screen.getByTestId('entity-card-set_001')
-  expect(await within(card).findByRole('img', { name: '旧货码头多视角' })).toHaveAttribute(
+  expect(await within(card).findByRole('img', { name: '旧货码头俯视图' })).toHaveAttribute(
     'src',
-    '/api/assets/asset_multi',
+    '/api/assets/asset_top',
   )
   fireEvent.click(within(card).getByTestId('multi-view-main-set_001'))
   expect(within(card).getByRole('img', { name: '旧货码头' })).toHaveAttribute(
@@ -253,14 +169,9 @@ test('布景默认展示多视角并可切换堪景图、俯视图与多视角',
     'src',
     '/api/assets/asset_top',
   )
-  fireEvent.click(within(card).getByTestId('multi-view-derived-set_001'))
-  expect(within(card).getByRole('img', { name: '旧货码头多视角' })).toHaveAttribute(
-    'src',
-    '/api/assets/asset_multi',
-  )
 })
 
-test('挂载时只有主图，派生图出现后自动切到多视角', async () => {
+test('挂载时只有主图，俯视图出现后自动切到俯视图', async () => {
   const fetchFn = makeImageGenFetch([])
   const runtime = {
     ...createTestRuntime(),
@@ -281,11 +192,11 @@ test('挂载时只有主图，派生图出现后自动切到多视角', async ()
 
   act(() => {
     const current = runtime.entityStore.getSet('set_001')!
-    runtime.entityStore.upsertSet({ ...current, multiViewAssetId: 'asset_multi' })
+    runtime.entityStore.upsertSet({ ...current, topViewAssetId: 'asset_top' })
   })
-  expect(await within(card).findByRole('img', { name: '旧货码头多视角' })).toHaveAttribute(
+  expect(await within(card).findByRole('img', { name: '旧货码头俯视图' })).toHaveAttribute(
     'src',
-    '/api/assets/asset_multi',
+    '/api/assets/asset_top',
   )
 })
 
@@ -305,10 +216,6 @@ test('切换到尚未生成的派生视图时显示该视图的空占位，而�
   fireEvent.click(within(card).getByTestId('top-view-derived-set_001'))
   expect(within(card).queryByRole('img')).toBeNull()
   expect(within(card).getByText('俯视图尚未生成')).toBeInTheDocument()
-
-  fireEvent.click(within(card).getByTestId('multi-view-derived-set_001'))
-  expect(within(card).queryByRole('img')).toBeNull()
-  expect(within(card).getByText('多视角尚未生成')).toBeInTheDocument()
 
   fireEvent.click(within(card).getByTestId('multi-view-main-set_001'))
   expect(within(card).getByRole('img', { name: '旧货码头' })).toHaveAttribute(
@@ -340,57 +247,8 @@ test('布景卡片可用键盘打开操作菜单，并从当前视图进入高�
   expect(dialog.getByRole('combobox', { name: '目标图位' })).toHaveTextContent('俯视图')
 })
 
-test('多视角任务失败后重试直接重发派生链，不打开主图弹窗或改写主图', async () => {
-  const posted: Record<string, unknown>[] = []
-  const failedJob = {
-    id: 'job_failed_multi',
-    dramaId: 'dreamloom',
-    provider: 'mock',
-    model: null,
-    status: 'failed',
-    request: {
-      prompt: '旧货码头场景多视角堪景图',
-      mode: 'image_to_image',
-      targetAssetType: 'set_image',
-      refId: 'set_001',
-      referenceAssetIds: ['asset_main'],
-      size: { width: 1024, height: 1024 },
-      n: 1,
-      options: {},
-      binding: { entity: 'set', entityId: 'set_001', field: 'multiViewAssetId' },
-    },
-    assetIds: null,
-    error: { code: 'GENERATION_FAILED', message: '多视角生成失败' },
-    createdAt: 1,
-    updatedAt: 1,
-  }
-  const { runtime } = renderSetsWithImageGen(makeImageGenFetch(posted, [failedJob]))
-  await screen.findByText('旧货码头')
-  const set = runtime.entityStore.getSet('set_001')!
-  act(() => {
-    runtime.entityStore.upsertSet({
-      ...set,
-      imageAssetId: 'asset_main',
-      topViewAssetId: 'asset_top',
-    })
-  })
-  const card = screen.getByTestId('entity-card-set_001')
-  expect(within(card).queryByRole('alert')).toBeNull()
-  const errorDialog = await screen.findByRole('alertdialog')
-  expect(errorDialog).toHaveTextContent('生图失败')
-  expect(errorDialog).toHaveTextContent('多视角生成失败')
-  fireEvent.click(within(errorDialog).getByRole('button', { name: '重试' }))
-  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
-  expect(screen.queryByRole('dialog')).toBeNull()
-  await waitFor(() => expect(posted).toHaveLength(1))
-  expect(posted[0]).toEqual({ entityId: 'set_001', kind: 'multi_view' })
-  expect(runtime.entityStore.getSet('set_001')?.imageAssetId).toBe('asset_main')
-  expect(posted).toHaveLength(1)
-})
-
 test.each([
   ['俯视图', '重抽俯视图', 'top_view'],
-  ['多视角', '重抽多视角', 'multi_view'],
 ])('%s重抽直接生成，不再二次确认', async (view, action, kind) => {
   const posted: Record<string, unknown>[] = []
   const { runtime } = renderSetsWithImageGen(makeImageGenFetch(posted))
@@ -410,122 +268,6 @@ test.each([
   expect(screen.queryByRole('alertdialog')).toBeNull()
   await waitFor(() => expect(posted).toHaveLength(1))
   expect(posted).toEqual([{ entityId: 'set_001', kind }])
-})
-
-test('删除多视角保留主图并退回主图视图', async () => {
-  const { runtime } = renderSetsWithImageGen(makeImageGenFetch([]))
-  await screen.findByText('旧货码头')
-  const set = runtime.entityStore.getSet('set_001')!
-  act(() => {
-    runtime.entityStore.upsertSet({
-      ...set,
-      imageAssetId: 'asset_main',
-      multiViewAssetId: 'asset_multi',
-    })
-  })
-  const card = screen.getByTestId('entity-card-set_001')
-  const firstDialog = await requestImageDeletion(card, '删除多视角')
-  await userEvent.click(firstDialog.getByRole('button', { name: '取消' }))
-  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
-  expect(runtime.entityStore.getSet('set_001')?.multiViewAssetId).toBe('asset_multi')
-  const dialog = await requestImageDeletion(card, '删除多视角')
-  await userEvent.click(dialog.getByRole('button', { name: '删除' }))
-  await waitFor(() => {
-    const next = runtime.entityStore.getSet('set_001')
-    expect(next?.imageAssetId).toBe('asset_main')
-    expect(next?.multiViewAssetId).toBeUndefined()
-  })
-  expect(await within(card).findByRole('img', { name: '旧货码头' })).toHaveAttribute(
-    'src',
-    '/api/assets/asset_main',
-  )
-})
-
-test('布景全屏预览从当前显示的多视角开始', async () => {
-  const { runtime } = renderSetsWithImageGen(makeImageGenFetch([]))
-  await screen.findByText('旧货码头')
-  const set = runtime.entityStore.getSet('set_001')!
-  act(() => {
-    runtime.entityStore.upsertSet({
-      ...set,
-      imageAssetId: 'asset_main',
-      multiViewAssetId: 'asset_multi',
-    })
-  })
-  const card = screen.getByTestId('entity-card-set_001')
-  await within(card).findByRole('img', { name: '旧货码头多视角' })
-  fireEvent.click(within(card).getByRole('button', { name: '预览图片' }))
-  const preview = await screen.findByTestId('image-preview-overlay')
-  expect(within(preview).getByRole('img', { name: '旧货码头多视角' })).toHaveAttribute(
-    'src',
-    '/api/assets/asset_multi',
-  )
-  expect(within(preview).getByRole('button', { name: '下一张图片' })).toBeDisabled()
-  fireEvent.click(within(preview).getByRole('button', { name: '上一张图片' }))
-  expect(within(preview).getByRole('img', { name: '旧货码头' })).toHaveAttribute(
-    'src',
-    '/api/assets/asset_main',
-  )
-})
-
-test('布景主图预览可点击下一张查看多视角', async () => {
-  const { runtime } = renderSetsWithImageGen(makeImageGenFetch([]))
-  await screen.findByText('旧货码头')
-  const set = runtime.entityStore.getSet('set_001')!
-  act(() => {
-    runtime.entityStore.upsertSet({
-      ...set,
-      imageAssetId: 'asset_main',
-      multiViewAssetId: 'asset_multi',
-    })
-  })
-  const card = screen.getByTestId('entity-card-set_001')
-  fireEvent.click(await within(card).findByTestId('multi-view-main-set_001'))
-  fireEvent.click(within(card).getByRole('button', { name: '预览图片' }))
-  const preview = await screen.findByTestId('image-preview-overlay')
-  expect(within(preview).getByRole('img', { name: '旧货码头' })).toHaveAttribute(
-    'src',
-    '/api/assets/asset_main',
-  )
-  const next = within(preview).getByRole('button', { name: '下一张图片' })
-  expect(next).toBeEnabled()
-  fireEvent.click(next)
-  expect(within(preview).getByRole('img', { name: '旧货码头多视角' })).toHaveAttribute(
-    'src',
-    '/api/assets/asset_multi',
-  )
-  expect(next).toBeDisabled()
-})
-
-test('布景多视角可直接上传并保留主图', async () => {
-  const { runtime } = renderSetsWithImageGen(makeImageGenFetch([]))
-  await screen.findByText('旧货码头')
-  const set = runtime.entityStore.getSet('set_001')!
-  act(() => {
-    runtime.entityStore.upsertSet({ ...set, imageAssetId: 'asset_main' })
-  })
-  const uploadSpy = vi.spyOn(runtime.assetStore, 'upload')
-  const file = new File(['png-bytes'], 'multi.png', { type: 'image/png' })
-  const card = screen.getByTestId('entity-card-set_001')
-  await userEvent.click(within(card).getByRole('tab', { name: '多视角' }))
-  const input = within(card).getByTestId('multi-view-input-set_001')
-  const openFilePicker = vi.spyOn(input, 'click')
-  const menu = await openImageActions(card)
-  await userEvent.click(menu.getByRole('menuitem', { name: '上传多视角' }))
-  expect(openFilePicker).toHaveBeenCalledOnce()
-  fireEvent.change(input, {
-    target: { files: [file] },
-  })
-  await waitFor(() => {
-    const next = runtime.entityStore.getSet('set_001')
-    expect(next?.imageAssetId).toBe('asset_main')
-    expect(next?.multiViewAssetId).toBe('asset_test')
-  })
-  expect(uploadSpy).toHaveBeenCalledWith(file, 'set_image')
-  expect(await screen.findByRole('img', { name: '旧货码头多视角' })).toHaveAttribute(
-    'src',
-    '/api/assets/asset_test',
-  )
 })
 
 test('俯视图上传替换保留主图并清除旧多视角', async () => {
@@ -558,9 +300,10 @@ test.each([
   ['布景总览', <SetsView />],
   ['布景卡片', <EntityCardById kind="set" setId={'set_001' as SetId} />],
 ] as const)('%s 首次上传或重复选择同一俯视图保留多视角，更换俯视图后清除多视角', async (_label, view) => {
-  const { runtime } = renderWithRuntime(view)
+  const runtime = { ...createTestRuntime(), imageGen: { baseUrl: '/api', dramaId: 'dreamloom', fetchFn: makeImageGenFetch([]) } }
   const set = runtime.entityStore.getSet('set_001')!
-  act(() => runtime.entityStore.upsertSet({ ...set, imageAssetId: 'scout', multiViewAssetId: 'multi' }))
+  runtime.entityStore.upsertSet({ ...set, imageAssetId: 'scout', multiViewAssetId: 'multi' })
+  render(<AppRuntimeContext.Provider value={runtime}>{view}</AppRuntimeContext.Provider>)
   const input = await screen.findByTestId('top-view-input-set_001')
   const upload = vi.spyOn(runtime.assetStore, 'upload')
   for (const [assetId, expectedMulti] of [['top', 'multi'], ['top', 'multi'], ['another-top', undefined]] as const) {
@@ -635,7 +378,7 @@ test('删除布景主图时一并清除俯视图和多视角，避免遗留不�
   const card = screen.getByTestId('entity-card-set_001')
   fireEvent.click(within(card).getByTestId('multi-view-main-set_001'))
   const dialog = await requestImageDeletion(card, '删除堪景图')
-  expect(dialog.getByText('删除堪景图也会移除这张卡片的俯视图和多视角。')).toBeVisible()
+  expect(dialog.getByText('删除堪景图也会移除由它派生的视图。')).toBeVisible()
   expect(runtime.entityStore.getSet('set_001')?.imageAssetId).toBe('asset_main')
   await userEvent.click(dialog.getByRole('button', { name: '删除' }))
   await waitFor(() => {
@@ -697,7 +440,6 @@ test('布景生成时仍可切换视图，生成按钮与菜单中的图像操�
   for (const [view, actionId] of [
     ['堪景图', 'gen-image-set_001'],
     ['俯视图', 'gen-top-view-set_001'],
-    ['多视角', 'gen-multi-view-set_001'],
   ] as const) {
     fireEvent.click(within(card).getByRole('tab', { name: view }))
     expect(within(card).getByTestId(actionId)).toBeDisabled()
@@ -732,9 +474,8 @@ test('总览展示布景卡片与统计徽章，新建布景保存后才出现�
   expect(screen.getAllByText('暂无布景描述…').length).toBeGreaterThan(0)
   // 布景空图占位不显示边框。
   const card = screen.getByTestId('entity-card-set_001')
-  const placeholder = card.querySelector('[data-placeholder-variant="icon"]')
-  expect(placeholder).toBeInTheDocument()
-  expect(placeholder).not.toHaveClass('border-dashed')
+  fireEvent.click(within(card).getByRole('tab', { name: '3D 场景' }))
+  expect(within(card).getByText('尚未绑定场景')).toBeInTheDocument()
 
   fireEvent.click(screen.getByRole('button', { name: '新建布景' }))
   const drawer = await screen.findByTestId('entity-edit-drawer')
@@ -764,11 +505,13 @@ test('取消新建布景不会创建空白卡片', async () => {
   expect(container.querySelectorAll('[data-testid^="entity-card-"]')).toHaveLength(2)
 })
 
-test('无图布景显示占位图标，上传主图后自动替换', async () => {
+test('无图布景显示场景绑定入口，上传主图后可查看堪景图', async () => {
   const { runtime } = renderWithRuntime(<SetsView />)
   await screen.findByText('旧货码头')
   const card = screen.getByTestId('entity-card-set_001')
-  expect(card.querySelector('[data-placeholder-variant="icon"] svg[aria-hidden="true"]')).toBeInTheDocument()
+  fireEvent.click(within(card).getByRole('tab', { name: '3D 场景' }))
+  expect(within(card).getByText('尚未绑定场景')).toBeInTheDocument()
+  fireEvent.click(within(card).getByRole('tab', { name: '布景信息' }))
   expect(within(card).queryByText('上传堪景图')).not.toBeInTheDocument()
 
   fireEvent.change(screen.getByTestId('avatar-input-set_001'), {
@@ -777,7 +520,6 @@ test('无图布景显示占位图标，上传主图后自动替换', async () =>
   await waitFor(() => {
     expect(runtime.entityStore.getSet('set_001')?.imageAssetId).toBe('asset_test')
   })
-  expect(card.querySelector('[data-placeholder-variant="icon"]')).not.toBeInTheDocument()
   expect(await within(card).findByRole('img', { name: '旧货码头' })).toHaveAttribute(
     'src',
     '/api/assets/asset_test',
@@ -813,7 +555,8 @@ test('上传替换布景主图时清除旧俯视图与多视角', async () => {
   // 未上传的茶馆后门仍显示占位图标。
   const chaguanCard = screen.getByTestId('entity-card-set_002')
   expect(within(chaguanCard).queryByRole('img', { name: '茶馆后门' })).not.toBeInTheDocument()
-  expect(chaguanCard.querySelector('[data-placeholder-variant="icon"] svg[aria-hidden="true"]')).toBeInTheDocument()
+  fireEvent.click(within(chaguanCard).getByRole('tab', { name: '3D 场景' }))
+  expect(within(chaguanCard).getByText('尚未绑定场景')).toBeInTheDocument()
 })
 
 test('编辑按钮打开布景抽屉，分组字段可编辑并保存', async () => {

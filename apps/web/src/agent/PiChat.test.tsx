@@ -418,7 +418,7 @@ describe('PiChat', () => {
     fireEvent.click(screen.getByRole('button', { name: '完成' }))
     await waitFor(() => expect(screen.getByTestId('agent-header-avatar')).toHaveAttribute('data-avatar-id', 'agent-05'))
     fireEvent.click(screen.getByRole('button', { name: '关闭' }))
-    expect(screen.getByTestId('agent-chat-avatar')).toHaveAttribute('data-avatar-id', 'agent-05')
+    expect(await screen.findByTestId('agent-chat-avatar')).toHaveAttribute('data-avatar-id', 'agent-05')
     expect(profile).toEqual({ name: '故事伙伴', avatarId: 'agent-05' })
   })
 
@@ -582,18 +582,17 @@ describe('PiChat', () => {
     const composer = await screen.findByPlaceholderText(/让梦马帮你/)
     fireEvent.change(composer, { target: { value: '留在剧本讨论' } })
     fireEvent.keyDown(composer, { key: 'Enter' })
-    expect(within(screen.getByRole('region', { name: '消息队列' })).getByText('留在剧本讨论')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '取消排队：留在剧本讨论' })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '会话历史' }))
     fireEvent.click(within(await screen.findByTestId('pi-session-s2')).getByRole('button', { name: '自动分镜' }))
     await screen.findByRole('button', { name: '发送' })
-    expect(screen.queryByRole('region', { name: '消息队列' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '取消排队：留在剧本讨论' })).toBeNull()
     expect(requests).toHaveLength(0)
 
     fireEvent.click(screen.getByRole('button', { name: '会话历史' }))
     fireEvent.click(within(await screen.findByTestId('pi-session-s1')).getByRole('button', { name: '剧本讨论' }))
-    const queue = await screen.findByRole('region', { name: '消息队列' })
-    expect(within(queue).getByText('留在剧本讨论')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: '取消排队：留在剧本讨论' })).toBeInTheDocument()
     expect(requests).toHaveLength(0)
 
     running = false

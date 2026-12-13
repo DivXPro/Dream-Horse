@@ -1030,7 +1030,7 @@ describe('ChatPanel', () => {
     await screen.findByText(/我是梦马/)
     typeAndSend('执行两个步骤')
     await findAssistantText('自动恢复的内容')
-    expect(screen.getByText('上一步已经完成')).toBeInTheDocument()
+    expect(await findAssistantText('上一步已经完成')).toBeInTheDocument()
     expect(screen.queryByText('被中断的内容')).toBeNull()
   })
 

@@ -68,7 +68,6 @@ test.each([
   ['角色定妆照', 'character', 'character_001', ['服化道'], 'three', 'character_styling', 'lookAsset', 'three_view'],
   ['堪景图', 'set', 'set_001', ['multi-view-main-set_001'], 'scout', 'set_image', 'imageAssetId', undefined],
   ['俯视图', 'set', 'set_001', ['top-view-derived-set_001'], 'top', 'set_image', 'topViewAssetId', undefined],
-  ['多视角图', 'set', 'set_001', ['multi-view-derived-set_001'], 'multi', 'set_image', 'multiViewAssetId', undefined],
   ['道具设定图', 'prop', 'prop_001', [], 'prop', 'prop_image', 'imageAssetId', undefined],
 ] as const)('局部重绘提交当前的%s', async (_label, entity, entityId, tabs, assetId, targetAssetType, field, lookAssetRole) => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)

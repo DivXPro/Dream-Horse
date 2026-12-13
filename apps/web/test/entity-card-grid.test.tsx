@@ -129,13 +129,12 @@ describe('EntityCardGrid 生图/上传互斥', () => {
     expect(onDeleteImage).toHaveBeenCalledOnce()
   })
 
-  test('布景三种视图的图片和生图遮罩共用圆角容器', () => {
+  test('布景堪景图和俯视图的图片和生图遮罩共用圆角容器', () => {
     const item = makeItem({
       id: 'set_1',
       name: '码头',
       imageUrl: '/scout.png',
       topView: { imageUrl: '/top.png' },
-      multiView: { imageUrl: '/multi.png' },
       gen: { state: RUNNING, onGenerate: () => {} },
     })
     render(<EntityCardGrid items={[item]} onEdit={() => {}} onUpload={() => {}} />)
@@ -143,7 +142,6 @@ describe('EntityCardGrid 生图/上传互斥', () => {
     for (const [label, image] of [
       ['堪景图', '/scout.png'],
       ['俯视图', '/top.png'],
-      ['多视角', '/multi.png'],
     ]) {
       fireEvent.click(screen.getByRole('tab', { name: label }))
       const overlay = screen.getByTestId('media-busy')

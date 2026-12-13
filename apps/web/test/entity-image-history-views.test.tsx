@@ -14,7 +14,6 @@ const cases = [
   { kind: 'character', id: 'character_001', slot: 'character_three_view', tabs: ['服化道'] },
   { kind: 'set', id: 'set_001', slot: 'set_scout', tabs: ['multi-view-main-set_001'] },
   { kind: 'set', id: 'set_001', slot: 'set_top_view', tabs: ['top-view-derived-set_001'] },
-  { kind: 'set', id: 'set_001', slot: 'set_multi_view', tabs: ['multi-view-derived-set_001'] },
   { kind: 'prop', id: 'prop_001', slot: 'prop', tabs: [] },
 ] as const
 
