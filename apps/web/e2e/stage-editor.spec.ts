@@ -1,7 +1,7 @@
 import { createReadStream } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import type { APIRequestContext, Locator, Page } from '@playwright/test'
-import type { ModelEntry } from '@dreamerbird/camera-studio'
+import type { ModelEntry } from '@dreamerbird/workbench'
 import type { ObjectAddressKey, OnDiskState, SheetId } from '@dreamerbird/core'
 import { registerStageSourceDrama, writeStageFixtures } from './fixtures/stage-fixtures'
 

@@ -69,7 +69,6 @@ describe('electron-builder config', () => {
       'dist/main.cjs',
       'dist/agent-worker.cjs',
       'dist/camera-preload.cjs',
-      'dist/forma-worker.cjs',
       '**/*.node',
       '**/pdfjs-dist/**',
       '**/loro-crdt/**',
@@ -83,7 +82,7 @@ describe('electron-builder config', () => {
 
   it('packages the main bundle, manifest, native shadow copy and prod node_modules', () => {
     const files = builder.files as string[]
-    for (const entry of ['dist/main.cjs', 'dist/agent-worker.cjs', 'dist/camera-preload.cjs', 'dist/forma-worker.cjs', 'package.json', 'native/**', 'node_modules/**']) {
+    for (const entry of ['dist/main.cjs', 'dist/agent-worker.cjs', 'dist/camera-preload.cjs', 'package.json', 'native/**', 'node_modules/**']) {
       expect(files).toContain(entry)
     }
   })

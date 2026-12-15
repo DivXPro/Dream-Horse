@@ -23,10 +23,9 @@ const readLockfileSource = (): string =>
   readFileSync(join(webRoot, '..', '..', 'pnpm-lock.yaml'), 'utf8')
 
 const DIRECT_DREAMERBIRD_DEPS = [
-  '@dreamerbird/camera-studio',
+  '@dreamerbird/workbench',
   '@dreamerbird/core',
   '@dreamerbird/r3f',
-  '@dreamerbird/studio',
 ]
 
 describe('reproducible build', () => {
@@ -62,16 +61,16 @@ describe('reproducible build', () => {
   })
 
   it.each(['library-source', 'scene-sync', 'contract-tests'])(
-    'resolves the @dreamerbird/camera-studio/%s subpath from dist',
+    'resolves the @dreamerbird/workbench/%s subpath from dist',
     (name) => {
-      expect(() => requireFromWeb.resolve(`@dreamerbird/camera-studio/${name}`)).not.toThrow()
+      expect(() => requireFromWeb.resolve(`@dreamerbird/workbench/${name}`)).not.toThrow()
     },
   )
 
   it.each(['draco_encoder.wasm', 'draco_decoder_gltf.wasm'])(
     'serves %s from the same Draco release as the camera-studio glue',
     (name) => {
-      const requireFromCamera = createRequire(requireFromWeb.resolve('@dreamerbird/camera-studio'))
+      const requireFromCamera = createRequire(requireFromWeb.resolve('@dreamerbird/workbench'))
       const bundled = readFileSync(requireFromCamera.resolve(`draco3dgltf/${name}`))
       expect(readFileSync(join(webRoot, 'public/draco', name)).equals(bundled)).toBe(true)
     },

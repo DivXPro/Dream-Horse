@@ -1,10 +1,10 @@
 import { useMemo, useSyncExternalStore } from 'react'
 import type {
-  CameraStudioApi,
+  WorkbenchApi,
   LibraryEntry,
   SceneObjectId,
   SceneObjectSummary,
-} from '@dreamerbird/camera-studio'
+} from '@dreamerbird/workbench'
 
 export type CameraStudioSnapshot = {
   ready: boolean
@@ -17,7 +17,7 @@ export type CameraStudioSnapshot = {
   refresh: () => Promise<void>
 }
 
-export function useCameraStudioSnapshot(api: CameraStudioApi | undefined): CameraStudioSnapshot {
+export function useCameraStudioSnapshot(api: WorkbenchApi | undefined): CameraStudioSnapshot {
   const store = useMemo(() => {
     let snapshot: CameraStudioSnapshot = {
       ready: false,

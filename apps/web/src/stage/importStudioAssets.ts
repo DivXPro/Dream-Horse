@@ -4,7 +4,7 @@ import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js'
 import { bakeMetricScale, cloneBoneTree, stripInvalidTextures } from '@camera-sdk/assetLibrary/exportGLB'
 import { measureMixamoCalibration } from '@camera-sdk/assetLibrary/mixamoScale'
 import { hashBytes } from '@camera-sdk/assetLibrary/hash'
-import type { WritableLibrarySource } from '@dreamerbird/camera-studio'
+import type { WritableLibrarySource } from '@dreamerbird/workbench'
 import type { AssetKind, StudioAsset } from './studioAssets.js'
 
 export async function storeAsset(source: WritableLibrarySource, asset: StudioAsset, glb?: ArrayBuffer) {

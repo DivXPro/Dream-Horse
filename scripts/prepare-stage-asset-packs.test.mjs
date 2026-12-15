@@ -126,13 +126,13 @@ test('includes generated body thumbnails and existing hand thumbnails in pose re
   try {
     const thumbs = join(root, 'thumbs')
     mkdirSync(thumbs)
-    const source = readFileSync(new URL('../apps/web/node_modules/@dreamerbird/camera-studio/dist/assetLibrary/seedPoses.js', import.meta.url))
+    const source = readFileSync(new URL('../apps/web/node_modules/@dreamerbird/workbench/dist/scene/assetLibrary/seedPoses.js', import.meta.url))
     const { seedPoses } = await import(`data:text/javascript;base64,${source.toString('base64')}`)
     for (const pose of seedPoses) writeFileSync(join(thumbs, `${pose.key}.png`), `preview-${pose.key}`)
     const output = join(root, 'packs')
     const catalog = await prepareStageAssetPacks(output, '1.4.0', 'all', { thumbnailDirectory: thumbs })
     const requireFromWeb = createRequire(new URL('../apps/web/package.json', import.meta.url))
-    const studioRoot = join(dirname(requireFromWeb.resolve('@dreamerbird/camera-studio')), '..')
+    const studioRoot = join(dirname(requireFromWeb.resolve('@dreamerbird/workbench')), '..')
     for (const pack of catalog.packs) {
       for (const category of pack.categories) {
         const payload = JSON.parse(gunzipSync(readFileSync(join(output, 'releases', `${pack.id}-v1.4.0`, category.asset))))

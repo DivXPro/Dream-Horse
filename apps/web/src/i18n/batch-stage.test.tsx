@@ -12,7 +12,7 @@ import { SceneTreePanel } from '../stage/components/SceneTreePanel.js'
 import { DreamLoomModelPicker } from '../stage/components/ModelPicker.js'
 import { UiError } from './ui-error.js'
 import type { ComponentProps } from 'react'
-import type { CameraStudioApi, MaterialSlot } from '@dreamerbird/camera-studio'
+import type { WorkbenchApi, MaterialSlot } from '@dreamerbird/workbench'
 
 function interpolationVars(template: string): string[] {
   return [...template.matchAll(/\{\{\s*(\w+)\s*\}\}/g)].map((match) => match[1]!).sort()
@@ -53,7 +53,7 @@ function stageFetchStub(): typeof fetch {
   }) as typeof fetch
 }
 
-const noopApi = {} as CameraStudioApi
+const noopApi = {} as WorkbenchApi
 
 const materialSlot = (over: Partial<MaterialSlot> = {}): MaterialSlot =>
   ({
@@ -137,7 +137,7 @@ describe('batch B5b stage i18n', () => {
       materials: {
         list: async () => [materialSlot()],
       },
-    } as unknown as CameraStudioApi
+    } as unknown as WorkbenchApi
     render(
       <MaterialPanel api={api} objectId="object_1" storage={{} as never} version={0} />,
     )

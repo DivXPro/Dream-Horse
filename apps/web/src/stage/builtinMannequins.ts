@@ -1,4 +1,4 @@
-import type { ModelEntry } from '@dreamerbird/camera-studio'
+import type { ModelEntry } from '@dreamerbird/workbench'
 
 export const mannequinRig = 'rig-16a71e249f45355b'
 export const legacyMannequinRig = 'rig-79f898d7e6778970'

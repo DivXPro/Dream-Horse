@@ -31,7 +31,7 @@ it.each([
     return new GLTFLoader().parseAsync(new Uint8Array(bytes).buffer, '')
   }
   const [motion, original, intermediate, roundtrip] = await Promise.all([
-    load(`node_modules/@dreamerbird/camera-studio/assets/animations/${motionName}.glb`),
+    load(`node_modules/@dreamerbird/workbench/assets/animations/${motionName}.glb`),
     load('public/mannequins/manny-mixamo.glb'),
     load('public/mannequins/manny.glb'),
     load('public/mannequins/manny-mixamo.glb'),
@@ -100,7 +100,7 @@ it.each([
 }, 30000)
 
 it('converts a real Mixamo animation onto Manny and Quinn', async () => {
-  const motionBytes = await readFile(resolve(process.cwd(), 'node_modules/@dreamerbird/camera-studio/assets/animations/Mixamo Start Walking.glb'))
+  const motionBytes = await readFile(resolve(process.cwd(), 'node_modules/@dreamerbird/workbench/assets/animations/Mixamo Start Walking.glb'))
   const motion = await new GLTFLoader().parseAsync(new Uint8Array(motionBytes).buffer, '')
   const source = fromThreeHierarchy(motion.scene, 0.01)
   const clip = fromThreeAnimation(motion.animations[0]!, source, 0.01)
@@ -165,7 +165,7 @@ it('converts a real Mixamo animation onto Manny and Quinn', async () => {
 })
 
 it('writes a playable GLB from real Mixamo animation and Manny assets', async () => {
-  const motionBytes = await readFile(resolve(process.cwd(), 'node_modules/@dreamerbird/camera-studio/assets/animations/Mixamo Start Walking.glb'))
+  const motionBytes = await readFile(resolve(process.cwd(), 'node_modules/@dreamerbird/workbench/assets/animations/Mixamo Start Walking.glb'))
   const targetBytes = await readFile(resolve(process.cwd(), 'public/mannequins/manny.glb'))
   const motion = decodeGlb(motionBytes)
   const target = decodeGlb(targetBytes)

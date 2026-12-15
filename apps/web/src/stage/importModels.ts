@@ -1,4 +1,4 @@
-import { importModelFiles } from '@dreamerbird/camera-studio'
+import { importModelFiles } from '@dreamerbird/workbench'
 
 export const MODEL_IMPORT_ACCEPT = '.glb,.gltf,.fbx,.bin,image/*'
 

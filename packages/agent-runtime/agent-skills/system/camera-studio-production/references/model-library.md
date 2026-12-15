@@ -25,6 +25,6 @@ Agent 调用 `list_camera_studio_resources` 时，使用 `kind: "model"`，按�
 
 高精度雕刻、PBR 贴图、UV、蒙皮或形变目标在建模工具里制作后优先导出 GLB。`assets.saveModel` 和 `build-model.mjs` 属于上游 Theatre 的 HTTP 工具链。DreamLoom 通过模型选择器接收外部自制资产。
 
-## 用 Forma 制作原创静态模型
+## 原生模型入库
 
-桌面端已提供 `create_camera_studio_forma_model` 时，用 `load_agent_skill` 读取 `forma`。为一件可独立摆放的物品写脚本，首次调用将模型入库并摆放一个实例。同款物件逐件用返回的 `assetId` 调用 `edit_camera_studio_stage` 的 `placeModel`，为每个实例传入其 `name` 和位置。
+按[原生建模与入库](scene-pipe.md)先创建可编辑模型，再用 `bakeModel` 保存静态 GLB。使用返回的 `assetId` 在本剧目其他场景复用。

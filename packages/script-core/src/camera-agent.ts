@@ -95,14 +95,22 @@ const createPath = z.object({
 }).strict()
 const createCustomPath = z.object({ type: z.literal('createCustomPath'), points: z.array(vector).min(2).max(100).describe('Path-local points in meters. The path origin is chosen automatically.'), closed: z.boolean() }).strict()
 const bindPath = z.object({ type: z.literal('bindPath'), objectId: modelId, pathId, orient: z.boolean(),
-  offset: z.number().finite().min(-100).max(100).describe('Path progress offset in percentage points.').optional(),
   influence: z.number().finite().min(0).max(1).describe('Path influence weight.').optional(), tilt: z.boolean().optional() }).strict()
+const progressCurve = z.array(z.object({
+  time: z.number().min(0).max(1), value: z.number().finite(),
+  interpolation: z.enum(['linear', 'hold', 'bezier']),
+  handles: z.tuple([z.number(), z.number(), z.number(), z.number()]).optional(),
+}).strict())
+const setRootMotion = z.object({
+  type: z.literal('setRootMotion'), objectId: modelId, clipId: resourceId,
+  mode: z.enum(['auto', 'inPlace', 'apply', 'original']),
+  synchronization: z.enum(['manual', 'speed', 'distance']).optional(),
+}).strict()
 const insertPathClip = z.object({ type: z.literal('insertPathClip'), objectId: modelId, pathId,
-  startMs: milliseconds, durationMs: milliseconds.positive(), orient: z.boolean().nullable().optional() }).strict()
+  startMs: milliseconds, durationMs: milliseconds.positive(), orient: z.boolean().nullable().optional(), progressCurve: progressCurve.optional() }).strict()
 const updatePathClip = z.object({ type: z.literal('updatePathClip'), objectId: modelId, clipId: resourceId,
-  pathId: pathId.optional(), startMs: milliseconds.optional(), durationMs: milliseconds.positive().optional(), orient: z.boolean().nullable().optional() }).strict()
+  pathId: pathId.optional(), startMs: milliseconds.optional(), durationMs: milliseconds.positive().optional(), orient: z.boolean().nullable().optional(), progressCurve: progressCurve.optional() }).strict()
 const removePathClip = z.object({ type: z.literal('removePathClip'), objectId: modelId, clipId: resourceId }).strict()
-const setPathKeyframe = z.object({ type: z.literal('setPathKeyframe'), objectId: modelId, timeSeconds: seconds, progress }).strict()
 const applyAnimation = z.object({ type: z.literal('applyAnimation'), objectId: modelId, assetId: resourceId }).strict()
 const stripTiming = {
   startMs: milliseconds, sourceInMs: milliseconds, sourceOutMs: milliseconds,
@@ -176,9 +184,28 @@ const seekTimeline = z.object({ type: z.literal('seekTimeline'), timeSeconds: se
 const previewInput = z.object({ sceneId, cameraId: cameraId.optional(), view: previewView.optional(), timesMs: previewTimes.optional() }).strict()
 const hasOnePreviewCamera = ({ cameraId, view }: z.infer<typeof previewInput>) => !cameraId || !view
 
+const bakeModel = z.object({
+  type: z.literal('bakeModel'), objectId: modelId, name: stageName.trim().min(1),
+  frame: z.number().int().nonnegative().safe(),
+}).strict()
+const editModifiers = z.object({
+  type: z.literal('editModifiers'), objectId: modelId, expectedInputHash: resourceId,
+  ops: z.array(z.discriminatedUnion('op', [
+    z.object({ op: z.literal('setParam'), id: resourceId, field: resourceId,
+      value: z.union([z.string().max(8192), z.number().finite(), z.boolean()]) }).strict(),
+    z.object({ op: z.literal('setEnabled'), id: resourceId, enabled: z.boolean() }).strict(),
+    z.object({ op: z.literal('move'), id: resourceId, direction: z.union([z.literal(-1), z.literal(1)]) }).strict(),
+    z.object({ op: z.literal('remove'), id: resourceId }).strict(),
+  ])).min(1).max(32),
+}).strict()
+const meshStats = z.object({ vertices: revision, triangles: revision, edges: revision, faces: revision }).strict()
+const pipeScript = z.string().min(1).max(32768)
+const pipePlan = { steps: z.number().int().min(0).max(128), assetIds: z.array(resourceId) }
 const stageOperation = z.discriminatedUnion('type', [
+  bakeModel, editModifiers,
+  z.object({ type: z.literal('executePipe'), script: pipeScript }).strict(),
   placeModel, placePrimitive, transformModel, deleteObject, renameObject, createGroup, updateGroup, deleteGroup, transformGroup,
-  createPath, createCustomPath, bindPath, insertPathClip, updatePathClip, removePathClip, setPathKeyframe, applyAnimation, createAnimationTrack, removeAnimationTrack,
+  createPath, createCustomPath, bindPath, insertPathClip, updatePathClip, removePathClip, setRootMotion, applyAnimation, createAnimationTrack, removeAnimationTrack,
   insertAnimationClip, updateAnimationClip, moveAnimationClip, removeAnimationClip, applyPose, applyCustomPose, adjustPose,
   setActionKeyframe, moveActionKeyframe, deleteActionKeyframe, bindCameraPath, unbindCameraPath, setCameraPathKeyframe,
   extendTimeline, seekTimeline,
@@ -193,6 +220,8 @@ const stageOperation = z.discriminatedUnion('type', [
 })
 
 export const cameraAgentInputs = {
+  inspectModel: z.object({ sceneId, objectId: modelId }).strict(),
+  validatePipe: z.object({ sceneId, script: pipeScript }).strict(),
   inspect: z.object({ sceneId: sceneId.optional() }).strict(),
   getAction: z.object({ sceneId, objectId: modelId, clipId: resourceId, channel: actionChannel.optional(), timeMs: milliseconds.optional() }).strict(),
   getCameraPath: z.object({ sceneId, objectId: cameraId }).strict(),
@@ -207,11 +236,6 @@ export const cameraAgentInputs = {
     timesSeconds: z.array(seconds).min(1).max(8).refine((times) => times.every((time, i) => i === 0 || time > times[i - 1]!), 'Times must be strictly increasing').optional().describe('For animationFrames, source animation times in seconds.'),
   }).strict(),
   editStage: z.object({ sceneId, expectedRevision: revision, operation: stageOperation }).strict(),
-  createFormaModel: z.object({
-    sceneId, expectedRevision: revision, position: vector,
-    name: stageName.trim().min(1).regex(/^[^\u0000-\u001f\u007f]+$/),
-    script: z.string().trim().min(1).max(32_768),
-  }).strict(),
   openProductionStage: cameraProductionDestinationSchema.extend({ name: stageName }),
   openStage: z.object({ sceneId }).strict(),
   createCamera: z.object({
@@ -238,13 +262,14 @@ export const cameraAgentInputs = {
 } as const
 
 const command = z.discriminatedUnion('type', [
+  cameraAgentInputs.inspectModel.extend({ type: z.literal('inspectModel') }),
+  cameraAgentInputs.validatePipe.extend({ type: z.literal('validatePipe') }),
   cameraAgentInputs.inspect.extend({ type: z.literal('inspect') }),
   cameraAgentInputs.getAction.extend({ type: z.literal('getAction') }),
   cameraAgentInputs.getCameraPath.extend({ type: z.literal('getCameraPath') }),
   cameraAgentInputs.measureSeatContact.extend({ type: z.literal('measureSeatContact') }),
   cameraAgentInputs.listResources.extend({ type: z.literal('listResources') }),
   cameraAgentInputs.editStage.extend({ type: z.literal('editStage') }),
-  cameraAgentInputs.createFormaModel.extend({ type: z.literal('createFormaModel') }),
   cameraAgentInputs.openProductionStage.extend({ type: z.literal('openProductionStage') }),
   cameraAgentInputs.openStage.extend({ type: z.literal('openStage') }),
   cameraAgentInputs.createCamera.extend({ type: z.literal('createCamera') }),
@@ -284,6 +309,10 @@ const fileName = z.string().min(1).max(255)
   .regex(/^[^/\\\u0000-\u001f\u007f]+$/).refine((name) => name !== '.' && name !== '..')
 
 const result = z.union([
+  z.object({ type: z.literal('inspectModel'), sceneId, objectId: modelId, revision, inputHash: resourceId, stats: meshStats,
+    modifiers: z.array(z.object({ id: resourceId, kind: resourceId, enabled: z.boolean(), code: z.string().max(8192).optional() }).strict()),
+  }).strict(),
+  z.object({ type: z.literal('validatePipe'), sceneId, revision, ...pipePlan }).strict(),
   z.object({ type: z.literal('getAction'), sceneId, objectId: modelId, clipId: resourceId,
     actionId: resourceId.nullable(), durationMs: milliseconds, sourceInMs: milliseconds, sourceOutMs: milliseconds,
     referenceCount: z.number().int().nonnegative(), canApplyToAll: z.boolean(), availableChannels: z.array(actionChannel),
@@ -327,9 +356,9 @@ const result = z.union([
       id: resourceId, label: z.string().max(255), rig: resourceId.optional(),
       durationSeconds: seconds.optional(), closed: z.boolean().optional(), bones: poseBones.optional(),
       position: vector.optional(), quaternion: ikQuaternion.optional(), canRotate: z.boolean().optional(),
-      clips: z.array(z.object({ id: resourceId, assetId: resourceId, ...stripTiming }).strict()).optional(),
+      clips: z.array(z.object({ id: resourceId, assetId: resourceId, ...stripTiming, rootMotionMode: setRootMotion.shape.mode.optional() }).strict()).optional(),
       pathId: z.string().regex(/^path:[^\u0000-\u001f\u007f]{1,248}$/).nullable().optional(),
-      startMs: milliseconds.optional(), durationMs: milliseconds.positive().optional(), orient: z.boolean().nullable().optional(),
+      startMs: milliseconds.optional(), durationMs: milliseconds.positive().optional(), orient: z.boolean().nullable().optional(), progressCurve: progressCurve.optional(),
       parentId: resourceId.optional(),
       samples: z.array(z.object({ timeSeconds: seconds, position: vector, quaternion: ikQuaternion, scale: vector }).strict()).max(8).optional(),
     }).strict()).max(32),
@@ -339,10 +368,14 @@ const result = z.union([
   z.object({
     type: z.literal('editStage'), sceneId, revision,
     operation: z.discriminatedUnion('type', [
+      bakeModel.extend({ assetId: resourceId, name: resourceId }),
+      editModifiers.extend({ inputHash: resourceId, stats: meshStats }),
+      z.object({ type: z.literal('executePipe'), ...pipePlan, objects: z.record(z.string(), objectId),
+        stripIds: z.array(resourceId), clipIds: z.array(resourceId), jobIds: z.array(resourceId) }).strict(),
       placeModel.extend({ objectId: modelId }), placePrimitive.extend({ objectId: modelId }),
       transformModel, deleteObject, renameObject, createGroup.extend({ groupId }), updateGroup, deleteGroup, transformGroup,
       createPath.extend({ pathId }), createCustomPath.extend({ pathId }), bindPath,
-      insertPathClip.extend({ clipId: resourceId }), updatePathClip, removePathClip, setPathKeyframe, applyAnimation,
+      insertPathClip.extend({ clipId: resourceId }), updatePathClip, removePathClip, setRootMotion, applyAnimation,
       createAnimationTrack.extend({ trackId: resourceId }), removeAnimationTrack,
       insertAnimationClip.extend({ clipId: resourceId }), updateAnimationClip, moveAnimationClip, removeAnimationClip,
       applyPose, applyCustomPose, adjustPose,
@@ -350,11 +383,6 @@ const result = z.union([
       deleteActionKeyframe.extend({ actionId: resourceId.nullable() }), bindCameraPath, unbindCameraPath, setCameraPathKeyframe,
       extendTimeline, seekTimeline,
     ]),
-  }).strict(),
-  z.object({ type: z.literal('createFormaModel'), sceneId, assetId: resourceId, objectId: modelId, revision }).strict(),
-  z.object({
-    type: z.literal('createFormaModel'), sceneId,
-    error: z.object({ code: z.literal('FORMA_MODEL_FAILED'), message: z.string().min(1).max(600) }).strict(),
   }).strict(),
   z.object({
     type: z.enum(['createCamera', 'updateCamera']), sceneId, objectId: cameraId, revision,

@@ -23,11 +23,12 @@
 ## 走位与姿势
 
 - 设置默认姿势或指定时间的场景姿势时，按[用 Agent 设置人物姿势](editor-workflows.md#用-agent-设置人物姿势)操作。
-- 用 `list_camera_studio_resources` 查询路径预设和动作。人物沿路径行走时，可搜索 `walk` 或 `in place`，应用兼容骨架的原地走路动作，再创建或复用路径。绕一圈可使用 `circle` 预设。通过 `bindPath` 将角色绑定到路径，`orient: true` 使角色沿路径朝向前方。
-- 预设路径不符合走位时，`createCustomPath` 按顺序接收路径局部坐标 `points` 和 `closed`，路径原点由编辑器自动选择。创建后用 `inspect_camera_studio` 读取路径位置并结合预览检查落位；当前工具没有指定自定义路径原点的参数。需要准确世界坐标时，可用 `createPath` 的 `center` 指定预设路径中心，或在编辑器中调整自定义路径并重新检查。`bindPath` 可设置进度偏移 `offset`（百分点，范围 -100 至 100）、路径影响权重 `influence`（0 至 1）和是否跟随路径坡度的 `tilt`；省略可选参数时保留已有设置。
+- 用 `list_camera_studio_resources` 查询路径预设和动作。人物沿路径行走时，可搜索 `walk` 或 `in place`，应用兼容骨架的原地走路动作，再创建或复用路径。绕一圈可使用 `circle` 预设。通过 `insertPathClip` 安排角色走位，`orient: true` 使角色沿路径朝向前方。
+- 预设路径不符合走位时，`createCustomPath` 按顺序接收路径局部坐标 `points` 和 `closed`，路径原点由编辑器自动选择。创建后用 `inspect_camera_studio` 读取路径位置并结合预览检查落位；当前工具没有指定自定义路径原点的参数。需要准确世界坐标时，可用 `createPath` 的 `center` 指定预设路径中心，或在编辑器中调整自定义路径并重新检查。`bindPath` 可设置路径影响权重 `influence`（0 至 1）和是否跟随路径坡度的 `tilt`；省略可选参数时保留已有设置。
 - 同一人物依次经过多条路径时，用 `insertPathClip` 指定人物、路径、`startMs` 和 `durationMs`，依次安排各片段。`orient` 为 `true` 或 `false` 时覆盖人物朝向设置，为 `null` 时继承设置。用 `list_camera_studio_resources` 查询 `kind: "pathClips"` 和人物 `objectId`，按 `nextOffset` 查看全部片段；用 `updatePathClip` 调整路径、时间或朝向，用 `removePathClip` 删除片段。每次写入沿用上一条回执的 `revision`，并检查片段交界处的画面。
-- 路径片段播放优先于角色的单路径绑定和进度关键帧。写入走位前先查询已有 `pathClips`；连续走位选择首尾相接的路径，片段之间留空时检查人物停留在上一段终点的画面。片段必须位于场景时长内且互不重叠。若回读的 `pathId` 为 `null`，从当前场景确认替代路径，再用 `updatePathClip` 显式传入新的 `pathId`，或删除该片段。仅修改 `startMs` 时片段时长保持不变。
-- 用 `setPathKeyframe` 给同一角色的路径进度设置起点 `0` 和终点 `100`，按路径长度和角色步速安排两帧之间的时间。时间范围从场景查询结果获取，必要时先用 `extendTimeline` 延长。已有路径或动画时，结合用户要求确认哪些轨道需要复用或更新。完成后用 `seekTimeline` 将 Agent 播放头移到动作起点。
+- 路径动画块控制角色的路径进度。写入走位前先查询已有 `pathClips`；连续走位选择首尾相接的路径，片段之间留空时检查人物停留在上一段终点的画面。片段必须位于场景时长内且互不重叠。若回读的 `pathId` 为 `null`，从当前场景确认替代路径，再用 `updatePathClip` 显式传入新的 `pathId`，或删除该片段。仅修改 `startMs` 时片段时长保持不变。
+- 用 `insertPathClip` 或 `updatePathClip` 的 `progressCurve` 控制进度。`time` 是片段内相对时间 0 到 1，`value` 为进度百分比。线性全程示例为 `[{"time":0,"value":0,"interpolation":"linear"},{"time":1,"value":100,"interpolation":"linear"}]`。编辑已有片段先查 `pathClips` 读取曲线和 clipId。角色已取消路径进度偏移，机位参数独立。完成后用 `seekTimeline` 和预览核查起点、中点、终点。
+- 查询 `animationTracks` 获取骨骼片段的 `id` 和 `rootMotionMode`。用 `setRootMotion` 传入角色 `objectId`、骨骼片段 `clipId`、`mode` 和可选的 `synchronization`。优先 `auto`，走位与动作水平位移叠加时用 `inPlace`。需要提取位移用 `apply`，保留原动作用 `original`。同步可选 `manual`、`speed`、`distance`。
 - 分别标出每个角色的起点、开始时间、路径和终点。需要两人依次移动时，在时间轴上错开起步，并检查等待、移动与到位三个阶段。上下楼的脚步按实际踏面高度安排，检查支撑脚落稳后再抬另一只脚，重心随动作前移。
 - 优先使用和当前骨架相容的内置动作，再按场景修正根节点位移与脚步接触。把角色、手中和身上道具放在同一时间轴上检查，特别留意换姿势时道具是否脱手或脱离挂点。
 - 烘焙或手写骨骼关键帧时，保留每根受控骨骼的局部旋转和局部位置。对未发生位置变化的骨骼，显式沿用绑定姿势的局部偏移。某些姿势插值会把缺省位置当作零向量，关键帧看起来正常，过渡时头和四肢却会缩向父骨骼。遇到这类问题，先对比相邻关键帧及其间的插值结果，再决定如何修正。

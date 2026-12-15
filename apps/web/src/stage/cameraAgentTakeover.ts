@@ -1,11 +1,11 @@
 import { CameraAgentError } from '@dreamloom/script-core'
-import type { CameraStudioHandle } from '@dreamerbird/camera-studio'
+import type { WorkbenchHandle } from '@dreamerbird/workbench'
 import type { CameraAgentViewState } from '../../../desktop/src/camera-protocol.js'
 import type { CameraAgentView } from './cameraAgent.js'
 import { assertCameraAgentActive } from './desktopCamera.js'
 
 export function createCameraAgentTakeover(
-  setReadOnly: CameraStudioHandle['setReadOnly'],
+  setReadOnly: WorkbenchHandle['setReadOnly'],
   onChange: (locked: boolean) => void,
   onRelease: () => void = () => {},
   render: Pick<CameraAgentView, 'preview' | 'export' | 'sampleObjects'> = {},

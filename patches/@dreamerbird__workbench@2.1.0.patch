@@ -1,6 +1,6 @@
-diff --git a/dist/poseMode/fullbodyControls.js b/dist/poseMode/fullbodyControls.js
---- a/dist/poseMode/fullbodyControls.js
-+++ b/dist/poseMode/fullbodyControls.js
+diff --git a/dist/scene/poseMode/fullbodyControls.js b/dist/scene/poseMode/fullbodyControls.js
+--- a/dist/scene/poseMode/fullbodyControls.js
++++ b/dist/scene/poseMode/fullbodyControls.js
 @@ -58,7 +58,7 @@
      let activePoint = null;
      const rootOrigin = new Vector3();
@@ -44,9 +44,9 @@ diff --git a/dist/poseMode/fullbodyControls.js b/dist/poseMode/fullbodyControls.
              }
              return describePoint(point);
          },
-diff --git a/dist/poseMode/fullbodyControls.d.ts b/dist/poseMode/fullbodyControls.d.ts
---- a/dist/poseMode/fullbodyControls.d.ts
-+++ b/dist/poseMode/fullbodyControls.d.ts
+diff --git a/dist/scene/poseMode/fullbodyControls.d.ts b/dist/scene/poseMode/fullbodyControls.d.ts
+--- a/dist/scene/poseMode/fullbodyControls.d.ts
++++ b/dist/scene/poseMode/fullbodyControls.d.ts
 @@ -24,6 +24,7 @@
      pointId: string;
      position?: IkPoint['position'];
@@ -55,9 +55,9 @@ diff --git a/dist/poseMode/fullbodyControls.d.ts b/dist/poseMode/fullbodyControl
  };
  export declare function createFullbodyControls({ rig, scene, camera, dom, scale, dragControl, invalidate, onEdit, }: {
      rig: NonNullable<ReturnType<typeof resolveFullbodyRig>>;
-diff --git a/dist/agent/commands/poseIk.js b/dist/agent/commands/poseIk.js
---- a/dist/agent/commands/poseIk.js
-+++ b/dist/agent/commands/poseIk.js
+diff --git a/dist/scene/agent/commands/poseIk.js b/dist/scene/agent/commands/poseIk.js
+--- a/dist/scene/agent/commands/poseIk.js
++++ b/dist/scene/agent/commands/poseIk.js
 @@ -71,7 +71,7 @@
          undoable: 'none',
          inputSchema: {
@@ -79,9 +79,9 @@ diff --git a/dist/agent/commands/poseIk.js b/dist/agent/commands/poseIk.js
              if (args.position !== undefined)
                  target.position = requireVec3(args.position);
              if (args.quaternion !== undefined) {
-diff --git a/dist/agent/runtime/poseSessionRuntime.js b/dist/agent/runtime/poseSessionRuntime.js
---- a/dist/agent/runtime/poseSessionRuntime.js
-+++ b/dist/agent/runtime/poseSessionRuntime.js
+diff --git a/dist/scene/agent/runtime/poseSessionRuntime.js b/dist/scene/agent/runtime/poseSessionRuntime.js
+--- a/dist/scene/agent/runtime/poseSessionRuntime.js
++++ b/dist/scene/agent/runtime/poseSessionRuntime.js
 @@ -18,6 +18,10 @@
  // 会话生灭看护:等待中的 key 对应的会话消失/被切换时,拒绝其 waiter。
  // 模块级单次订阅(单页单会话,同 poseSession 的全局唯一语义)。
@@ -93,3 +93,26 @@ diff --git a/dist/agent/runtime/poseSessionRuntime.js b/dist/agent/runtime/poseS
      for (const [key, waiter] of waiters) {
          if (session?.key === key)
              continue;
+diff --git a/dist/scene/WorkbenchViewport.js b/dist/scene/WorkbenchViewport.js
+--- a/dist/scene/WorkbenchViewport.js
++++ b/dist/scene/WorkbenchViewport.js
+@@ -1706,10 +1706,17 @@
+         canPick: canUseModeling && !editingSolid && !solidTools?.gesture,
+         modeling: {
+             runtime: solids,
+-            editing: userEditing,
+-            canEdit: userCanEdit,
++            editing: {
++                guard() {
++                    const lease = !captureOnly && modeling?.agentEditLease?.(project);
++                    return lease
++                        ? () => modeling.agentEditLease(project) === lease
++                        : userEditing.guard();
++                },
++            },
++            canEdit: () => userCanEdit() || (!captureOnly && !!modeling?.agentEditLease?.(project)),
+             place: placeSolid,
+             includeDemoModel,
+         },
+         cameras,
+         anchors,

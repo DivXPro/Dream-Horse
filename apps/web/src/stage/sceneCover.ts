@@ -1,4 +1,4 @@
-import type { CameraStudioHandle } from '@dreamerbird/camera-studio'
+import type { WorkbenchHandle } from '@dreamerbird/workbench'
 import type { StageSceneSummary } from '@dreamloom/script-core'
 import { cameraPreviewCaptureSize } from '@dreamloom/script-core/camera-agent'
 import { withEditorOnlyHidden } from '@camera-sdk/editorOnly'
@@ -19,7 +19,7 @@ type CoverConfig = {
   dramaId: string
   libraryBaseUrl: string
   container: HTMLElement
-  editor(): CameraStudioHandle | undefined | null
+  editor(): WorkbenchHandle | undefined | null
 }
 
 function renderMountedCover(container: HTMLElement, reference: StagePreviewCamera) {

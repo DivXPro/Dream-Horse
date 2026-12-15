@@ -1,7 +1,7 @@
-import type { CameraStudioApi, CameraStudioHandle, SceneObjectId } from '@dreamerbird/camera-studio'
+import type { WorkbenchApi, WorkbenchHandle, SceneObjectId } from '@dreamerbird/workbench'
 import type { IProject } from '@dreamerbird/core'
 import { CameraAgentError, parseCameraAgentResult, type CameraAgentCommand } from '@dreamloom/script-core'
-import { assertCameraAgentActive } from './desktopCamera.js'
+import { assertCameraAgentActive, waitForCameraJob } from './desktopCamera.js'
 import { adjustCharacterPose, editCharacterPose, readCharacterRig, readLibraryPose, withPoseControls } from './cameraStagePose.js'
 import { setStageObjectName } from './stageObjectNames.js'
 import { readAnimationFrames } from './cameraAnimationFrames.js'
@@ -9,7 +9,7 @@ import { readAnimationFrames } from './cameraAnimationFrames.js'
 type ListResources = Extract<CameraAgentCommand, { type: 'listResources' }>
 type EditStage = Extract<CameraAgentCommand, { type: 'editStage' }>
 
-export async function listCameraStageResources(api: CameraStudioApi, command: ListResources, readScene: CameraStudioHandle['getCommittedSceneState'], signal: AbortSignal) {
+export async function listCameraStageResources(api: WorkbenchApi, command: ListResources, readScene: WorkbenchHandle['getCommittedSceneState'], signal: AbortSignal) {
   const { sceneId, kind, objectId, poseAssetId, offset = 0 } = command
   if (kind === 'pathClips') {
     if (!objectId) throw new CameraAgentError('INVALID_STAGE_EDIT')
@@ -28,8 +28,8 @@ export async function listCameraStageResources(api: CameraStudioApi, command: Li
     const { tracks } = await api.animationStrips.list({ objectId })
     const entries = tracks.filter((track) => !track.kind || track.kind === 'bone').map((track) => ({
       id: track.id, label: track.id,
-      clips: track.strips.map(({ id, assetId, startMs, sourceInMs, sourceOutMs, repeat }) => ({
-        id, assetId, startMs, sourceInMs, sourceOutMs, repeat: repeat ?? 1,
+      clips: track.strips.map(({ id, assetId, startMs, sourceInMs, sourceOutMs, repeat, rootMotion }) => ({
+        id, assetId, startMs, sourceInMs, sourceOutMs, repeat: repeat ?? 1, ...(rootMotion && { rootMotionMode: rootMotion.mode }),
       })),
     }))
     const page = entries.slice(offset, offset + 32)
@@ -79,7 +79,7 @@ export async function listCameraStageResources(api: CameraStudioApi, command: Li
   }
 }
 
-export async function waitForMountedStageObject(api: CameraStudioApi, objectId: SceneObjectId, signal: AbortSignal, timeout = 15_000) {
+export async function waitForMountedStageObject(api: WorkbenchApi, objectId: SceneObjectId, signal: AbortSignal, timeout = 15_000) {
   const deadline = performance.now() + timeout
   while (true) {
     assertCameraAgentActive(signal)
@@ -89,17 +89,43 @@ export async function waitForMountedStageObject(api: CameraStudioApi, objectId: 
   }
 }
 
-function requireSceneCollections(api: CameraStudioApi) {
+function requireSceneCollections(api: WorkbenchApi) {
   if (!api.collections) throw new CameraAgentError('EDITOR_UNAVAILABLE')
   return api.collections
 }
 
-async function runStageEdit(api: CameraStudioApi, project: IProject, { expectedRevision, operation }: EditStage, signal: AbortSignal, seek: (position: number) => void, readScene?: CameraStudioHandle['getCommittedSceneState']) {
+function pathCurve(keys: Extract<EditStage['operation'], { type: 'insertPathClip' }>['progressCurve']) {
+  return keys?.map(({ handles, ...key }) => ({ ...key, ...(handles && { handles }) }))
+}
+
+async function runStageEdit(api: WorkbenchApi, project: IProject, { expectedRevision, operation }: EditStage, signal: AbortSignal, seek: (position: number) => void, readScene?: WorkbenchHandle['getCommittedSceneState']) {
   if ('objectId' in operation && operation.type !== 'deleteObject' && operation.type !== 'renameObject') {
     await waitForMountedStageObject(api, operation.objectId, signal)
     assertCameraAgentActive(signal)
   }
   switch (operation.type) {
+    case 'bakeModel': {
+      const { objectId, name, frame } = operation
+      const { revision } = await api.scene.getSnapshot()
+      assertCameraAgentActive(signal)
+      if (revision !== expectedRevision) throw new CameraAgentError('REVISION_CONFLICT')
+      const { jobId } = await api.modeling.bakeAsset({ objectId, name, frame })
+      const saved = await waitForCameraJob({ api }, api, jobId, signal)
+      if (!saved || typeof saved !== 'object' || !('assetId' in saved) || typeof saved.assetId !== 'string' ||
+          !('name' in saved) || typeof saved.name !== 'string' || !('frame' in saved) || saved.frame !== frame) {
+        throw new CameraAgentError('COMMAND_FAILED')
+      }
+      return { revision, operation: { ...operation, name: saved.name, assetId: saved.assetId } }
+    }
+    case 'editModifiers': {
+      const { objectId, expectedInputHash, ops } = operation
+      const { revision, inputHash, stats } = await api.modeling.apply({ objectId, expectedRevision, expectedInputHash, ops })
+      return { revision, operation: { ...operation, inputHash, stats } }
+    }
+    case 'executePipe': {
+      const { revision, ...receipt } = await api.pipe.execute({ script: operation.script, expectedRevision })
+      return { revision, operation: { type: operation.type, ...receipt } }
+    }
     case 'placeModel': {
       const { objectId, revision } = await api.models.create({
         assetId: operation.assetId, position: operation.position, expectedRevision,
@@ -173,24 +199,26 @@ async function runStageEdit(api: CameraStudioApi, project: IProject, { expectedR
       return { revision, operation: { ...operation, pathId } }
     }
     case 'bindPath': {
-      const { objectId, pathId, orient, offset, influence, tilt } = operation
+      const { objectId, pathId, orient, influence, tilt } = operation
       await waitForMountedStageObject(api, pathId, signal, 2_000)
       assertCameraAgentActive(signal)
       const { revision } = await api.characterPaths.bind({ objectId, pathId, orient, expectedRevision,
-        ...(offset !== undefined && { offset }), ...(influence !== undefined && { influence }), ...(tilt !== undefined && { tilt }) })
+        ...(influence !== undefined && { influence }), ...(tilt !== undefined && { tilt }) })
       return { revision, operation }
     }
     case 'insertPathClip': {
-      const { type: _type, orient, ...args } = operation
+      const { type: _type, orient, progressCurve: keys, ...args } = operation
+      const progressCurve = pathCurve(keys)
       await waitForMountedStageObject(api, args.pathId, signal, 2_000)
-      const { revision, clipId } = await api.characterPathClips.insert({ ...args, ...(orient !== undefined && { orient }), expectedRevision })
+      const { revision, clipId } = await api.characterPathClips.insert({ ...args, ...(progressCurve && { progressCurve }), ...(orient !== undefined && { orient }), expectedRevision })
       return { revision, operation: { ...operation, clipId } }
     }
     case 'updatePathClip': {
-      const { objectId, clipId, pathId, startMs, durationMs, orient } = operation
+      const { objectId, clipId, pathId, startMs, durationMs, orient, progressCurve: keys } = operation
+      const progressCurve = pathCurve(keys)
       const { revision } = await api.characterPathClips.update({ objectId, clipId, expectedRevision,
         ...(pathId !== undefined && { pathId }), ...(startMs !== undefined && { startMs }),
-        ...(durationMs !== undefined && { durationMs }), ...(orient !== undefined && { orient }) })
+        ...(durationMs !== undefined && { durationMs }), ...(progressCurve && { progressCurve }), ...(orient !== undefined && { orient }) })
       return { revision, operation }
     }
     case 'removePathClip': {
@@ -198,14 +226,10 @@ async function runStageEdit(api: CameraStudioApi, project: IProject, { expectedR
       const { revision } = await api.characterPathClips.remove({ ...args, expectedRevision })
       return { revision, operation }
     }
-    case 'setPathKeyframe': {
-      const { objectId, timeSeconds, progress } = operation
-      const [path, timeline] = await Promise.all([api.characterPaths.get({ objectId }), api.sequence.getState()])
-      assertCameraAgentActive(signal)
-      if (path.status !== 'active') throw new CameraAgentError('INVALID_STAGE_EDIT')
-      if (timeSeconds > timeline.length) throw new CameraAgentError('INVALID_STAGE_EDIT')
-      const { revision } = await api.keyframes.set({
-        objectId, propPath: ['characterPathProgress'], at: timeSeconds, value: progress, expectedRevision,
+    case 'setRootMotion': {
+      const { objectId, clipId, mode, synchronization } = operation
+      const { revision } = await api.animationStrips.setRootMotion({
+        objectId, stripId: clipId, expectedRevision, rootMotion: { mode, ...(synchronization && { synchronization }) },
       })
       return { revision, operation }
     }
@@ -306,7 +330,7 @@ async function runStageEdit(api: CameraStudioApi, project: IProject, { expectedR
   }
 }
 
-export async function editCameraStage(api: CameraStudioApi, project: IProject, command: EditStage, signal: AbortSignal, seek: (position: number) => void, readScene?: CameraStudioHandle['getCommittedSceneState']) {
+export async function editCameraStage(api: WorkbenchApi, project: IProject, command: EditStage, signal: AbortSignal, seek: (position: number) => void, readScene?: WorkbenchHandle['getCommittedSceneState']) {
   try {
     const changes = await runStageEdit(api, project, command, signal, seek, readScene)
     assertCameraAgentActive(signal)

@@ -1,8 +1,8 @@
 import { useMemo, useRef, useState } from 'react'
 import { ArrowLeft, FolderSimple, Package, UploadSimple as Upload } from '@phosphor-icons/react'
 import { toast } from 'sonner'
-import type { ModelPickerProps } from '@dreamerbird/camera-studio'
-import { translate } from '@dreamerbird/studio/i18n'
+import type { ModelPickerProps } from '@dreamerbird/workbench'
+import { translate } from '@dreamerbird/workbench/i18n'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {

@@ -1,12 +1,12 @@
 import { CameraAgentError, cameraPreviewLimits } from '@dreamloom/script-core'
 import { cameraPreviewCaptureSize, type CameraPreviewView } from '@dreamloom/script-core/camera-agent'
-import type { CameraStudioDesktop, StillExportResult } from '@dreamerbird/camera-studio'
+import type { WorkbenchDesktop, StillExportResult } from '@dreamerbird/workbench'
 import { assertCameraAgentActive, waitForCameraJob } from './desktopCamera.js'
 
 export type StagePreviewCamera = { key: string } | { view: CameraPreviewView }
 
 export async function renderCameraPreviewFrames(
-  editor: Pick<CameraStudioDesktop, 'api'>,
+  editor: Pick<WorkbenchDesktop, 'api'>,
   camera: StagePreviewCamera,
   timesMs: number[],
   signal: AbortSignal,

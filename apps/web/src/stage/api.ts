@@ -1,12 +1,12 @@
-import { LibraryError } from '@dreamerbird/camera-studio/library-source'
-import type { LibraryErrorCode } from '@dreamerbird/camera-studio/library-source'
+import { LibraryError } from '@dreamerbird/workbench/library-source'
+import type { LibraryErrorCode } from '@dreamerbird/workbench/library-source'
 import type {
   StageLibraryEntry,
   StageSceneDocument,
   StageSceneSummary,
 } from '@dreamloom/script-core'
 
-export { LibraryError } from '@dreamerbird/camera-studio/library-source'
+export { LibraryError } from '@dreamerbird/workbench/library-source'
 
 export type StageApiOptions = {
   baseUrl: string

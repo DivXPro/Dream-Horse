@@ -11,7 +11,7 @@ const web = new URL('../../../apps/web/', import.meta.url)
 const threeModule = new URL('node_modules/three/build/three.module.js', web)
 const { Object3D, Vector3 } = await import(threeModule.href) as typeof import('../../../apps/web/node_modules/@types/three')
 const load = (path: string) => decodeGlb(readFileSync(new URL(path, web)))
-const motion = load('node_modules/@dreamerbird/camera-studio/assets/animations/Mixamo Start Walking.glb')
+const motion = load('node_modules/@dreamerbird/workbench/assets/animations/Mixamo Start Walking.glb')
 const source = gltfSkeleton(motion.json, 0.01)
 const clip = readGltfAnimation(motion.json, [motion.binary], 0, 0.01)
 const model = load('public/mannequins/quinn.glb')
@@ -182,7 +182,7 @@ it('ignores only validated rest scale and non-hips rest translation tracks from 
 })
 
 it('imports Mixamo Walk In Place with exporter noise and rejects a changed intermediate scale key', () => {
-  const asset = load('node_modules/@dreamerbird/camera-studio/assets/animations/Mixamo Walk In Place.glb')
+  const asset = load('node_modules/@dreamerbird/workbench/assets/animations/Mixamo Walk In Place.glb')
   const target = load('public/mannequins/quinn-mixamo.glb')
   const input = readGltfAnimation(asset.json, [asset.binary], 0)
   const sourceRig = gltfSkeleton(asset.json)

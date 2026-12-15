@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { expect, test } from 'vitest'
 import { Bone, Group, PerspectiveCamera, Scene, Vector3 } from 'three'
-import { createFullbodyControls } from '../../node_modules/@dreamerbird/camera-studio/dist/poseMode/fullbodyControls.js'
-import { resolveFullbodyRig } from '../../node_modules/@dreamerbird/camera-studio/dist/poseMode/fullbodyPoints.js'
+import { createFullbodyControls } from '../../node_modules/@dreamerbird/workbench/dist/scene/poseMode/fullbodyControls.js'
+import { resolveFullbodyRig } from '../../node_modules/@dreamerbird/workbench/dist/scene/poseMode/fullbodyPoints.js'
 
 test('local IK preserves the torso while fullbody IK can move it', () => {
   function adjust(mode: 'local' | 'fullbody') {

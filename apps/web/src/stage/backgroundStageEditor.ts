@@ -22,6 +22,7 @@ export async function installBackgroundStageEditor(ipc: CameraIpc) {
   const cover = createSceneCover({ sceneId, dramaId, libraryBaseUrl, container, editor: () => null }, snapshot)
   const mounted = mountStageStudio(container, {
     project: projectId,
+    modeling: { enabled: true },
     state: {
       initialState, throttleMs: 0,
       async onStateChange(state) {
@@ -67,9 +68,7 @@ export async function installBackgroundStageEditor(ipc: CameraIpc) {
         } else if (request.command.type === 'updateCamera') {
           await waitForMountedStageObject(api, request.command.objectId, signal)
         }
-        const result = await runCameraAgentCommand(editor, { dramaId, sceneId, name }, request, ipc.saveAgentExport, signal, view, {
-          library, generateFormaModel: ipc.generateFormaModel,
-        })
+        const result = await runCameraAgentCommand(editor, { dramaId, sceneId, name }, request, ipc.saveAgentExport, signal, view)
         if ('revision' in result && result.type !== 'inspect') {
           await editor.flushState()
         }

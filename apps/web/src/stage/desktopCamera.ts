@@ -1,11 +1,11 @@
 import type {
-  CameraStudioDesktop,
-  CameraStudioExport,
+  WorkbenchDesktop,
+  WorkbenchExport,
   StillExportArgs,
   StillExportResult,
   VideoExportArgs,
   VideoExportResult,
-} from '@dreamerbird/camera-studio'
+} from '@dreamerbird/workbench'
 import { CameraAgentError } from '@dreamloom/script-core'
 import type { CameraIpc } from '../../../desktop/src/camera-protocol.js'
 import { UiError } from '../i18n/ui-error.js'
@@ -21,7 +21,7 @@ export function studioLocale(locale: string): string {
   return locale.toLowerCase().startsWith('zh') ? 'zh-CN' : locale
 }
 
-function exportOutput(result: unknown, type: 'captureStill' | 'startVideo'): CameraStudioExport {
+function exportOutput(result: unknown, type: 'captureStill' | 'startVideo'): WorkbenchExport {
   if (!result || typeof result !== 'object' || !('blob' in result) || !(result.blob instanceof Blob)) {
     throw new Error('Camera Studio export has no file')
   }
@@ -39,10 +39,10 @@ export function assertCameraAgentActive(signal?: AbortSignal) {
 }
 
 export async function renderCameraExport(
-  editor: Pick<CameraStudioDesktop, 'api'>,
+  editor: Pick<WorkbenchDesktop, 'api'>,
   command: CameraExportCommand,
   signal?: AbortSignal,
-): Promise<CameraStudioExport> {
+): Promise<WorkbenchExport> {
   assertCameraAgentActive(signal)
   const api = editor.api
   if (!api) throw new Error('Camera Studio scene is not ready')
@@ -53,8 +53,8 @@ export async function renderCameraExport(
 }
 
 export async function waitForCameraJob(
-  editor: Pick<CameraStudioDesktop, 'api'>,
-  api: NonNullable<CameraStudioDesktop['api']>,
+  editor: Pick<WorkbenchDesktop, 'api'>,
+  api: NonNullable<WorkbenchDesktop['api']>,
   jobId: string,
   signal?: AbortSignal,
 ) {

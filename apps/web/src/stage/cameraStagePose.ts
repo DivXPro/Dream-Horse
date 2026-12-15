@@ -1,4 +1,4 @@
-import type { CameraStudioApi, CameraStudioHandle, PoseBones, PoseEntry, SceneObjectId } from '@dreamerbird/camera-studio'
+import type { WorkbenchApi, WorkbenchHandle, PoseBones, PoseEntry, SceneObjectId } from '@dreamerbird/workbench'
 import type { ObjectAddressKey, SheetId } from '@dreamerbird/core'
 import { getCoreTicker } from '@dreamerbird/core'
 import { CameraAgentError, type CameraAgentCommand } from '@dreamloom/script-core'
@@ -9,7 +9,7 @@ type PoseOperation = Extract<Extract<CameraAgentCommand, { type: 'editStage' }>[
 type AdjustPose = Extract<Extract<CameraAgentCommand, { type: 'editStage' }>['operation'], { type: 'adjustPose' }>
 
 export async function withPoseControls<T>(
-  api: CameraStudioApi, objectId: SceneObjectId, timeSeconds: number, signal: AbortSignal,
+  api: WorkbenchApi, objectId: SceneObjectId, timeSeconds: number, signal: AbortSignal,
   execute: () => Promise<T>,
 ): Promise<T> {
   const timeline = await api.sequence.getState()
@@ -29,7 +29,7 @@ export async function withPoseControls<T>(
 }
 
 export async function adjustCharacterPose(
-  api: CameraStudioApi, operation: AdjustPose, expectedRevision: number, signal: AbortSignal,
+  api: WorkbenchApi, operation: AdjustPose, expectedRevision: number, signal: AbortSignal,
 ) {
   return withPoseControls(api, operation.objectId, operation.timeSeconds, signal, async () => {
     const { revision } = await api.scene.getSnapshot()
@@ -56,7 +56,7 @@ export async function adjustCharacterPose(
 }
 
 export async function readCharacterRig(
-  api: CameraStudioApi, objectId: SceneObjectId, readScene: CameraStudioHandle['getCommittedSceneState'],
+  api: WorkbenchApi, objectId: SceneObjectId, readScene: WorkbenchHandle['getCommittedSceneState'],
 ) {
   const object = await api.objects.get({ objectId })
   if (!object.mounted) throw new CameraAgentError('STAGE_OBJECT_UNAVAILABLE')
@@ -78,7 +78,7 @@ export async function readCharacterRig(
   return model.rig
 }
 
-export async function readLibraryPose(api: CameraStudioApi, assetId: string, rig?: string): Promise<PoseEntry> {
+export async function readLibraryPose(api: WorkbenchApi, assetId: string, rig?: string): Promise<PoseEntry> {
   const entry = await api.assets.get({ assetId })
   if (entry.kind !== 'pose' || (rig !== undefined && entry.rig !== rig)) {
     throw new CameraAgentError('INVALID_STAGE_EDIT')
@@ -100,8 +100,8 @@ export function describeDefaultPose(value: unknown) {
 }
 
 export async function editCharacterPose(
-  api: CameraStudioApi, operation: PoseOperation, expectedRevision: number, signal: AbortSignal,
-  readScene: CameraStudioHandle['getCommittedSceneState'],
+  api: WorkbenchApi, operation: PoseOperation, expectedRevision: number, signal: AbortSignal,
+  readScene: WorkbenchHandle['getCommittedSceneState'],
 ) {
   const { objectId, timeSeconds } = operation
   const rig = await readCharacterRig(api, objectId, readScene)

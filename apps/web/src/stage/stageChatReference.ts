@@ -1,4 +1,4 @@
-import type { CameraStudioObjectContextMenu } from '@dreamerbird/camera-studio'
+import type { WorkbenchObjectContextMenu } from '@dreamerbird/workbench'
 import { parseDramaResourceRefPart } from '@dreamloom/script-core'
 import { openAgentPanel } from '../agent/prompt-request.js'
 
@@ -6,8 +6,8 @@ export function stageObjectMenuItems(
   dramaId: string,
   sceneId: string,
   menuLabel: string,
-  { objectId, label }: Parameters<CameraStudioObjectContextMenu>[0],
-): NonNullable<ReturnType<CameraStudioObjectContextMenu>> {
+  { objectId, label }: Parameters<WorkbenchObjectContextMenu>[0],
+): NonNullable<ReturnType<WorkbenchObjectContextMenu>> {
   const part = parseDramaResourceRefPart({
     type: 'data-resource-ref',
     data: {

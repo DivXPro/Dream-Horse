@@ -1,12 +1,12 @@
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import type {
-  CameraStudioApi,
+  WorkbenchApi,
   LibraryEntry,
   MaterialSlot,
   ModelEntry,
   SceneObjectSummary,
   WritableLibrarySource,
-} from '@dreamerbird/camera-studio'
+} from '@dreamerbird/workbench'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import type { StageSceneDocument } from '@dreamloom/script-core'
 import { importStageLibraryEntry, publishStageLibraryEntry } from '../api.js'
@@ -22,7 +22,7 @@ const { toastError, studioMock } = vi.hoisted(() => ({
   toastError: vi.fn(),
   studioMock: {
     api: undefined as unknown,
-    useCameraStudio: vi.fn(() => ({
+    useWorkbench: vi.fn(() => ({
       ready: true,
       error: undefined,
       sceneProps: {},
@@ -32,14 +32,14 @@ const { toastError, studioMock } = vi.hoisted(() => ({
   },
 }))
 vi.mock('sonner', () => ({ toast: { error: toastError } }))
-vi.mock('@dreamerbird/camera-studio', () => ({
-  CameraScene: () => 'camera-scene',
-  disposeCameraStudio: vi.fn().mockResolvedValue(undefined),
+vi.mock('@dreamerbird/workbench', () => ({
+  WorkbenchViewport: () => 'camera-scene',
+  disposeWorkbench: vi.fn().mockResolvedValue(undefined),
   registerModelPicker: vi.fn(),
-  resetCameraStudio: vi.fn(),
-  setCameraStudioLocale: vi.fn(),
+  resetWorkbench: vi.fn(),
+  setWorkbenchLocale: vi.fn(),
   unregisterModelPicker: vi.fn(),
-  useCameraStudio: studioMock.useCameraStudio,
+  useWorkbench: studioMock.useWorkbench,
 }))
 vi.mock('../../runtime.js', () => ({ useAppRuntime: () => ({ dramaId: 'w1' }) }))
 vi.mock('../api.js', async (importOriginal) => ({
@@ -139,7 +139,7 @@ function createApi() {
     sequence: {
       getState: vi.fn().mockResolvedValue({ playing: false, position: 1, length: 10 }),
     },
-  } as unknown as CameraStudioApi
+  } as unknown as WorkbenchApi
 }
 
 function createStorage(entries: LibraryEntry[] = [globalModel]) {
@@ -156,7 +156,7 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
-function renderLibrary(api: CameraStudioApi, storage = createStorage()) {
+function renderLibrary(api: WorkbenchApi, storage = createStorage()) {
   const onRefresh = vi.fn().mockResolvedValue(undefined)
   render(
     <ModelLibraryDialog
@@ -492,7 +492,7 @@ describe('StageEditorView composition', () => {
   test('uses native outline/details without duplicate host panels and scopes studio UI to the editor', async () => {
     const api = createApi()
     studioMock.api = api
-    studioMock.useCameraStudio.mockImplementation(() => ({
+    studioMock.useWorkbench.mockImplementation(() => ({
       ready: true,
       error: undefined,
       sceneProps: {},
@@ -533,7 +533,7 @@ describe('StageEditorView composition', () => {
     expect(screen.getByText('camera-scene')).toBeInTheDocument()
     expect(screen.queryByLabelText('场景树')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('场景检查器')).not.toBeInTheDocument()
-    expect(studioMock.useCameraStudio).toHaveBeenCalledWith(expect.objectContaining({
+    expect(studioMock.useWorkbench).toHaveBeenCalledWith(expect.objectContaining({
       scene: { includeDemoModel: false },
       ui: expect.objectContaining({
         hideLeftStrip: true,
@@ -543,7 +543,7 @@ describe('StageEditorView composition', () => {
         locale: 'zh-CN',
       }),
     }))
-    const calls = studioMock.useCameraStudio.mock.calls as unknown as Array<[
+    const calls = studioMock.useWorkbench.mock.calls as unknown as Array<[
       {
         onError: (error: { message: string }) => void
         state: { onStateChange: (content: unknown) => void }

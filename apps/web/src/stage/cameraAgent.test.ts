@@ -1,11 +1,10 @@
 // @vitest-environment node
 
-import type { CameraStudioApi, LibraryEntry, WritableLibrarySource } from '@dreamerbird/camera-studio'
+import type { WorkbenchApi } from '@dreamerbird/workbench'
 import type { IProject, OnDiskState } from '@dreamerbird/core'
 import { parseCameraAgentCommand } from '@dreamloom/script-core'
 import { expect, test, vi } from 'vitest'
 import { runCameraAgentCommand, sequenceCameraAgentCommands, type CameraAgentView } from './cameraAgent.js'
-import { createCameraFormaModel } from './cameraFormaModel.js'
 import { renderCameraPreviewFrames } from './cameraPreviewRenderer.js'
 import { readStageObjectNames, setStageObjectName } from './stageObjectNames.js'
 import type { CameraAgentRequest } from '../../../desktop/src/camera-protocol.js'
@@ -19,73 +18,11 @@ vi.mock('./stageObjectNames.js', () => ({
   setStageObjectName: vi.fn(),
 }))
 
-test('Forma receives the model name without the scene prefix', async () => {
-  const putEntry = vi.fn()
-  const create = vi.fn().mockResolvedValue({ objectId: 'model:车顶', revision: 8 })
-  const controller = new AbortController()
-  const command = parseCameraAgentCommand({
-    type: 'createFormaModel', sceneId: scene.sceneId, expectedRevision: 7, name: '温尼贝戈房车_车顶',
-    position: { x: 0, y: 0, z: 0 }, script: 'roof = box(1,1,1)',
-  })
-  const api = { scene: { getSnapshot: async () => ({ revision: 7 }) }, models: { create } } as unknown as CameraStudioApi
-  const library = {
-    listEntries: async () => [], putEntry, putBlob: async () => 'roof-blob',
-  } as unknown as WritableLibrarySource
-
-  await runCameraAgentCommand(
-    { api, sceneProps: { project }, getCommittedSceneState: emptyScene }, { ...scene, name: '温尼贝戈房车' },
-    { id: 1, dramaId: scene.dramaId, sceneId: scene.sceneId, command }, vi.fn(), controller.signal, { timeSeconds: 0 },
-    { library, generateFormaModel: async () => ({ glb: new ArrayBuffer(1), vertexCount: 8 }) },
-  )
-  expect(putEntry).toHaveBeenCalledWith(expect.objectContaining({ name: '车顶' }))
-  expect(create).toHaveBeenCalledWith(expect.objectContaining({ name: '车顶' }))
-})
-
-test('Forma preserves distinct placement names for identical models and shares their blob', async () => {
-  const entries = new Map<string, LibraryEntry>()
-  const glb = new ArrayBuffer(1)
-  const digest = await crypto.subtle.digest('SHA-256', glb)
-  const blobId = Buffer.from(digest).toString('hex')
-  const upload = vi.fn(async () => blobId)
-  const library = {
-    listEntries: async () => [...entries.values()],
-    putEntry: async (entry: LibraryEntry) => { entries.set(entry.id, entry) },
-    putBlob: upload,
-  } as unknown as WritableLibrarySource
-  let revision = 7
-  const api = {
-    scene: { getSnapshot: async () => ({ revision, objects: [] }) },
-    models: {
-      create: async ({ assetId }: { assetId: string }) => ({
-        objectId: `model:${entries.get(assetId)!.name}`, revision: ++revision,
-      }),
-    },
-  } as unknown as CameraStudioApi
-  const { signal } = new AbortController()
-  const place = (name: string) => createCameraFormaModel(api, project, library, {
-    type: 'createFormaModel', sceneId: scene.sceneId, expectedRevision: revision, name,
-    position: { x: 0, y: 0, z: 0 }, script: 'seat = box(1,1,1)',
-  }, signal, async () => ({ glb, vertexCount: 8 }))
-
-  const entrance = await place('入口长凳')
-  const windowBench = await place('窗边长凳')
-  const repeat = await place('窗边长凳')
-
-  expect(entrance).toMatchObject({ objectId: 'model:入口长凳' })
-  expect(windowBench).toMatchObject({ objectId: 'model:窗边长凳' })
-  expect(repeat).toMatchObject({ objectId: 'model:窗边长凳' })
-  expect([...entries.values()]).toMatchObject([
-    { name: '入口长凳', blobId },
-    { name: '窗边长凳', blobId },
-  ])
-  expect(upload).toHaveBeenCalledTimes(1)
-})
-
-function setup(api: Partial<CameraStudioApi>, view: CameraAgentView = { timeSeconds: 0 }, getCommittedSceneState = emptyScene) {
+function setup(api: Partial<WorkbenchApi>, view: CameraAgentView = { timeSeconds: 0 }, getCommittedSceneState = emptyScene) {
   const controller = new AbortController()
   const saveExport = vi.fn().mockResolvedValue({ status: 'saved', fileName: 'station-cut.png' })
   const dispatch = sequenceCameraAgentCommands((request, signal) =>
-    runCameraAgentCommand({ api: api as CameraStudioApi, sceneProps: { project }, getCommittedSceneState }, scene, request, saveExport, signal, view),
+    runCameraAgentCommand({ api: api as WorkbenchApi, sceneProps: { project }, getCommittedSceneState }, scene, request, saveExport, signal, view),
   )
   let requestId = 8
   const execute = (command: CameraAgentRequest['command'], dramaId = scene.dramaId) =>
@@ -106,9 +43,9 @@ test('inspect projects selectable stage objects and timeline without exposing ra
         { id: 'camera:Camera 3', kind: 'camera', key: 'Camera 3', mounted: false, props: null },
       ],
     }) },
-    view: { getState: async () => ({ activeCameraKey: 'Camera 2 / Camera' }) } as CameraStudioApi['view'],
-    selection: { get: async () => ({ objectIds: ['model:The station_Train'] }), selectObject: vi.fn(), clear: vi.fn() },
-    sequence: { getState: async () => ({ length: 10, position: 2, playing: false }) } as CameraStudioApi['sequence'],
+    view: { getState: async () => ({ activeCameraKey: 'Camera 2 / Camera' }) } as WorkbenchApi['view'],
+    selection: { get: async () => ({ objectIds: ['model:The station_Train'] }), selectObject: vi.fn(), selectObjects: vi.fn(), pick: vi.fn(), box: vi.fn(), clear: vi.fn() },
+    sequence: { getState: async () => ({ length: 10, position: 2, playing: false }) } as WorkbenchApi['sequence'],
   }, { timeSeconds: 2, cameraId: 'camera:Camera 2 / Camera' })
 
   await expect(execute({ type: 'inspect' })).resolves.toEqual({
@@ -133,7 +70,7 @@ test('resource search finds named animation variants without returning storage m
       aliases: [{ id: 'alias-a', name: 'Walking' }], blobId: 'private' },
     { kind: 'animation', id: 'walk-b', name: 'Walk', rig: 'other', duration: 4 },
   ])
-  const { execute } = setup({ assets: { list } as unknown as CameraStudioApi['assets'] })
+  const { execute } = setup({ assets: { list } as unknown as WorkbenchApi['assets'] })
 
   await expect(execute({ type: 'listResources', sceneId: scene.sceneId, kind: 'animation', query: 'walk', rig: 'humanoid' }))
     .resolves.toEqual({
@@ -149,7 +86,7 @@ test('model search exposes Theatre characters and user-imported models', async (
     { kind: 'model', id: 'male', name: 'Male', rig: 'mixamo', blobId: 'catalog:models/Y Bot.glb' },
     { kind: 'model', id: 'user-x', name: 'X Bot', rig: 'custom', blobId: 'user-blob' },
   ])
-  const { execute } = setup({ assets: { list } as unknown as CameraStudioApi['assets'] })
+  const { execute } = setup({ assets: { list } as unknown as WorkbenchApi['assets'] })
   const result = await execute({ type: 'listResources', sceneId: scene.sceneId, kind: 'model' })
   expect(result).toMatchObject({ entries: [{ id: 'female' }, { id: 'male' }, { id: 'user-x' }] })
 })
@@ -213,9 +150,9 @@ test('releases the IK session and permits readback after a revision conflict', a
   const seek = vi.fn().mockResolvedValue(undefined)
   const { execute } = setup({
     scene: { getSnapshot: async () => ({ revision: 8, objects: [] }) },
-    objects: { get: async () => ({ mounted: true }) } as unknown as CameraStudioApi['objects'],
-    sequence: { getState: async () => ({ length: 5, position: 2, playing: false }), seek } as unknown as CameraStudioApi['sequence'],
-    poses: { session: { start, cancel, commit, setIkTarget, listIkPoints: async () => ({ objectId, points: [point] }) } } as unknown as CameraStudioApi['poses'],
+    objects: { get: async () => ({ mounted: true }) } as unknown as WorkbenchApi['objects'],
+    sequence: { getState: async () => ({ length: 5, position: 2, playing: false }), seek } as unknown as WorkbenchApi['sequence'],
+    poses: { session: { start, cancel, commit, setIkTarget, listIkPoints: async () => ({ objectId, points: [point] }) } } as unknown as WorkbenchApi['poses'],
   })
   const edit = parseCameraAgentCommand({
     type: 'editStage', sceneId: scene.sceneId, expectedRevision: 7,
@@ -250,7 +187,7 @@ function poseFixture() {
     objects: { get: async () => ({ key: 'Y Bot', mounted: true, props: { defaultPose: '', pose: '' } }), update },
     sequence: { getState: async () => ({ length: 5, position: 0, playing: false }) },
     keyframes: { set },
-  } as unknown as CameraStudioApi
+  } as unknown as WorkbenchApi
   const readScene = () => ({ ...emptyScene(), sheetsById: { Scene: { staticOverrides: { byObject: {
     Placements: { list: JSON.stringify([{ key: 'Y Bot', libraryEntryId: model.id }]) },
   } } } } })
@@ -261,7 +198,7 @@ test('model and primitive placement pass the instance name through the agent pro
   const createModel = vi.fn().mockResolvedValue({ objectId: 'model:门口守卫', revision: 8 })
   const createPrimitive = vi.fn().mockResolvedValue({ objectId: 'model:接待柜台', revision: 9 })
   const { execute } = setup({
-    models: { create: createModel } as unknown as CameraStudioApi['models'],
+    models: { create: createModel } as unknown as WorkbenchApi['models'],
     primitives: { create: createPrimitive },
   })
   const position = { x: 1, y: 0, z: -2 }
@@ -281,7 +218,7 @@ test('deleting a model does not require it to mount', async () => {
   const objectId = 'model:Loading chair'
   const get = vi.fn().mockResolvedValue({ mounted: false })
   const deleteObject = vi.fn().mockResolvedValue({ deleted: objectId, revision: 8 })
-  const { execute } = setup({ objects: { get, delete: deleteObject } as unknown as CameraStudioApi['objects'] })
+  const { execute } = setup({ objects: { get, delete: deleteObject } as unknown as WorkbenchApi['objects'] })
   const operation = { type: 'deleteObject', objectId }
   const command = parseCameraAgentCommand({ type: 'editStage', sceneId: scene.sceneId, expectedRevision: 7, operation })
 
@@ -304,10 +241,10 @@ test('renames a scene instance by ID and reports its display name during inspect
     objects: { get: async (args: { objectId: string }) => {
       if (args.objectId !== objectId) throw { code: 'OBJECT_NOT_FOUND' }
       return chair
-    } } as unknown as CameraStudioApi['objects'],
+    } } as unknown as WorkbenchApi['objects'],
     scene: { getSnapshot: async () => ({ revision, objects: [chair] }) },
-    selection: { get: async () => ({ objectIds: [] }), selectObject: vi.fn(), clear: vi.fn() },
-    sequence: { getState: async () => ({ length: 10, position: 0, playing: false }) } as CameraStudioApi['sequence'],
+    selection: { get: async () => ({ objectIds: [] }), selectObject: vi.fn(), selectObjects: vi.fn(), pick: vi.fn(), box: vi.fn(), clear: vi.fn() },
+    sequence: { getState: async () => ({ length: 10, position: 0, playing: false }) } as WorkbenchApi['sequence'],
   })
   const command = parseCameraAgentCommand({ type: 'editStage', sceneId: scene.sceneId, expectedRevision: 7,
     operation: { type: 'renameObject', objectId, name: '窗边椅' },
@@ -336,9 +273,9 @@ test('dispatches group edits to native collections and reports the member IDs du
     collections,
     objects: { get: getObject },
     scene: { getSnapshot: async () => ({ revision: 8, objects: [] }) },
-    selection: { get: async () => ({ objectIds: [] }), selectObject: vi.fn(), clear: vi.fn() },
+    selection: { get: async () => ({ objectIds: [] }), selectObject: vi.fn(), selectObjects: vi.fn(), pick: vi.fn(), box: vi.fn(), clear: vi.fn() },
     sequence: { getState: async () => ({ length: 10, position: 0, playing: false }) },
-  } as unknown as Partial<CameraStudioApi>)
+  } as unknown as Partial<WorkbenchApi>)
   const edit = (expectedRevision: number, operation: unknown) => execute(parseCameraAgentCommand({
     type: 'editStage', sceneId: scene.sceneId, expectedRevision, operation,
   }))
@@ -364,7 +301,7 @@ test.each([
 ])('handles a delete rejected by the SDK with %s', async (sdkCode, agentCode) => {
   const objectId = 'model:Chair'
   const deleteObject = vi.fn().mockRejectedValue({ code: sdkCode })
-  const { execute } = setup({ objects: { delete: deleteObject } as unknown as CameraStudioApi['objects'] })
+  const { execute } = setup({ objects: { delete: deleteObject } as unknown as WorkbenchApi['objects'] })
   const command = parseCameraAgentCommand({
     type: 'editStage', sceneId: scene.sceneId, expectedRevision: 7,
     operation: { type: 'deleteObject', objectId },
@@ -379,8 +316,8 @@ test('preview returns to the temporary viewpoint after deleting the selected age
   const preview = vi.fn().mockResolvedValue([{ timeMs: 0, data: new ArrayBuffer(24) }])
   const deleteObject = vi.fn().mockResolvedValue({ deleted: cameraId, revision: 8 })
   const { execute } = setup({
-    objects: { delete: deleteObject } as unknown as CameraStudioApi['objects'],
-    sequence: { getState: async () => ({ length: 10, position: 0, playing: false }) } as CameraStudioApi['sequence'],
+    objects: { delete: deleteObject } as unknown as WorkbenchApi['objects'],
+    sequence: { getState: async () => ({ length: 10, position: 0, playing: false }) } as WorkbenchApi['sequence'],
   }, { timeSeconds: 0, cameraId, preview })
   const command = parseCameraAgentCommand({
     type: 'editStage', sceneId: scene.sceneId, expectedRevision: 7,
@@ -397,15 +334,16 @@ test('a character can follow a preset path with scoped progress keyframes and a 
   const createPreset = vi.fn().mockResolvedValue({ pathId: 'path:Orbit', revision: 8, pointKeys: [] })
   const bind = vi.fn().mockResolvedValue({ revision: 9 })
   const get = vi.fn().mockResolvedValueOnce({ mounted: false }).mockResolvedValue({ mounted: true })
-  const set = vi.fn().mockResolvedValueOnce({ revision: 10 }).mockResolvedValueOnce({ revision: 11 })
+  const insert = vi.fn().mockResolvedValue({ revision: 10, clipId: 'walk' })
+  const update = vi.fn().mockResolvedValue({ revision: 11 })
   const apply = vi.fn().mockResolvedValue({ revision: 12 })
   const { execute } = setup({
-    paths: { createPreset } as unknown as CameraStudioApi['paths'],
-    objects: { get } as unknown as CameraStudioApi['objects'],
+    paths: { createPreset } as unknown as WorkbenchApi['paths'],
+    objects: { get } as unknown as WorkbenchApi['objects'],
     characterPaths: { bind, unbind: vi.fn(), get: async () => ({ status: 'active', pathId: 'path:Orbit', orient: true, progress: 0, offset: 0, influence: 1, tilt: false }) },
-    keyframes: { set } as unknown as CameraStudioApi['keyframes'],
-    sequence: { getState: async () => ({ length: 10, position: 0, playing: false }) } as CameraStudioApi['sequence'],
-    animations: { apply } as unknown as CameraStudioApi['animations'],
+    characterPathClips: { insert, update, list: vi.fn(), remove: vi.fn() },
+    sequence: { getState: async () => ({ length: 10, position: 0, playing: false }) } as WorkbenchApi['sequence'],
+    animations: { apply } as unknown as WorkbenchApi['animations'],
   })
   const objectId = 'model:Actor'
   const pathId = 'path:Orbit'
@@ -415,9 +353,9 @@ test('a character can follow a preset path with scoped progress keyframes and a 
     .resolves.toMatchObject({ operation: { type: 'createPath', pathId }, revision: 8 })
   await expect(execute({ ...base, expectedRevision: 8, operation: { type: 'bindPath', objectId, pathId, orient: true } }))
     .resolves.toMatchObject({ operation: { type: 'bindPath', objectId, pathId }, revision: 9 })
-  await expect(execute({ ...base, expectedRevision: 9, operation: { type: 'setPathKeyframe', objectId, timeSeconds: 0, progress: 0 } }))
+  await expect(execute({ ...base, expectedRevision: 9, operation: { type: 'insertPathClip', objectId, pathId, startMs: 0, durationMs: 6000 } }))
     .resolves.toMatchObject({ revision: 10 })
-  await expect(execute({ ...base, expectedRevision: 10, operation: { type: 'setPathKeyframe', objectId, timeSeconds: 6, progress: 100 } }))
+  await expect(execute({ ...base, expectedRevision: 10, operation: { type: 'updatePathClip', objectId, clipId: 'walk', durationMs: 7000 } }))
     .resolves.toMatchObject({ revision: 11 })
   await expect(execute({ ...base, expectedRevision: 11, operation: { type: 'applyAnimation', objectId, assetId: 'walk-a' } }))
     .resolves.toMatchObject({ revision: 12 })
@@ -427,8 +365,8 @@ test('a character can follow a preset path with scoped progress keyframes and a 
   expect(get).toHaveBeenNthCalledWith(2, { objectId })
   expect(get).toHaveBeenNthCalledWith(3, { objectId: pathId })
   expect(bind).toHaveBeenCalledWith({ objectId, pathId, orient: true, expectedRevision: 8 })
-  expect(set).toHaveBeenNthCalledWith(1, { objectId, propPath: ['characterPathProgress'], at: 0, value: 0, expectedRevision: 9 })
-  expect(set).toHaveBeenNthCalledWith(2, { objectId, propPath: ['characterPathProgress'], at: 6, value: 100, expectedRevision: 10 })
+  expect(insert).toHaveBeenCalledWith({ objectId, pathId, startMs: 0, durationMs: 6000, expectedRevision: 9 })
+  expect(update).toHaveBeenCalledWith({ objectId, clipId: 'walk', durationMs: 7000, expectedRevision: 10 })
   expect(apply).toHaveBeenCalledWith({ objectId, assetId: 'walk-a', expectedRevision: 11 })
 })
 
@@ -437,7 +375,7 @@ test('the chat seeks its own playhead while the visible playhead stays put', asy
   const view = { timeSeconds: 6 }
   const { execute } = setup({
     scene: { getSnapshot: async () => ({ revision: 12, objects: [] }) },
-    sequence: { seek, getState: async () => ({ length: 10, position: 6, playing: false }) } as unknown as CameraStudioApi['sequence'],
+    sequence: { seek, getState: async () => ({ length: 10, position: 6, playing: false }) } as unknown as WorkbenchApi['sequence'],
   }, view)
   const command = {
     type: 'editStage', sceneId: scene.sceneId, expectedRevision: 12,
@@ -468,9 +406,9 @@ test('preview samples a formal camera without ever switching the visible camera'
   const getView = vi.fn().mockResolvedValue({ activeCameraKey: 'Main' })
   const { execute, saveExport, controller } = setup({
     scene: { getSnapshot: async () => ({ revision: 7, objects: [] }) },
-    view: { getState: getView } as unknown as CameraStudioApi['view'],
-    cameras: { setActive } as unknown as CameraStudioApi['cameras'],
-    sequence: { getState: async () => ({ length: 10, position: 2, playing: false }) } as CameraStudioApi['sequence'],
+    view: { getState: getView } as unknown as WorkbenchApi['view'],
+    cameras: { setActive } as unknown as WorkbenchApi['cameras'],
+    sequence: { getState: async () => ({ length: 10, position: 2, playing: false }) } as WorkbenchApi['sequence'],
   }, { timeSeconds: 0, preview })
 
   await expect(execute({ type: 'previewFrames', sceneId: scene.sceneId, cameraId: 'camera:Side', timesMs: [0, 750] }))
@@ -491,7 +429,7 @@ test('the Agent requests a 640×360 render from the stage preview exporter', asy
         state: 'succeeded', result: { blob, mimeType: blob.type, timeMs: 250 },
       }),
     },
-  } as unknown as CameraStudioApi
+  } as unknown as WorkbenchApi
 
   await expect(renderCameraPreviewFrames({ api }, { key: 'Shot' }, [250], new AbortController().signal))
     .resolves.toEqual([{ timeMs: 250, data: await blob.arrayBuffer() }])
@@ -506,8 +444,8 @@ test('a private preview viewpoint is reused in the turn without creating a scene
     timesMs.map((timeMs) => ({ timeMs, data })))
   const create = vi.fn()
   const { execute, controller } = setup({
-    sequence: { getState: async () => ({ length: 10, position: 9, playing: true }) } as CameraStudioApi['sequence'],
-    cameras: { create } as unknown as CameraStudioApi['cameras'],
+    sequence: { getState: async () => ({ length: 10, position: 9, playing: true }) } as WorkbenchApi['sequence'],
+    cameras: { create } as unknown as WorkbenchApi['cameras'],
   }, { timeSeconds: 2, preview })
   const view = { position: { x: 2, y: 3, z: 4 }, target: { x: 0, y: 1, z: 0 } }
   const command = { type: 'previewFrames', sceneId: scene.sceneId } as const
@@ -520,7 +458,7 @@ test('a private preview viewpoint is reused in the turn without creating a scene
 test('camera creation without a transform uses the private viewing pose', async () => {
   const create = vi.fn().mockResolvedValue({ objectId: 'camera:Shot Camera', revision: 8, extra: 'private' })
   const position = { x: 0, y: 1, z: 5 }
-  const { execute } = setup({ cameras: { create } as unknown as CameraStudioApi['cameras'] }, {
+  const { execute } = setup({ cameras: { create } as unknown as WorkbenchApi['cameras'] }, {
     timeSeconds: 0, previewView: { position, target: { x: 0, y: 1, z: 0 } },
   })
 
@@ -549,8 +487,8 @@ test('camera changes run in order while an export waits in the native save dialo
     return { jobId: 'still' }
   })
   const { execute, saveExport } = setup({
-    cameras: { create } as unknown as CameraStudioApi['cameras'],
-    exports: { captureStill } as unknown as CameraStudioApi['exports'],
+    cameras: { create } as unknown as WorkbenchApi['cameras'],
+    exports: { captureStill } as unknown as WorkbenchApi['exports'],
     jobs: {
       cancel: vi.fn(),
       get: async () => ({
@@ -585,7 +523,7 @@ test('camera activation selects the formal camera for the Agent without switchin
   const setActive = vi.fn()
   const view: CameraAgentView = { timeSeconds: 0 }
   const { execute } = setup({
-    cameras: { setActive } as unknown as CameraStudioApi['cameras'],
+    cameras: { setActive } as unknown as WorkbenchApi['cameras'],
     scene: { getSnapshot: async () => ({
       revision: 1,
       objects: [{ id: 'camera:Shot Camera 2', kind: 'camera', key: 'Shot Camera 2', mounted: true, props: null }],
@@ -600,7 +538,7 @@ test('camera activation selects the formal camera for the Agent without switchin
 
 test('camera updates forward only requested transform axes and expected revision', async () => {
   const update = vi.fn().mockResolvedValue({ revision: 10 })
-  const { execute } = setup({ objects: { update } as unknown as CameraStudioApi['objects'] })
+  const { execute } = setup({ objects: { update } as unknown as WorkbenchApi['objects'] })
 
   await expect(execute({
     type: 'updateCamera', sceneId: scene.sceneId,
@@ -615,7 +553,7 @@ test('camera updates forward only requested transform axes and expected revision
 
 test('revision conflicts keep their error code across the preload boundary', async () => {
   const update = vi.fn().mockRejectedValue(Object.assign(new Error('revision changed'), { code: 'REVISION_CONFLICT' }))
-  const { execute } = setup({ objects: { update } as unknown as CameraStudioApi['objects'] })
+  const { execute } = setup({ objects: { update } as unknown as WorkbenchApi['objects'] })
 
   await expect(execute({
     type: 'updateCamera', sceneId: scene.sceneId,
@@ -627,7 +565,7 @@ test('the agent receives the final native save name without file bytes', async (
   const captureStill = vi.fn().mockResolvedValue({ jobId: 'still' })
   const blob = new Blob(['png'], { type: 'image/png' })
   const { execute, saveExport } = setup({
-    exports: { captureStill } as unknown as CameraStudioApi['exports'],
+    exports: { captureStill } as unknown as WorkbenchApi['exports'],
     jobs: {
       cancel: vi.fn(),
       get: async () => ({
@@ -662,8 +600,8 @@ test('production stills wait for placed models and their animations to load', as
   })
   const { execute } = setup({
     scene: { getSnapshot },
-    animations: { getStatus } as unknown as CameraStudioApi['animations'],
-    exports: { captureStill } as unknown as CameraStudioApi['exports'],
+    animations: { getStatus } as unknown as WorkbenchApi['animations'],
+    exports: { captureStill } as unknown as WorkbenchApi['exports'],
     jobs: {
       cancel: vi.fn(),
       get: async () => ({
@@ -687,7 +625,7 @@ test('aborting while an export job starts cancels it before native save', async 
         controller.abort()
         return { jobId: 'pending-video' }
       }),
-    } as unknown as CameraStudioApi['exports'],
+    } as unknown as WorkbenchApi['exports'],
     jobs: { cancel, get },
   })
 
@@ -695,4 +633,57 @@ test('aborting while an export job starts cancels it before native save', async 
   expect(cancel).toHaveBeenCalledExactlyOnceWith({ jobId: 'pending-video' })
   expect(get).not.toHaveBeenCalled()
   expect(saveExport).not.toHaveBeenCalled()
+})
+
+test('Scene Pipe validates without writing and forwards the checked revision and IDs', async () => {
+  const script = 'part = solid("result = box(1, 2, 3)")'
+  const plan = { steps: 1, assetIds: [], revision: 7 }
+  const receipt = { ...plan, revision: 8, objects: { part: 'model:Box' }, stripIds: [], clipIds: [], jobIds: [] }
+  const pipe = { validate: vi.fn().mockResolvedValue(plan), execute: vi.fn().mockResolvedValue(receipt) }
+  const { execute } = setup({ pipe })
+  const sceneId = scene.sceneId
+  await expect(execute({ type: 'validatePipe', sceneId, script })).resolves.toMatchObject(plan)
+  expect(pipe.execute).not.toHaveBeenCalled()
+  await expect(execute({ type: 'editStage', sceneId, expectedRevision: 7, operation: { type: 'executePipe', script } }))
+    .resolves.toMatchObject({ revision: 8, operation: { objects: receipt.objects } })
+  expect(pipe.execute).toHaveBeenCalledWith({ script, expectedRevision: 7 })
+})
+
+test('native modifier writes carry the inspected hash and reject stale edits', async () => {
+  const objectId = 'model:Plate'
+  const stats = { vertices: 24, triangles: 12, edges: 12, faces: 6 }
+  const inspect = vi.fn().mockResolvedValue({ revision: 4, inputHash: 'before', stats,
+    modifiers: [{ id: 'op1', kind: 'recipe', enabled: true, code: 'result = box(1,1,1)' }] })
+  const apply = vi.fn().mockResolvedValueOnce({ revision: 5, inputHash: 'after', stats })
+    .mockRejectedValueOnce({ code: 'REVISION_CONFLICT' })
+  const { execute } = setup({
+    modeling: { inspect, apply } as unknown as WorkbenchApi['modeling'],
+    objects: { get: async () => ({ mounted: true }) } as unknown as WorkbenchApi['objects'],
+  })
+  const sceneId = scene.sceneId
+  await expect(execute({ type: 'inspectModel', sceneId, objectId })).resolves.toMatchObject({ inputHash: 'before', revision: 4 })
+  const ops = [{ op: 'setParam' as const, id: 'op1', field: 'code', value: 'result = box(2,1,1)' }]
+  const command = parseCameraAgentCommand({ type: 'editStage', sceneId, expectedRevision: 4,
+    operation: { type: 'editModifiers', objectId, expectedInputHash: 'before', ops } })
+  await expect(execute(command)).resolves.toMatchObject({ revision: 5, operation: { inputHash: 'after' } })
+  expect(apply).toHaveBeenCalledWith({ objectId, expectedRevision: 4, expectedInputHash: 'before', ops })
+  await expect(execute(command)).rejects.toMatchObject({ code: 'REVISION_CONFLICT' })
+})
+
+test('bakeModel rejects stale revisions and returns the actual reusable library entry', async () => {
+  const bakeAsset = vi.fn().mockResolvedValue({ jobId: 'bake' })
+  const { execute } = setup({
+    objects: { get: async () => ({ mounted: true }) } as unknown as WorkbenchApi['objects'],
+    scene: { getSnapshot: async () => ({ revision: 8, objects: [] }) },
+    modeling: { bakeAsset } as unknown as WorkbenchApi['modeling'],
+    jobs: { get: async () => ({ state: 'succeeded', result: { assetId: 'plate', name: 'Plate (2)', frame: 3 } }) } as unknown as WorkbenchApi['jobs'],
+  })
+  const operation = { type: 'bakeModel', objectId: 'model:Plate', name: 'Plate', frame: 3 } as const
+  const command = { type: 'editStage', sceneId: scene.sceneId, operation } as const
+  await expect(execute({ ...command, expectedRevision: 7 })).rejects.toMatchObject({ code: 'REVISION_CONFLICT' })
+  expect(bakeAsset).not.toHaveBeenCalled()
+  await expect(execute({ ...command, expectedRevision: 8 })).resolves.toMatchObject({
+    revision: 8, operation: { assetId: 'plate', name: 'Plate (2)', frame: 3 },
+  })
+  expect(bakeAsset).toHaveBeenCalledWith({ objectId: 'model:Plate', name: 'Plate', frame: 3 })
 })

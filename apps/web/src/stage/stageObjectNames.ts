@@ -1,5 +1,5 @@
 import { onChange, types, type IProject, type ISheet } from '@dreamerbird/core'
-import { getStudio } from '@dreamerbird/studio/camera-studio'
+import { getWorkbench } from '@workbench-runtime'
 import { useEffect } from 'react'
 
 const registryKey = 'DreamLoom/Object Names'
@@ -39,7 +39,7 @@ export function setStageObjectName(project: IProject, objectKey: string, name: s
   const names = parseNames(registry.value.names)
   names.set(objectKey, name)
   // Use the same display-name editor as the outline. The hidden registry also saves the names with the scene.
-  getStudio().transaction(({ set, stateEditors }) => {
+  getWorkbench().transaction(({ set, stateEditors }) => {
     stateEditors.studio.historic.projects.stateByProjectId.outline.setObjectDisplayName({
       projectId: sheet.address.projectId, addressKey: addressKey(sheet, objectKey), name,
     })
@@ -52,7 +52,7 @@ function bindStageObjectNames(project: IProject) {
   const registry = nameRegistry(sheet)
   const names = parseNames(registry.value.names)
   const { projectId, sheetId, sheetInstanceId } = sheet.address
-  const studio = getStudio()
+  const studio = getWorkbench()
   if (names.size > 0) {
     studio.transaction(({ stateEditors }) => {
       const outline = stateEditors.studio.historic.projects.stateByProjectId.outline

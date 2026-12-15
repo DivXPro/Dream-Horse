@@ -1,4 +1,6 @@
-import type { CameraStudioApi, CameraStudioHandle, WritableLibrarySource } from '@dreamerbird/camera-studio'
+import { withModelingAccess } from './modelingAccess.js'
+import { characterPathClipProgress, parseCharacterPathTimeline } from '@camera-sdk/characterPaths/timeline.js'
+import type { WorkbenchApi, WorkbenchHandle } from '@dreamerbird/workbench'
 import { PerspectiveCamera, Vector3 } from 'three'
 import { CameraAgentError, type CameraAgentResult } from '@dreamloom/script-core'
 import type { CameraPreviewView } from '@dreamloom/script-core/camera-agent'
@@ -17,7 +19,7 @@ export type CameraAgentView = {
   cameraId?: `camera:${string}`
   timeSeconds: number
   previewView?: CameraPreviewView
-  sampleObjects?(timeSeconds: number, signal: AbortSignal): Promise<Awaited<ReturnType<CameraStudioApi['scene']['getSnapshot']>>['objects']>
+  sampleObjects?(timeSeconds: number, signal: AbortSignal): Promise<Awaited<ReturnType<WorkbenchApi['scene']['getSnapshot']>>['objects']>
   preview?(camera: StagePreviewCamera, timesMs: number[], signal: AbortSignal): Promise<CameraPreviewResult['frames']>
   export?(command: CameraExportCommand, signal: AbortSignal): ReturnType<typeof renderCameraExport>
 }
@@ -42,7 +44,7 @@ export function sequenceCameraAgentCommands(execute: CommandHandler): CommandHan
     })
     const { type } = request.command
     // A second edit waits for the first to finish. Exports can wait in a native dialog.
-    if (type === 'inspect' || type === 'listResources' || type === 'getAction' || type === 'getCameraPath' || type === 'measureSeatContact' || type === 'previewFrames' || type === 'editStage' || type === 'createFormaModel' ||
+    if (type === 'inspectModel' || type === 'validatePipe' || type === 'inspect' || type === 'listResources' || type === 'getAction' || type === 'getCameraPath' || type === 'measureSeatContact' || type === 'previewFrames' || type === 'editStage' ||
         type === 'createCamera' || type === 'updateCamera' || type === 'activateCamera') {
       mutations = pending.then(() => {}, () => {})
     }
@@ -65,7 +67,7 @@ function readVector(value: unknown) {
 }
 
 // The desktop SDK exposes the scene API before restored model meshes are mounted.
-export async function waitForCameraModels(api: CameraStudioApi, signal: AbortSignal, cameraId?: string) {
+export async function waitForCameraModels(api: WorkbenchApi, signal: AbortSignal, cameraId?: string) {
   const deadline = performance.now() + 15_000
   while (true) {
     assertCameraAgentActive(signal)
@@ -85,13 +87,12 @@ export async function waitForCameraModels(api: CameraStudioApi, signal: AbortSig
 }
 
 export async function runCameraAgentCommand(
-  editor: Pick<CameraStudioHandle, 'api' | 'getCommittedSceneState'> & { sceneProps: Pick<CameraStudioHandle['sceneProps'], 'project'> },
+  editor: Pick<WorkbenchHandle, 'api' | 'getCommittedSceneState'> & { sceneProps: Pick<WorkbenchHandle['sceneProps'], 'project'> },
   scene: CameraScene,
   request: CameraAgentRequest,
   saveExport: CameraIpc['saveAgentExport'],
   signal: AbortSignal,
   view: CameraAgentView,
-  desktopModeling?: { library: WritableLibrarySource; generateFormaModel: CameraIpc['generateFormaModel'] },
 ): Promise<CameraAgentResult> {
   const { command } = request
   const { sceneId } = scene
@@ -108,6 +109,19 @@ export async function runCameraAgentCommand(
     case 'openProductionStage':
     case 'openStage':
       throw new CameraAgentError('COMMAND_FAILED')
+    case 'inspectModel': {
+      const { revision, inputHash, stats, modifiers } = await api.modeling.inspect({ objectId: command.objectId })
+      assertCameraAgentActive(signal)
+      return { type: command.type, sceneId, objectId: command.objectId, revision, inputHash, stats,
+        modifiers: modifiers.map(({ id, kind, enabled, code }) => ({
+          id, kind, enabled, ...(typeof code === 'string' && { code }),
+        })) }
+    }
+    case 'validatePipe': {
+      const plan = await api.pipe.validate({ script: command.script })
+      assertCameraAgentActive(signal)
+      return { type: command.type, sceneId, ...plan }
+    }
     case 'inspect': {
       const [snapshot, selection, sequence, collections] = await Promise.all([
         api.scene.getSnapshot(),
@@ -142,8 +156,14 @@ export async function runCameraAgentCommand(
         const scale = readVector(props?.scale)
         const animationAssetId = props?.animation
         const defaultPose = kind === 'model' ? describeDefaultPose(props?.defaultPose) : undefined
-        const pathBinding = props?.characterPathId
-        const progress = props?.characterPathProgress
+        const raw = props?.characterPathClips
+        const timeline = typeof raw === 'string' ? parseCharacterPathTimeline(raw) : undefined
+        const timeMs = timeSeconds * 1000
+        const clip = timeline?.kind === 'clips'
+          ? [...timeline.document.clips].reverse().find((entry) => entry.startMs <= timeMs)
+          : undefined
+        const pathBinding = timeline?.kind === 'clips' ? clip?.pathId : props?.characterPathId
+        const progress = clip ? characterPathClipProgress(clip, timeMs) : props?.characterPathProgress
         return [{
           objectId: id, kind, label: (names.get(key) ?? name ?? (kind === 'model' ? stageObjectLabel(key, scene.name) : key)).slice(0, 255), mounted,
           ...(position && { position }), ...(rotation && { rotation }), ...(scale && { scale }),
@@ -205,19 +225,14 @@ export async function runCameraAgentCommand(
     case 'editStage': {
       const { operation } = command
       const namedPlacement = (operation.type === 'placeModel' || operation.type === 'placePrimitive') && operation.name
-      const result = await editCameraStage(api, project, namedPlacement ? {
+      const edit = () => editCameraStage(api, project, namedPlacement ? {
         ...command, operation: { ...operation, name: stageObjectLabel(namedPlacement, scene.name) },
       } : command, signal, (position) => { view.timeSeconds = position }, editor.getCommittedSceneState)
+      const needsLease = request.turnId && (operation.type === 'executePipe' ||
+        operation.type === 'editModifiers' || operation.type === 'bakeModel')
+      const result = await (needsLease ? withModelingAccess(project, signal, edit) : edit())
       if (operation.type === 'deleteObject' && operation.objectId === view.cameraId) delete view.cameraId
       return result
-    }
-    case 'createFormaModel': {
-      if (!desktopModeling) throw new CameraAgentError('EDITOR_UNAVAILABLE')
-      const { createCameraFormaModel } = await import('./cameraFormaModel.js')
-      return createCameraFormaModel(api, project, desktopModeling.library, {
-        ...command, name: stageObjectLabel(command.name, scene.name),
-      }, signal,
-        () => desktopModeling.generateFormaModel(request.id))
     }
     case 'createCamera': {
       const transform = command.transform ?? (() => {

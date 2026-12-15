@@ -421,7 +421,7 @@ export const ja: typeof zhCN = {
     packageVersion: '利用可能なバージョン {{version}}',
     title: { plugins: 'プラグイン', skills: 'スキル' },
     description: {
-      plugins: 'Forma など、ランタイムを含むプラグインをインストールできます。Forma のランタイムはインストール時にダウンロードして検証します。',
+      plugins: 'インストール済みの拡張機能を管理します。',
       skills: 'DreamHorse Skills から脚本や絵コンテなどの制作スキルをインストールできます。',
     },
     desktopOnly: 'プラグインとスキルは DreamHorse デスクトップアプリで管理できます。',

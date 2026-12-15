@@ -31,6 +31,8 @@ test('Camera Studio tools are assembled only when a host capability is supplied'
     'inspect_camera_studio',
     'get_camera_studio_action',
     'get_camera_studio_camera_path',
+    'inspect_camera_studio_model',
+    'validate_camera_studio_pipe',
     'measure_camera_studio_seat_contact',
     'list_camera_studio_resources',
     'edit_camera_studio_stage',
@@ -42,14 +44,6 @@ test('Camera Studio tools are assembled only when a host capability is supplied'
   ])
 })
 
-test('exposes the Forma tool only for an installed plugin and a desktop stage', () => {
-  const cameraStudio = async () => { throw new Error('Unexpected Camera Studio call') }
-  const plugins = { skills: [], tools: new Set(['create_camera_studio_forma_model']) }
-  expect(buildAgentTools({ ...execution, plugins, cameraStudio })).toHaveProperty('create_camera_studio_forma_model')
-  expect(buildAgentTools({ ...execution, plugins, cameraStudio, cameraStudioEditorOnly: true }))
-    .not.toHaveProperty('create_camera_studio_forma_model')
-  expect(buildAgentTools({ ...execution, plugins })).not.toHaveProperty('create_camera_studio_forma_model')
-})
 
 test.each([
   ['zh-CN', '复用同一个 assetId', '保留独立实例', '一件可独立摆放的静态物品', '两排桌子', '逐张摆放', '独立对象数'],
@@ -58,17 +52,12 @@ test.each([
   const tools = buildAgentTools({
     ...execution, locale,
     cameraStudio: async () => { throw new Error('Unexpected Camera Studio call') },
-    plugins: { skills: [], tools: new Set(['create_camera_studio_forma_model']) },
   })
 
   expect(tools.edit_camera_studio_stage?.description).toContain(reuse)
   expect(tools.edit_camera_studio_stage?.description).toContain(fallback)
   expect(tools.edit_camera_studio_stage?.description).toContain('createGroup')
   expect(tools.edit_camera_studio_stage?.description).toContain('transformGroup')
-  expect(tools.create_camera_studio_forma_model?.description).toContain(singleObject)
-  expect(tools.create_camera_studio_forma_model?.description).toContain('placeModel')
-  expect(tools.create_camera_studio_forma_model?.description).toContain(layout)
-  expect(tools.create_camera_studio_forma_model?.description).toContain(placement)
   expect(cameraStudioDirective(locale, false)).toContain(readback)
   expect(cameraStudioDirective(locale, false, true)).toContain(readback)
 })
@@ -268,4 +257,18 @@ test('unexpected desktop errors become a localized failure without leaking nativ
 
   expect(output).toMatchObject({ error: { code: 'COMMAND_FAILED', message: expect.stringContaining('摄影棚') } })
   expect(JSON.stringify(output)).not.toContain('/Users/local')
+})
+
+test('Scene Pipe exposes read-only preflight and revision-checked edits through the host', async () => {
+  const sceneId = 'scene-1'
+  const script = 'part = solid("result = box(1, 1, 1)")'
+  const plan = { sceneId, steps: 1, assetIds: [], revision: 4 }
+  const receipt = { type: 'executePipe', steps: 1, assetIds: [], objects: { part: 'model:Box' }, stripIds: [], clipIds: [], jobIds: [] } as const
+  const host = vi.fn().mockResolvedValueOnce({ ...plan, type: 'validatePipe' })
+    .mockResolvedValueOnce({ type: 'editStage', sceneId, revision: 5, operation: receipt })
+  const tools = buildAgentTools({ ...execution, cameraStudio: host })
+  expect(await callTool(tools, 'validate_camera_studio_pipe', { sceneId, script })).toMatchObject(plan)
+  const input = { sceneId, expectedRevision: 4, operation: { type: 'executePipe', script } }
+  expect(await callTool(tools, 'edit_camera_studio_stage', input)).toMatchObject({ revision: 5, operation: receipt })
+  expect(host.mock.calls[1]?.[0]).toEqual({ ...input, type: 'editStage' })
 })

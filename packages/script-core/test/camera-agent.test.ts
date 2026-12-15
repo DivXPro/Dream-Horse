@@ -2,6 +2,19 @@ import { describe, expect, it } from 'vitest'
 import { parseCameraAgentCommand, parseCameraAgentResult } from '../src/camera-agent.js'
 
 describe('Camera Studio Agent contract', () => {
+  it('validates native model baking and requires a saved asset in the result', () => {
+    const operation = { type: 'bakeModel', objectId: 'model:Chair', name: 'Chair', frame: 0 }
+    const command = { type: 'editStage', sceneId: 'stage_abc', expectedRevision: 2, operation }
+    expect(parseCameraAgentCommand(command)).toEqual(command)
+    for (const frame of [-1, 0.5]) {
+      expect(() => parseCameraAgentCommand({ ...command, operation: { ...operation, frame } })).toThrow()
+    }
+    const result = { type: 'editStage', sceneId: 'stage_abc', revision: 2, operation }
+    expect(() => parseCameraAgentResult(result)).toThrow()
+    expect(parseCameraAgentResult({ ...result, operation: { ...operation, assetId: 'chair' } }))
+      .toMatchObject({ operation: { assetId: 'chair' } })
+  })
+
   it('validates action channels, camera path units and seat measurement inputs', () => {
     const action = { type: 'getAction', sceneId: 'stage_abc', objectId: 'model:Actor', clipId: 'clip', timeMs: 20 }
     expect(() => parseCameraAgentCommand(action)).toThrow()
@@ -145,21 +158,6 @@ describe('Camera Studio Agent contract', () => {
     ]) {
       expect(() => parseCameraAgentCommand({ ...base, operation })).toThrow()
     }
-  })
-
-  it('accepts a scene-scoped Forma script and returns IDs without transferring GLB data', () => {
-    const command = {
-      type: 'createFormaModel', sceneId: 'stage_abc', expectedRevision: 2,
-      name: 'Counter', script: 'counter = box(2, 1, 1)', position: { x: 1, y: 0, z: 0 },
-    }
-    const receipt = {
-      type: 'createFormaModel', sceneId: command.sceneId, assetId: 'lib-counter',
-      objectId: 'model:Counter', revision: 3,
-    }
-    expect(parseCameraAgentCommand(command)).toEqual(command)
-    expect(() => parseCameraAgentCommand({ ...command, script: '  ' })).toThrow()
-    expect(parseCameraAgentResult(receipt)).toEqual(receipt)
-    expect(() => parseCameraAgentResult({ ...receipt, glb: [1, 2, 3] })).toThrow()
   })
 
   it('accepts pose searches and distinct default and timed pose edits', () => {

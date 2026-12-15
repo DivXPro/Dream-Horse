@@ -57,8 +57,8 @@ test('在同一个自定义页面搜索并管理插件和技能', async () => {
     releaseTag: 'skills-v0.1.0',
     plugins: [
       {
-        id: 'forma', kind: 'skills+runtime', version: '1.3.0', description: '3D 建模',
-        skills: [{ id: 'forma', group: 'system', version: '1.3.0' }],
+        id: 'sample', kind: 'skills+runtime', version: '1.3.0', description: '3D 建模', localizations: { 'zh-CN': { name: 'Sample 建模', description: '原创静态模型' } },
+        skills: [{ id: 'sample', group: 'system', version: '1.3.0' }],
         installedVersion: '1.2.0', updateAvailable: true,
       },
       {
@@ -95,37 +95,32 @@ test('在同一个自定义页面搜索并管理插件和技能', async () => {
     expect(customize).toHaveAttribute('aria-current', 'page')
     expect(location.hash).toBe('#/customize')
     expect(navigation.getByRole('button', { name: '插件' })).toHaveAttribute('aria-current', 'page')
-    expect(await installed.findByRole('button', { name: 'Forma 建模' })).toBeVisible()
+    expect(await installed.findByRole('button', { name: 'Sample 建模' })).toBeVisible()
 
     fireEvent.change(within(pluginPage).getByRole('searchbox', { name: '搜索插件' }), { target: { value: 'missing' } })
     expect(within(pluginPage).getByText('没有匹配的项目。')).toBeVisible()
-    expect(within(pluginPage).queryByText('Forma 建模')).not.toBeInTheDocument()
-    expect(installed.getByRole('button', { name: 'Forma 建模' })).toBeVisible()
+    expect(within(pluginPage).queryByText('Sample 建模')).not.toBeInTheDocument()
+    expect(installed.getByRole('button', { name: 'Sample 建模' })).toBeVisible()
     fireEvent.change(within(pluginPage).getByRole('searchbox'), { target: { value: '原创静态模型' } })
-    expect(within(pluginPage).getByText('Forma 建模')).toBeVisible()
+    expect(within(pluginPage).getByText('Sample 建模')).toBeVisible()
 
-    const installedPlugin = installed.getByRole('button', { name: 'Forma 建模' })
+    const installedPlugin = installed.getByRole('button', { name: 'Sample 建模' })
     expect(within(pluginPage).queryByRole('button', { name: /移除/ })).not.toBeInTheDocument()
     fireEvent.click(installedPlugin)
-    const pluginDetails = within(await screen.findByRole('main', { name: 'Forma 建模' }))
-    expect(location.hash).toBe('#/customize/plugins/forma')
+    const pluginDetails = within(await screen.findByRole('main', { name: 'Sample 建模' }))
+    expect(location.hash).toBe('#/customize/plugins/sample')
     expect(installedPlugin).toHaveAttribute('aria-current', 'page')
-    expect(pluginDetails.getByRole('heading', { level: 1, name: 'Forma 建模' })).toBeVisible()
+    expect(pluginDetails.getByRole('heading', { level: 1, name: 'Sample 建模' })).toBeVisible()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(pluginDetails.queryByRole('searchbox')).not.toBeInTheDocument()
-    const examples = within(pluginDetails.getByRole('region', { name: '示例提示词' }))
-    const example = '制作一盏带弯曲灯臂的低多边形街灯'
-    expect(examples.getAllByRole('button')).toHaveLength(3)
-    await user.click(examples.getByRole('button', { name: example }))
-    expect(await navigator.clipboard.readText()).toBe(example)
     expect(pluginDetails.getByRole('heading', { name: '组件 2' })).toBeVisible()
-    await user.click(pluginDetails.getByRole('button', { name: '管理 Forma 建模' }))
+    await user.click(pluginDetails.getByRole('button', { name: '管理 Sample 建模' }))
     await user.click(await screen.findByRole('menuitem', { name: '复制链接' }))
-    expect(await navigator.clipboard.readText()).toBe(`${location.origin}${location.pathname}#/customize/plugins/forma`)
-    fireEvent.click(pluginDetails.getByRole('button', { name: '更新 Forma 建模' }))
+    expect(await navigator.clipboard.readText()).toBe(`${location.origin}${location.pathname}#/customize/plugins/sample`)
+    fireEvent.click(pluginDetails.getByRole('button', { name: '更新 Sample 建模' }))
     expect(await pluginDetails.findByText('已安装 1.3.0')).toBeVisible()
     expect(pluginDetails.queryByRole('button', { name: '立即试用' })).not.toBeInTheDocument()
-    expect(location.hash).toBe('#/customize/plugins/forma')
+    expect(location.hash).toBe('#/customize/plugins/sample')
     fireEvent.click(pluginDetails.getByRole('button', { name: '插件' }))
     expect(await within(pluginPage).findByRole('searchbox', { name: '搜索插件' })).toHaveValue('原创静态模型')
 
@@ -136,7 +131,7 @@ test('在同一个自定义页面搜索并管理插件和技能', async () => {
     expect(skills).toHaveAttribute('aria-current', 'page')
     expect(location.hash).toBe('#/customize/skills')
     expect(list).toHaveBeenCalledTimes(readsBeforeSwitch)
-    expect(within(skillPage).queryByText('Forma 建模')).not.toBeInTheDocument()
+    expect(within(skillPage).queryByText('Sample 建模')).not.toBeInTheDocument()
     fireEvent.change(within(skillPage).getByRole('searchbox'), { target: { value: 'screenwriting' } })
     fireEvent.click(await within(skillPage).findByRole('button', { name: '安装 剧本创作' }))
     expect(await within(skillPage).findByText('已安装 1.2.0')).toBeVisible()
@@ -161,7 +156,7 @@ test('在同一个自定义页面搜索并管理插件和技能', async () => {
     await waitFor(() => expect(within(skillPage).queryByText('剧本创作')).not.toBeInTheDocument())
     expect(installed.queryByRole('button', { name: '剧本创作' })).not.toBeInTheDocument()
     expect(remove.mock.calls).toEqual([['screenwriting']])
-    expect(install.mock.calls).toEqual([['forma', '1.3.0'], ['screenwriting', '1.2.0']])
+    expect(install.mock.calls).toEqual([['sample', '1.3.0'], ['screenwriting', '1.2.0']])
     expect(bootApp).not.toHaveBeenCalled()
   } finally {
     app.unmount()
@@ -206,17 +201,17 @@ test('先显示本地插件目录，远端同步完成后更新列表', async ()
 })
 
 test('插件名和简介在列表与详情中使用当前语言，缺少译文时逐项回退到英语', async () => {
-  location.hash = '#/customize/plugins/forma'
+  location.hash = '#/customize/plugins/sample'
   window.dreamloomPlugins = {
     list: async () => ({
       plugins: [
         {
-          id: 'forma', kind: 'skills+runtime', version: '1.3.0', description: '旧版建模简介',
+          id: 'sample', kind: 'skills+runtime', version: '1.3.0', description: '旧版建模简介',
           localizations: {
-            en: { name: 'Forma Modeling', description: 'Build static models.' },
-            'zh-CN': { name: 'Forma 三维建模' },
+            en: { name: 'Sample Modeling', description: 'Build static models.' },
+            'zh-CN': { name: 'Sample 三维建模' },
           },
-          skills: [{ id: 'forma', group: 'system', version: '1.3.0' }],
+          skills: [{ id: 'sample', group: 'system', version: '1.3.0' }],
         },
         {
           id: 'legacy-modeler', kind: 'skills+runtime', version: '1.0.0', description: 'A legacy modeler.',
@@ -233,7 +228,7 @@ test('插件名和简介在列表与详情中使用当前语言，缺少译文�
   }
   const app = render(<App />)
   try {
-    const detail = await screen.findByRole('main', { name: 'Forma 三维建模' })
+    const detail = await screen.findByRole('main', { name: 'Sample 三维建模' })
     expect(within(detail).getByText('Build static models.')).toBeVisible()
     expect(within(detail).queryByRole('button', { name: /移除/ })).not.toBeInTheDocument()
     fireEvent.click(within(detail).getByRole('button', { name: '插件' }))
@@ -241,11 +236,11 @@ test('插件名和简介在列表与详情中使用当前语言，缺少译文�
 
     await act(async () => { await getI18n().changeLanguage('en') })
     expect(screen.getByText('A legacy modeler.')).toBeVisible()
-    fireEvent.click(await screen.findByRole('button', { name: 'Forma Modeling' }))
-    expect(await screen.findByRole('main', { name: 'Forma Modeling' })).toBeVisible()
+    fireEvent.click(await screen.findByRole('button', { name: 'Sample Modeling' }))
+    expect(await screen.findByRole('main', { name: 'Sample Modeling' })).toBeVisible()
 
     await act(async () => { await getI18n().changeLanguage('ja') })
-    expect(await screen.findByRole('main', { name: 'Forma Modeling' })).toBeVisible()
+    expect(await screen.findByRole('main', { name: 'Sample Modeling' })).toBeVisible()
     expect(within(detail).getByText('Build static models.')).toBeVisible()
     expect(screen.queryByText('创建可复用的场景模型。')).not.toBeInTheDocument()
   } finally {
@@ -258,7 +253,7 @@ test.each([
   { hash: '#/plugins', title: '插件' },
   { hash: '#/skills', title: '技能' },
   { hash: '#/customize', title: '插件' },
-  { hash: '#/customize/plugins/forma', title: '插件' },
+  { hash: '#/customize/plugins/sample', title: '插件' },
   { hash: '#/customize/skills', title: '技能' },
 ])('在网页端直接打开 $hash 时提示使用桌面版', async ({ hash, title }) => {
   location.hash = hash

@@ -4,16 +4,6 @@ type ExamplePrompts = Partial<Record<'en' | 'zh-CN', string[]>>
 
 // Released catalogs and installed packages may only carry an ID and an untagged description.
 const legacyText: Record<string, AgentPluginLocalizations> = {
-  forma: {
-    en: {
-      name: 'Forma',
-      description: 'Create original static 3D models for Camera Studio with Forma-Pipe. Installation downloads and verifies the Forma runtime.',
-    },
-    'zh-CN': {
-      name: 'Forma 建模',
-      description: '使用 Forma-Pipe 为 3D 摄影棚制作原创静态模型。安装时下载并校验 Forma 运行时。',
-    },
-  },
   screenwriting: {
     en: { name: 'Screenwriting', description: 'Develop stories and episode outlines, draft scenes, and refine action and dialogue.' },
     'zh-CN': { name: '剧本创作', description: '构思故事和分集大纲，撰写场次，打磨动作和对白。' },
@@ -45,18 +35,6 @@ const legacyText: Record<string, AgentPluginLocalizations> = {
 }
 
 const examplePrompts: Record<string, ExamplePrompts> = {
-  forma: {
-    en: [
-      'Model a modular air vent for a rain-soaked alley',
-      'Build a low-poly street lamp with a curved arm',
-      'Create a sci-fi control console with three large switches',
-    ],
-    'zh-CN': [
-      '为雨夜小巷制作一个可重复摆放的通风口模型',
-      '制作一盏带弯曲灯臂的低多边形街灯',
-      '制作一台带三个大开关的科幻控制台',
-    ],
-  },
   screenwriting: {
     en: [
       'Outline a three-act arc for a 12-episode mystery',

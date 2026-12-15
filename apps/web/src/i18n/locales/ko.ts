@@ -418,7 +418,7 @@ export const ko: typeof zhCN = {
     packageVersion: '사용 가능한 버전 {{version}}',
     title: { plugins: '플러그인', skills: '스킬' },
     description: {
-      plugins: 'Forma처럼 런타임이 포함된 플러그인을 설치합니다. Forma 런타임은 설치할 때 다운로드하고 검증합니다.',
+      plugins: '설치된 확장 프로그램을 관리합니다.',
       skills: 'DreamHorse Skills에서 각본 작성, 스토리보드 제작 등의 창작 스킬을 설치합니다.',
     },
     desktopOnly: 'DreamHorse 데스크톱 앱에서 플러그인과 스킬을 관리할 수 있습니다.',

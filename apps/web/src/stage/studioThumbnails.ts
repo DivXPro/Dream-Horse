@@ -6,7 +6,7 @@ import { capturePose } from '@camera-sdk/assetLibrary/pose'
 import { animationClipForModel } from '@camera-sdk/assetLibrary/animationClipForModel'
 import { captureRestCoordinates, convertSkeletonPose } from '@camera-sdk/poseMode/poseCoordinates'
 import { createPoseThumbSession } from '@camera-sdk/assetLibrary/poseThumbnail'
-import type { PoseEntry } from '@dreamerbird/camera-studio'
+import type { PoseEntry } from '@dreamerbird/workbench'
 import { legacyMannequinRig, mannequinRig } from './builtinMannequins.js'
 import type { StudioAsset } from './studioAssets.js'
 

@@ -110,7 +110,6 @@ try {
     join(resourcesDir, 'agent/creative-skill-templates/storyboard-craft/references/lighting.md'),
     join(unpackedNativeDir, 'dist/main.cjs'),
     join(unpackedNativeDir, 'dist/agent-worker.cjs'),
-    join(unpackedNativeDir, 'dist/forma-worker.cjs'),
     join(unpackedNativeDir, 'native/better_sqlite3.node'),
   ]) {
     requireFile(path)

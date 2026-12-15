@@ -21,7 +21,6 @@ const api: CameraIpc = {
   saveScene: (scene) => ipcRenderer.invoke(cameraChannels.saveScene, scene),
   saveExport: (output) => ipcRenderer.invoke(cameraChannels.saveExport, output),
   saveAgentExport: (id, output) => ipcRenderer.invoke(cameraChannels.saveAgentExport, { id, output }),
-  generateFormaModel: (id) => ipcRenderer.invoke(cameraChannels.generateFormaModel, id),
   onAgentCommand(handler) {
     const receive = async (_event: Electron.IpcRendererEvent, input: unknown) => {
       if (!input || typeof input !== 'object' || !('id' in input) || !Number.isSafeInteger(input.id)) return

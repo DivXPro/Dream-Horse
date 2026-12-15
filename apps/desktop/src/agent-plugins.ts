@@ -7,7 +7,6 @@ import { isDeepStrictEqual } from 'node:util'
 import { validateAgentPluginSkill } from '@dreamloom/agent-runtime/agent/skills'
 import { serialByKey } from '@dreamloom/agent-runtime/serial-by-key'
 import type { AgentPluginLocalizations, AgentPluginView } from './agent-plugins-protocol.js'
-import { formaEntryPath, formaWasmPath, readFormaRuntimeArchive } from './forma-runtime-archive.js'
 
 const PLUGIN_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const VERSION = /^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$/
@@ -143,12 +142,6 @@ function safePackageEntry(path: string): boolean {
     && !path.split('/').some((part) => part === '.' || part === '..')
 }
 
-export function isFormaRuntime(pluginId: string, runtime: AgentPluginRuntime | undefined): runtime is AgentPluginRuntime {
-  return pluginId === 'forma' && runtime?.id === 'forma-3d'
-    && runtime.url === `https://registry.npmjs.org/forma-3d/-/forma-3d-${runtime.version}.tgz`
-    && runtime.entry === formaEntryPath && runtime.wasm === formaWasmPath
-}
-
 function localizedText(value: unknown, maxLength: number): string | undefined {
   if (typeof value !== 'string') return undefined
   const text = value.trim()
@@ -232,7 +225,7 @@ export function parseAgentPluginCatalog(value: unknown): AgentPluginCatalog {
       size: raw.size,
     }
   })
-  return { schemaVersion: 2, releaseTag: value.releaseTag, plugins }
+  return { schemaVersion: 2, releaseTag: value.releaseTag, plugins: plugins.filter((entry) => entry.kind === 'skills-only') }
 }
 
 export async function fetchAgentPluginCatalog(
@@ -309,12 +302,6 @@ async function download(
 
 function verifySha256(bytes: Buffer, expected: string, label: string) {
   if (createHash('sha256').update(bytes).digest('hex') !== expected) {
-    throw new Error(`${label} failed its integrity check`)
-  }
-}
-
-function verifySha512(bytes: Buffer, expected: string, label: string) {
-  if (createHash('sha512').update(bytes).digest('base64') !== expected) {
     throw new Error(`${label} failed its integrity check`)
   }
 }
@@ -399,18 +386,11 @@ export function installedPluginDir(rootDir: string, plugin: { id: string; versio
   return join(rootDir, 'packages', plugin.id, plugin.version)
 }
 
-function runtimePath(packageRoot: string, runtime: AgentPluginRuntime): string {
-  return join(packageRoot, 'runtime', `${runtime.id}-${runtime.version}.tgz`)
-}
-
 function validateInstallable(plugin: AgentPluginEntry) {
-  if (plugin.kind === 'skills+runtime' && (!isFormaRuntime(plugin.id, plugin.runtime)
-    || !plugin.tools?.includes('create_camera_studio_forma_model')
-    || !plugin.skills.some(({ id, group }) => id === 'forma' && group === 'system'))) {
+  if (plugin.kind === 'skills+runtime') {
     throw new Error(`${plugin.id}: this version of DreamHorse does not support the plugin runtime`)
   }
-  if (plugin.skills.some(({ id, group }) => group === 'system' && !(plugin.id === 'forma' && id === 'forma'
-    && plugin.kind === 'skills+runtime'))) {
+  if (plugin.skills.some(({ group }) => group === 'system')) {
     throw new Error(`${plugin.id}: the plugin declares an unsupported system skill`)
   }
 }
@@ -431,7 +411,7 @@ async function install(options: InstallOptions): Promise<InstalledAgentPlugin> {
     }
   }
   const skillIds = new Set(plugin.skills.map(({ id }) => id))
-  if (Object.values(state.plugins).some((entry) => entry.id !== plugin.id
+  if (Object.values(state.plugins).some((entry) => entry.kind === 'skills-only' && entry.id !== plugin.id
     && entry.skills.some(({ id }) => skillIds.has(id)))) {
     throw new Error('A skill in this package is already supplied by another installed plugin')
   }
@@ -463,16 +443,6 @@ async function install(options: InstallOptions): Promise<InstalledAgentPlugin> {
       validateAgentPluginSkill({ ...skill, root: pathToFileURL(join(stage, 'skills', skill.id) + sep) })
     }
 
-    if (plugin.runtime) {
-      const runtime = plugin.runtime
-      const bytes = await download(runtime.url, runtime.maxBytes, fetcher, options.signal, 0)
-      verifySha512(bytes, runtime.sha512, 'Plugin runtime')
-      await readFormaRuntimeArchive(bytes)
-      const path = runtimePath(stage, runtime)
-      await mkdir(dirname(path), { recursive: true })
-      await writeFile(path, bytes, { flag: 'wx' })
-    }
-
     const installed = { ...parsePluginMetadata(plugin), installedAt: Date.now() }
     await rm(packageRoot, { recursive: true, force: true })
     await mkdir(dirname(packageRoot), { recursive: true })
@@ -492,7 +462,8 @@ export function installAgentPlugin(options: InstallOptions): Promise<InstalledAg
 }
 
 export async function listInstalledAgentPlugins(rootDir: string): Promise<Record<string, InstalledAgentPlugin>> {
-  return (await readState(rootDir)).plugins
+  const { plugins } = await readState(rootDir)
+  return Object.fromEntries(Object.entries(plugins).filter(([, plugin]) => plugin.kind === 'skills-only'))
 }
 
 export function removeAgentPlugin(rootDir: string, pluginId: string): Promise<boolean> {
@@ -506,19 +477,4 @@ export function removeAgentPlugin(rootDir: string, pluginId: string): Promise<bo
     })
     return true
   })
-}
-
-export async function hasInstalledFormaRuntime(rootDir: string, plugin: InstalledAgentPlugin): Promise<boolean> {
-  if (!isFormaRuntime(plugin.id, plugin.runtime)) return false
-  const archive = await stat(runtimePath(installedPluginDir(rootDir, plugin), plugin.runtime)).catch(() => undefined)
-  return Boolean(archive?.isFile() && archive.size > 0 && archive.size <= plugin.runtime.maxBytes)
-}
-
-export async function readInstalledRuntime(rootDir: string, pluginId: string): Promise<Buffer | undefined> {
-  const installed = (await readState(rootDir)).plugins[pluginId]
-  if (!installed || !isFormaRuntime(installed.id, installed.runtime)) return undefined
-  if (!await hasInstalledFormaRuntime(rootDir, installed)) return undefined
-  const bytes = await readFile(runtimePath(installedPluginDir(rootDir, installed), installed.runtime))
-  verifySha512(bytes, installed.runtime.sha512, 'Installed plugin runtime')
-  return bytes
 }

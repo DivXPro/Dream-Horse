@@ -1,13 +1,14 @@
+import { stageModeling } from '../stage/modelingAccess.js'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useTheme } from 'next-themes'
 import { toast } from 'sonner'
 import {
   registerModelPicker,
-  setCameraStudioLocale,
+  setWorkbenchLocale,
   unregisterModelPicker,
-  type CameraStudioHandle,
-  type CameraStudioSaveExport,
-} from '@dreamerbird/camera-studio'
+  type WorkbenchHandle,
+  type WorkbenchSaveExport,
+} from '@dreamerbird/workbench'
 import { CameraAgentError } from '@dreamloom/script-core'
 import type { CameraProductionDestination } from '@dreamloom/script-core'
 import type { CameraCommand, CameraIpc, CameraSave } from '../../../desktop/src/camera-protocol.js'
@@ -38,7 +39,7 @@ type Props = {
   returnHash?: string
   destination?: CameraProductionDestination
   exportStatus?: ReactNode
-  onSaveExport: CameraStudioSaveExport
+  onSaveExport: WorkbenchSaveExport
   finishExport: () => Promise<void>
   onLoadingChange?: ((loading: boolean) => void) | undefined
 }
@@ -67,7 +68,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
     const projectId = `stage:${sceneId}`
     const sceneHash = location.hash
     const listHash = returnHash ?? `#/dramas/${encodeURIComponent(dramaId)}/stage`
-    let editor: CameraStudioHandle | undefined
+    let editor: WorkbenchHandle | undefined
     let cover: ReturnType<typeof createSceneCover>
     let mounted: ReturnType<typeof mountStageStudio> | undefined
     let sceneName: string | undefined
@@ -108,7 +109,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
       if (active) toast.error(errorText(cause, i18n.t.bind(i18n)))
     }
 
-    const saveExport: CameraStudioSaveExport = (output) => {
+    const saveExport: WorkbenchSaveExport = (output) => {
       if (!active || closeInFlight) return
       return onSaveExport(output)
     }
@@ -152,6 +153,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
       }
       mounted = mountStageStudio(container, {
         project: projectId,
+        modeling: stageModeling,
         state: { initialState, throttleMs: 0, onStateChange: (state) => saveScene({ projectId, state }) },
         sync: false,
         onSaveExport: saveExport,
@@ -237,7 +239,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
     }
     stopGuard = guardDesktopStageNavigation(() => close())
 
-    const onLocale = (locale: string) => { if (editor) setCameraStudioLocale(studioLocale(locale)) }
+    const onLocale = (locale: string) => { if (editor) setWorkbenchLocale(studioLocale(locale)) }
     i18n.on('languageChanged', onLocale)
     const onCommand = async (command: CameraCommand) => {
       switch (command.type) {
@@ -266,9 +268,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
       const sceneEditor = editor
       const name = sceneName
       return takeover.run(request.turnId, signal, async (view) => {
-        const result = await runCameraAgentCommand(sceneEditor, { dramaId, sceneId, name }, request, ipc.saveAgentExport, signal, view, {
-          library, generateFormaModel: ipc.generateFormaModel,
-        })
+        const result = await runCameraAgentCommand(sceneEditor, { dramaId, sceneId, name }, request, ipc.saveAgentExport, signal, view)
         if ('revision' in result && result.type !== 'inspect') await sceneEditor.flushState()
         return result
       }, request.view)

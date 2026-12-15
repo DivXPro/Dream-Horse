@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Cube as Box, Circle, Cylinder, Books as Library, Square } from '@phosphor-icons/react'
 import { toast } from 'sonner'
-import type { CameraStudioApi, PrimitiveKind } from '@dreamerbird/camera-studio'
+import type { WorkbenchApi, PrimitiveKind } from '@dreamerbird/workbench'
 import { Button } from '@/components/ui/button'
 import { useTranslation } from '@/i18n'
 
@@ -18,7 +18,7 @@ export function PrimitiveToolbar({
   api,
   onOpenModelLibrary,
 }: {
-  api: CameraStudioApi
+  api: WorkbenchApi
   onOpenModelLibrary: () => void
 }) {
   const { t } = useTranslation()

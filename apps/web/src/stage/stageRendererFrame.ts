@@ -1,4 +1,4 @@
-import type { CameraStudioApi, CameraStudioHandle } from '@dreamerbird/camera-studio'
+import type { WorkbenchApi, WorkbenchHandle } from '@dreamerbird/workbench'
 import { CameraAgentError } from '@dreamloom/script-core'
 import { waitForCameraModels } from './cameraAgent.js'
 import { renderCameraPreviewFrames, type StagePreviewCamera } from './cameraPreviewRenderer.js'
@@ -19,7 +19,7 @@ export type StageRenderer = {
   initialize(config: StageRendererConfig, snapshot: unknown): Promise<void>
   applySceneState(snapshot: unknown): Promise<void>
   preview(camera: StagePreviewCamera, timesMs: number[], signal: AbortSignal): ReturnType<typeof renderCameraPreviewFrames>
-  sampleObjects(timeSeconds: number, signal: AbortSignal): Promise<Awaited<ReturnType<CameraStudioApi['scene']['getSnapshot']>>['objects']>
+  sampleObjects(timeSeconds: number, signal: AbortSignal): Promise<Awaited<ReturnType<WorkbenchApi['scene']['getSnapshot']>>['objects']>
   export(command: CameraExportCommand, signal: AbortSignal): ReturnType<typeof renderCameraExport>
 }
 
@@ -32,7 +32,7 @@ declare global {
 export function installStageRenderer() {
   const container = document.getElementById('root')!
   container.style.height = '100vh'
-  let editor: CameraStudioHandle | undefined
+  let editor: WorkbenchHandle | undefined
 
   function getEditor() {
     if (!editor) throw new CameraAgentError('EDITOR_UNAVAILABLE')
@@ -43,6 +43,7 @@ export function installStageRenderer() {
     async initialize({ projectId, dramaId, libraryBaseUrl, captureOnly }, snapshot) {
       editor = await mountStageStudio(container, {
         project: projectId,
+        modeling: { enabled: true },
         state: { initialState: structuredClone(snapshot), throttleMs: 0, onStateChange() {} },
         sync: false,
         storage: createHttpLibrarySource({ dramaId, baseUrl: libraryBaseUrl }),

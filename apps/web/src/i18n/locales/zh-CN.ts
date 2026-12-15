@@ -414,7 +414,7 @@ const zhCNMessages = {
     confirmRemove: '确定要从此设备移除 {{name}} 吗？',
     packageVersion: '可用版本 {{version}}',
     description: {
-      plugins: '安装 Forma 等带运行时的扩展。Forma 的运行时会在安装时下载并校验。',
+      plugins: '管理已安装的扩展。',
       skills: '从 DreamHorse Skills 安装剧本、分镜等创作技能。',
     },
     desktopOnly: '请在梦马桌面版管理插件和技能。',

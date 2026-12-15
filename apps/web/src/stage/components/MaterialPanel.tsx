@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react'
 import { Diamond, X } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import type {
-  CameraStudioApi,
+  WorkbenchApi,
   MaterialSlot,
   MaterialValues,
   WritableLibrarySource,
-} from '@dreamerbird/camera-studio'
+} from '@dreamerbird/workbench'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useTranslation } from '@/i18n'
@@ -45,7 +45,7 @@ export function MaterialPanel({
   version,
   onChanged,
 }: {
-  api: CameraStudioApi
+  api: WorkbenchApi
   objectId: string
   storage: WritableLibrarySource
   version: number

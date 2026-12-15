@@ -7,8 +7,8 @@ import { gzipSync } from 'node:zlib'
 import { encodePoseSkeletonGlb } from './pose-skeleton-glb.mjs'
 
 const requireFromWeb = createRequire(new URL('../apps/web/package.json', import.meta.url))
-const studioRoot = resolve(dirname(requireFromWeb.resolve('@dreamerbird/camera-studio')), '..')
-const libraryRoot = join(studioRoot, 'dist', 'assetLibrary')
+const studioRoot = resolve(dirname(requireFromWeb.resolve('@dreamerbird/workbench')), '..')
+const libraryRoot = join(studioRoot, 'dist', 'scene', 'assetLibrary')
 const assetsRoot = join(studioRoot, 'assets')
 
 function hash(value) {
@@ -133,7 +133,7 @@ export async function prepareStageAssetPacks(outputDirectory, version = '1.0.0',
   const { seedPoses } = await loadDataModule('seedPoses.js')
   const { seedPosesDpl } = poseScope === 'foundation' ? { seedPosesDpl: [] } : await loadDataModule('seedPosesDpl.js')
   const { seedPosesQbx } = poseScope === 'foundation' ? { seedPosesQbx: [] } : await loadDataModule('seedPosesQbx.js')
-  const messagesSource = await readFile(join(studioRoot, 'dist', 'poseNameMessages.js'))
+  const messagesSource = await readFile(join(studioRoot, 'dist', 'scene', 'poseNameMessages.js'))
   const { poseNameEn, poseNameZhCN } = await import(`data:text/javascript;base64,${messagesSource.toString('base64')}`)
   const rig = seedAssetsManifest.models.find((model) => model.key === 'y-bot')?.rig
   if (!rig) throw new Error('Built-in pose rig is missing')

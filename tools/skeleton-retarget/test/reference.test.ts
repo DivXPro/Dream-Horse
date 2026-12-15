@@ -87,7 +87,7 @@ it('reports malformed transforms and propagates unexpected errors while reading 
 })
 
 it('rebinds and retargets the real Mixamo walking channels to an independently indexed Manny rig', () => {
-  const motion = new URL('../../../apps/web/node_modules/@dreamerbird/camera-studio/assets/animations/Mixamo Start Walking.glb', import.meta.url)
+  const motion = new URL('../../../apps/web/node_modules/@dreamerbird/workbench/assets/animations/Mixamo Start Walking.glb', import.meta.url)
   const document = decodeGlb(readFileSync(motion))
   const input = gltfSkeleton(document.json, 0.01)
   const raw = readGltfAnimation(document.json, [document.binary], 0, 0.01)

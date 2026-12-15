@@ -4,7 +4,7 @@ import { decodeGlb } from '../gltf/index'
 import { inspectAsset, prepareImport } from '../workflow/index'
 
 const web = new URL('../../../apps/web/', import.meta.url)
-const assets = 'node_modules/@dreamerbird/camera-studio/assets/'
+const assets = 'node_modules/@dreamerbird/workbench/assets/'
 const load = (path: string) => decodeGlb(readFileSync(new URL(path, web)))
 const manny = () => load('public/mannequins/manny-mixamo.glb')
 const walk = () => load(assets + 'animations/Mixamo Start Walking.glb')

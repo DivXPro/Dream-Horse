@@ -20,6 +20,14 @@ const DESCRIPTIONS = {
     'zh-CN': '读取机位的路径绑定、进度模式、进度、偏移、影响权重、朝向、倾斜、滚转和场景版本。',
     en: 'Read a camera path binding, progress mode, progress, offset, influence, orientation, tilt, roll and scene revision.',
   },
+  inspectModel: {
+    'zh-CN': '读取原生模型的几何统计、修改器、revision 和 inputHash。用 edit_camera_studio_stage 的 editModifiers 修改。',
+    en: 'Inspect a native solid’s mesh statistics, modifiers, revision and inputHash before editModifiers in edit_camera_studio_stage.',
+  },
+  validatePipe: {
+    'zh-CN': '只读预检 DreamBird Scene Pipe 建模、材质、动作、路径和运镜脚本。返回 revision、steps 和 assetIds。确认后通过 edit_camera_studio_stage 的 executePipe 执行。',
+    en: 'Validate a DreamBird Scene Pipe script for modeling, materials, animation, paths and cameras without edits. Returns revision, steps and assetIds. Then use executePipe in edit_camera_studio_stage.',
+  },
   measureSeatContact: {
     'zh-CN': '测量人物与座面对象的几何接触，返回状态、竖直方向的带符号距离、世界坐标采样点和误差容限。可指定场景 timeSeconds；省略时读取编辑器当前播放位置。测量时场景必须暂停。',
     en: 'Measure geometric contact between a character and a seat, returning status, vertical signed distance, world-space sample points and tolerance. Optionally provide scene timeSeconds; otherwise measure the editor playhead. The timeline must be paused.',
@@ -41,12 +49,8 @@ const DESCRIPTIONS = {
     en: 'Search Camera Studio models, poses, animations, or path presets by query and rig. For poses, pass objectId to match its rig or poseAssetId to read bone transforms. For poseControls, provide objectId and timeSeconds to inspect IK points in world coordinates; use entries[].id as pointId in adjustPose. For animationTracks, provide objectId to read skeletal tracks and their clip IDs, assets, and timing. For animationFrames, provide animationAssetId and up to 8 increasing timesSeconds to sample bones and animated targets in the source skeleton local space; parentId identifies the parent bone. Each entry has position, quaternion, and scale for each requested time; durationSeconds is the asset duration. Continue with nextOffset.',
   },
   editStage: {
-    'zh-CN': '编辑当前摄影棚，每次执行一项操作。sceneId 和 expectedRevision 从查看结果或上次修改回执取得。每件可独立摆放的物体各调用一次 placeModel 或 placePrimitive，传入其位置和简短的 operation.name，省略场景和上级组合名。相同模型复用同一个 assetId，各自拥有 objectId 和变换。用户明确要求编组或一组物件会反复整体调整时，用 createGroup 建组，可用 updateGroup 修改组名或完整成员名单，deleteGroup 解散组并保留成员。transformGroup 对未绑定路径且变换无动画轨的静态模型和基础几何体执行整体移动、旋转或等比缩放。inspect_camera_studio 的 groups 提供组 ID 和成员。缺少编组操作时保留独立实例。用 renameObject（objectId、name）修改已摆放对象的显示名。用 inspect_camera_studio 返回的 objectId 定位模型、路径、锚点或机位。用户明确要求删除时可用 deleteObject。人物用 applyPose 选择姿势库预设，或用 applyCustomPose 提交骨骼局部变换。省略 timeSeconds 设置默认姿势，填 0 写入 0 秒姿势关键帧。使用 adjustPose 按 IK 控制点调整姿势并写入指定时间的关键帧：先查询 poseControls，再指定 mode 为 local（局部）或 fullbody（全身），targets 使用查询所得 pointId 及世界坐标 position 或世界四元数 quaternion。骨骼动作片段用 createAnimationTrack、insertAnimationClip、updateAnimationClip、moveAnimationClip、removeAnimationClip 和 removeAnimationTrack 编辑；先查询 animationTracks，片段时间字段以毫秒为单位，repeat 为正整数，删除轨道会删除其所有片段。还可修改模型变换、创建预设路径、绑定角色、设置路径进度关键帧、应用库动作、延长时间轴或定位播放头。角色路径进度为 0–100，时间单位为秒，旋转为 XYZ 欧拉角（弧度）。动作关键帧用 setActionKeyframe、moveActionKeyframe、deleteActionKeyframe，时间为素材内毫秒，scope 为 strip 或 all。机位路径用 bindCameraPath、unbindCameraPath 和 setCameraPathKeyframe；机位独立路径进度为 0–1，roll 为角度。',
-    en: 'Make one edit to the active Camera Studio stage. Use the sceneId and expectedRevision from inspection or the last edit. Call placeModel or placePrimitive once per independently placeable object with its position and short operation.name. Omit scene and parent names. Reuse the same assetId for identical models so each placement has its own objectId and transform. Use createGroup for an explicit grouping request or a stable set that will be adjusted together repeatedly. Use updateGroup to change the name or replace the full member list. Use deleteGroup to disband it and retain its objects. Use transformGroup to translate, rotate or uniformly scale static models and primitives with no animated transforms or path binding. Inspect groups for IDs and membership. If grouping is unavailable, keep the instances separate. Use renameObject (objectId, name) to change a placed object’s display name. Identify a model, path, anchor or camera by its exact objectId from inspect_camera_studio. Use deleteObject when the user explicitly requests deletion. Use applyPose for a library preset or applyCustomPose for authored local bone transforms. Omit timeSeconds for the default pose, or pass 0 for a pose keyframe at the start. Use adjustPose to set a pose keyframe with IK: first query poseControls, then choose mode local or fullbody and provide the returned pointId with a world-space position or quaternion. Manage skeletal animation clips with createAnimationTrack, insertAnimationClip, updateAnimationClip, moveAnimationClip, removeAnimationClip, and removeAnimationTrack. Query animationTracks first. Clip timing is in milliseconds, repeat is a positive integer, and removing a track deletes its clips. Also supports model transforms, preset paths, character path binding, path keyframes, library animations, timeline extension and seeking. Character progress is 0–100, time is in seconds, and rotation is XYZ Euler angles in radians. Edit action keys with setActionKeyframe, moveActionKeyframe and deleteActionKeyframe using source-local milliseconds and scope strip or all. Use bindCameraPath, unbindCameraPath and setCameraPathKeyframe for cameras; independent camera progress is 0–1 and roll is in degrees.',
-  },
-  createFormaModel: {
-    'zh-CN': '在桌面摄影棚中用 Forma-Pipe 脚本制作一件可独立摆放的静态物品。先清点各类实物和件数。脚本只包含一件实物的固定部件，所有脚本节点会进入一个 GLB 并成为一个场景对象。两排桌子用脚本制作一张桌子，用返回的 assetId 调用 placeModel 逐张摆放其余同款。行列、阵列和成套陈设的布局通过场景实例表达。name 填单件名称。使用当前场景 ID、版本和世界坐标。每次调用摆放第一个实例并返回 assetId、objectId 和新版本。先用 load_agent_skill 加载 forma 技能。',
-    en: 'Build one independently placeable static object from a Forma-Pipe script in desktop Camera Studio. Count the physical items of each type first. Put only one object and its fixed components in the script. All script nodes become one GLB and one scene object. To make two rows of tables, build one table and use placeModel with the returned assetId to place each table separately after the first. Express rows, arrays, and sets through scene placements. Name the individual item. Pass the current scene ID and revision, and its world position. Each call places one instance and returns its assetId, objectId, and revision. Load the forma skill before writing a script.',
+    'zh-CN': 'bakeModel 将原生模型指定帧保存到模型库，传 objectId、name、从 0 开始的 frame。用回执的 assetId 调用 placeModel 复用。executePipe 使用预检的 script 原文和 expectedRevision，失败时已完成步骤可能保留。编辑当前摄影棚，每次执行一项操作。sceneId 和 expectedRevision 从查看结果或上次修改回执取得。每件可独立摆放的物体各调用一次 placeModel 或 placePrimitive，传入其位置和简短的 operation.name，省略场景和上级组合名。相同模型复用同一个 assetId，各自拥有 objectId 和变换。用户明确要求编组或一组物件会反复整体调整时，用 createGroup 建组，可用 updateGroup 修改组名或完整成员名单，deleteGroup 解散组并保留成员。transformGroup 对未绑定路径且变换无动画轨的静态模型和基础几何体执行整体移动、旋转或等比缩放。inspect_camera_studio 的 groups 提供组 ID 和成员。缺少编组操作时保留独立实例。用 renameObject（objectId、name）修改已摆放对象的显示名。用 inspect_camera_studio 返回的 objectId 定位模型、路径、锚点或机位。用户明确要求删除时可用 deleteObject。人物用 applyPose 选择姿势库预设，或用 applyCustomPose 提交骨骼局部变换。省略 timeSeconds 设置默认姿势，填 0 写入 0 秒姿势关键帧。使用 adjustPose 按 IK 控制点调整姿势并写入指定时间的关键帧：先查询 poseControls，再指定 mode 为 local（局部）或 fullbody（全身），targets 使用查询所得 pointId 及世界坐标 position 或世界四元数 quaternion。骨骼动作片段用 createAnimationTrack、insertAnimationClip、updateAnimationClip、moveAnimationClip、removeAnimationClip 和 removeAnimationTrack 编辑；先查询 animationTracks，片段时间字段以毫秒为单位，repeat 为正整数，删除轨道会删除其所有片段。还可修改模型变换、创建预设路径、绑定角色、设置路径进度关键帧、应用库动作、延长时间轴或定位播放头。角色路径进度为 0–100，时间单位为秒，旋转为 XYZ 欧拉角（弧度）。动作关键帧用 setActionKeyframe、moveActionKeyframe、deleteActionKeyframe，时间为素材内毫秒，scope 为 strip 或 all。机位路径用 bindCameraPath、unbindCameraPath 和 setCameraPathKeyframe；机位独立路径进度为 0–1，roll 为角度。',
+    en: 'Use bakeModel with objectId, name and zero-based frame to save a native solid to the library. Reuse the returned assetId with placeModel. For executePipe use the validated script and expectedRevision. Completed steps may persist after failure. Make one edit to the active Camera Studio stage. Use the sceneId and expectedRevision from inspection or the last edit. Call placeModel or placePrimitive once per independently placeable object with its position and short operation.name. Omit scene and parent names. Reuse the same assetId for identical models so each placement has its own objectId and transform. Use createGroup for an explicit grouping request or a stable set that will be adjusted together repeatedly. Use updateGroup to change the name or replace the full member list. Use deleteGroup to disband it and retain its objects. Use transformGroup to translate, rotate or uniformly scale static models and primitives with no animated transforms or path binding. Inspect groups for IDs and membership. If grouping is unavailable, keep the instances separate. Use renameObject (objectId, name) to change a placed object’s display name. Identify a model, path, anchor or camera by its exact objectId from inspect_camera_studio. Use deleteObject when the user explicitly requests deletion. Use applyPose for a library preset or applyCustomPose for authored local bone transforms. Omit timeSeconds for the default pose, or pass 0 for a pose keyframe at the start. Use adjustPose to set a pose keyframe with IK: first query poseControls, then choose mode local or fullbody and provide the returned pointId with a world-space position or quaternion. Manage skeletal animation clips with createAnimationTrack, insertAnimationClip, updateAnimationClip, moveAnimationClip, removeAnimationClip, and removeAnimationTrack. Query animationTracks first. Clip timing is in milliseconds, repeat is a positive integer, and removing a track deletes its clips. Also supports model transforms, preset paths, character path binding, path keyframes, library animations, timeline extension and seeking. Character progress is 0–100, time is in seconds, and rotation is XYZ Euler angles in radians. Edit action keys with setActionKeyframe, moveActionKeyframe and deleteActionKeyframe using source-local milliseconds and scope strip or all. Use bindCameraPath, unbindCameraPath and setCameraPathKeyframe for cameras; independent camera progress is 0–1 and roll is in degrees.',
   },
   createCamera: {
     'zh-CN': '在已打开的摄影棚场景中新增正式机位。sceneId 使用 inspect_camera_studio 返回的 3D 场景 ID。传入完整的位置和 XYZ 欧拉角（弧度），或省略以使用 Agent 临时视角。',
@@ -163,7 +167,7 @@ export function cameraStudioDirective(locale: AgentLocale, previewAvailable: boo
 
 export function cameraStudioTools(
   execute: CameraAgentExecutor, locale: AgentLocale,
-  options: { production?: { agentApi: AgentApi; executeScript: ScriptToolExecutor }; editorOnly?: boolean; forma?: boolean } = {},
+  options: { production?: { agentApi: AgentApi; executeScript: ScriptToolExecutor }; editorOnly?: boolean } = {},
 ): Record<string, Tool> {
   const agentApi = options.production?.agentApi
   const production = options.editorOnly ? undefined : options.production
@@ -176,7 +180,7 @@ export function cameraStudioTools(
   })
 
   function cameraTool<Input extends object>(type: CameraAgentCommand['type'], inputSchema: ZodType<Input>) {
-    const metadata: AgentToolMetadata = { impact: ['inspect', 'listResources', 'getAction', 'getCameraPath', 'measureSeatContact'].includes(type) ? 'read' : 'write', resource: 'camera-studio' }
+    const metadata: AgentToolMetadata = { impact: ['inspectModel', 'validatePipe', 'inspect', 'listResources', 'getAction', 'getCameraPath', 'measureSeatContact'].includes(type) ? 'read' : 'write', resource: 'camera-studio' }
     return tool({
       description: pick(DESCRIPTIONS[type], locale),
       inputSchema,
@@ -192,6 +196,7 @@ export function cameraStudioTools(
           if (result.type !== command.type || (command.sceneId !== undefined && result.sceneId !== command.sceneId)) {
             throw new CameraAgentError('COMMAND_FAILED')
           }
+          if (command.type === 'inspectModel' && (result.type !== 'inspectModel' || result.objectId !== command.objectId)) throw new CameraAgentError('COMMAND_FAILED')
           if (command.type === 'getAction' && (result.type !== 'getAction' || result.objectId !== command.objectId || result.clipId !== command.clipId)) throw new CameraAgentError('COMMAND_FAILED')
           if (command.type === 'getCameraPath' && (result.type !== 'getCameraPath' || result.objectId !== command.objectId)) throw new CameraAgentError('COMMAND_FAILED')
           if (command.type === 'measureSeatContact' && (result.type !== 'measureSeatContact' || result.characterId !== command.characterId || result.seatId !== command.seatId)) throw new CameraAgentError('COMMAND_FAILED')
@@ -294,6 +299,8 @@ export function cameraStudioTools(
     inspect_camera_studio: cameraTool('inspect', cameraAgentInputs.inspect),
     get_camera_studio_action: cameraTool('getAction', cameraAgentInputs.getAction),
     get_camera_studio_camera_path: cameraTool('getCameraPath', cameraAgentInputs.getCameraPath),
+    inspect_camera_studio_model: cameraTool('inspectModel', cameraAgentInputs.inspectModel),
+    validate_camera_studio_pipe: cameraTool('validatePipe', cameraAgentInputs.validatePipe),
     measure_camera_studio_seat_contact: cameraTool('measureSeatContact', cameraAgentInputs.measureSeatContact),
     list_camera_studio_resources: cameraTool('listResources', cameraAgentInputs.listResources),
     edit_camera_studio_stage: cameraTool('editStage', cameraAgentInputs.editStage),
@@ -301,7 +308,6 @@ export function cameraStudioTools(
     update_camera_studio_camera: cameraTool('updateCamera', cameraAgentInputs.updateCamera),
     activate_camera_studio_camera: cameraTool('activateCamera', cameraAgentInputs.activateCamera),
     ...(!options.editorOnly && {
-      ...(options.forma && { create_camera_studio_forma_model: cameraTool('createFormaModel', cameraAgentInputs.createFormaModel) }),
       export_camera_studio_still: cameraTool('exportStill', cameraAgentInputs.exportStill),
       export_camera_studio_video: cameraTool('exportVideo', cameraAgentInputs.exportVideo),
     }),

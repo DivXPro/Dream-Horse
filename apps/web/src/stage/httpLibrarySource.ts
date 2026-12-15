@@ -2,7 +2,7 @@ import type {
   LibraryEntry,
   RigAlias,
   WritableLibrarySource,
-} from '@dreamerbird/camera-studio'
+} from '@dreamerbird/workbench'
 import type { StageBlobRef } from '@dreamloom/script-core'
 import { localizedAssetName, type AssetNameTranslations } from './localizedAssetName.js'
 import { stageFetch, stageFetchResponse } from './api.js'

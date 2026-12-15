@@ -1,18 +1,19 @@
+import { stageModeling } from '../stage/modelingAccess.js'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTheme } from 'next-themes'
 import { toast } from 'sonner'
 import {
-  CameraScene,
-  disposeCameraStudio,
+  WorkbenchViewport,
+  disposeWorkbench,
   registerModelPicker,
-  resetCameraStudio,
-  setCameraStudioLocale,
+  resetWorkbench,
+  setWorkbenchLocale,
   unregisterModelPicker,
-  useCameraStudio,
-} from '@dreamerbird/camera-studio'
-import type { CameraStudioExport, CameraStudioHandle, CameraStudioSaveExport } from '@dreamerbird/camera-studio'
+  useWorkbench,
+} from '@dreamerbird/workbench'
+import type { WorkbenchExport, WorkbenchHandle, WorkbenchSaveExport } from '@dreamerbird/workbench'
 import type { ProductionRollId } from '@dreamloom/script-core'
-import { SceneRevisionConflictError } from '@dreamerbird/camera-studio/scene-sync'
+import { SceneRevisionConflictError } from '@dreamerbird/workbench/scene-sync'
 import { Button } from '@/components/ui/button'
 import { getI18n, useTranslation } from '@/i18n'
 import { errorText, UiError } from '@/i18n/ui-error'
@@ -53,13 +54,13 @@ type LoadedSceneProps = {
 
 type EditorOutputProps = {
   returnHash?: string
-  onSaveExport: CameraStudioSaveExport
+  onSaveExport: WorkbenchSaveExport
   exportStatus?: ReactNode
   onLoadingChange?: ((loading: boolean) => void) | undefined
 }
 
 type PendingMediaExport = {
-  output: CameraStudioExport
+  output: WorkbenchExport
   resolve: () => void
   canvasAdded?: boolean
   assetId?: string
@@ -107,7 +108,7 @@ function StageEditorContent({
   const hasSaveIssue = status === 'error' || status === 'conflict'
   const [remoteRevision, setRemoteRevision] = useState(0)
   const remoteChanged = remoteRevision > session.revision()
-  const studioRef = useRef<CameraStudioHandle | null>(null)
+  const studioRef = useRef<WorkbenchHandle | null>(null)
   const cover = useMemo(() => createSceneCover({
     sceneId: scene.id, dramaId: scene.dramaId, libraryBaseUrl, container: portalContainer,
     editor: () => studioRef.current,
@@ -129,14 +130,15 @@ function StageEditorContent({
       document.removeEventListener('visibilitychange', onVisibilityChange)
       void beginStageSceneExit(flush, async () => {
         exiting.current = true
-        await disposeCameraStudio().catch(() => {})
-        await resetCameraStudio()
+        await disposeWorkbench().catch(() => {})
+        await resetWorkbench()
       })
     }
   }, [])
 
-  const studio = useCameraStudio({
+  const studio = useWorkbench({
     project: `stage:${scene.id}`,
+    modeling: stageModeling,
     state: {
       ...state,
       onStateChange: async (content) => {
@@ -218,7 +220,7 @@ function StageEditorContent({
 
   const locale = studioLocale(i18n.resolvedLanguage ?? i18n.language)
   useEffect(() => {
-    if (studio.ready) setCameraStudioLocale(locale)
+    if (studio.ready) setWorkbenchLocale(locale)
   }, [studio.ready, locale])
 
   useEffect(() => {
@@ -304,7 +306,7 @@ function StageEditorContent({
         </div>
       )}
       <section className="stage-editor-canvas h-full" aria-label={t('stage.editor.canvasAria')}>
-        {studio.ready && <CameraScene {...studio.sceneProps}
+        {studio.ready && <WorkbenchViewport {...studio.sceneProps}
           headerActions={<>
             {!agentEditing && <StageCoverActions cover={cover} />}
             <RetargetAnimationDialog disabled={agentEditing} />
@@ -423,7 +425,7 @@ export function StageEditorView({ sceneId, productionOrigin, onLoadingChange }: 
     }
   }, [saveToCanvas, saveToLibrary])
 
-  const onSaveExport = useCallback(async (output: CameraStudioExport) => {
+  const onSaveExport = useCallback(async (output: WorkbenchExport) => {
     if (!active.current) return
     if (pendingExport.current) throw new Error(getI18n().t('production.media.exportPending'))
     await new Promise<void>((resolve) => {

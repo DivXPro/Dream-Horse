@@ -1,4 +1,4 @@
-import type { CameraStudioApi, WritableLibrarySource } from '@dreamerbird/camera-studio'
+import type { WorkbenchApi, WritableLibrarySource } from '@dreamerbird/workbench'
 import { useTranslation } from '@/i18n/index.js'
 import type { CameraStudioSnapshot } from '../useCameraStudioSnapshot.js'
 import { MaterialPanel } from './MaterialPanel.js'
@@ -8,7 +8,7 @@ export function StageInspector({
   snapshot,
   storage,
 }: {
-  api: CameraStudioApi
+  api: WorkbenchApi
   snapshot: CameraStudioSnapshot
   storage: WritableLibrarySource
 }) {

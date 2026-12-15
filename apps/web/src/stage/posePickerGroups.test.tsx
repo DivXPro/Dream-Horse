@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
-import { PosePickerFrame } from '../../node_modules/@dreamerbird/camera-studio/dist/poseMode/PosePickerFrame.js'
+import { PosePickerFrame } from '../../node_modules/@dreamerbird/workbench/dist/scene/poseMode/PosePickerFrame.js'
 
 test('keeps identically named categories from different plugins separate', () => {
   const onPick = vi.fn()

@@ -47,7 +47,7 @@ describe('旧路径迁移', () => {
 
 describe('useHashRoute', () => {
   test.each([
-    { section: 'plugins', extensionId: 'forma' },
+    { section: 'plugins', extensionId: 'sample' },
     { section: 'skills', extensionId: 'screenwriting' },
   ])('opens $extensionId from a $section detail URL', ({ section, extensionId }) => {
     const hash = `#/customize/${section}/${extensionId}`

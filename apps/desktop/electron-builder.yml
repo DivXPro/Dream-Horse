@@ -16,7 +16,6 @@ files:
   - dist/main.cjs
   - dist/agent-worker.cjs
   - dist/camera-preload.cjs
-  - dist/forma-worker.cjs
   - dist/pdf-worker.cjs
   - package.json
   - native/**
@@ -33,7 +32,6 @@ asarUnpack:
   - dist/main.cjs
   - dist/agent-worker.cjs
   - dist/camera-preload.cjs
-  - dist/forma-worker.cjs
   - dist/pdf-worker.cjs
   - native/**
   - "**/*.node"

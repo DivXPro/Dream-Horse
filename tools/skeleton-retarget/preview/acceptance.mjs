@@ -9,7 +9,7 @@ import { readDownload } from '../validation/read-download.mjs'
 
 const assets = fileURLToPath(new URL('../../../apps/web/', import.meta.url))
 const model = join(assets, 'public/mannequins/manny-mixamo.glb')
-const walk = join(assets, 'node_modules/@dreamerbird/camera-studio/assets/animations/Mixamo Start Walking.glb')
+const walk = join(assets, 'node_modules/@dreamerbird/workbench/assets/animations/Mixamo Start Walking.glb')
 const work = await mkdtemp(join(tmpdir(), 'skeleton-preview-test-'))
 function unpack(bytes) {
   assert.equal(bytes.toString('ascii', 0, 4), 'glTF')

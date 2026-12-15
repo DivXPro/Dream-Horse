@@ -6,7 +6,7 @@ import { jointPosition } from '../src/pose'
 import type { Skeleton } from '../src'
 
 const models = new URL('../../../apps/web/public/mannequins/', import.meta.url)
-const motions = new URL('../../../apps/web/node_modules/@dreamerbird/camera-studio/assets/animations/', import.meta.url)
+const motions = new URL('../../../apps/web/node_modules/@dreamerbird/workbench/assets/animations/', import.meta.url)
 const load = (name: string, root: URL) => decodeGlb(readFileSync(new URL(name + '.glb', root)))
 const options = { sampleRate: 12, sourceUnitScale: 0.01, rootMotion: 'preserve' as const }
 

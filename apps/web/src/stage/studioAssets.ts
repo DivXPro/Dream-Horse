@@ -1,4 +1,4 @@
-import type { LibraryEntry, PoseEntry } from '@dreamerbird/camera-studio'
+import type { LibraryEntry, PoseEntry } from '@dreamerbird/workbench'
 import type { StageApiOptions } from './api.js'
 import { createHttpLibrarySource } from './httpLibrarySource.js'
 

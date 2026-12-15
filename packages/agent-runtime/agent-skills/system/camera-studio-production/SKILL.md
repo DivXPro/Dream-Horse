@@ -1,8 +1,8 @@
 ---
 name: camera-studio-production
-description: 当任务涉及梦马 3D 摄影棚的基础场景复制与剧情布景、物件命名与编组、模型导入与选择、人物走位、动画片段和动作关键帧、路径轨、机位沿路径运动、机位取景、漫画模式、中间帧截图，或摄影棚与制片胶片的挂接和素材回存时使用。
+description: 当任务涉及梦马 3D 摄影棚的原生建模、DreamBird Scene Pipe 脚本、修改器、根运动、基础场景复制与剧情布景、物件命名与编组、模型导入与选择、人物走位、动画片段和动作关键帧、路径轨、机位沿路径运动、机位取景、漫画模式、中间帧截图，或摄影棚与制片胶片的挂接和素材回存时使用。
 metadata:
-  version: '1.12.0'
+  version: '1.14.0'
 ---
 
 # 3D 摄影棚
@@ -14,6 +14,8 @@ metadata:
 **新摆放人物时优先考虑 Female、Male 等内置带骨架模型。** 需要姿势或动画时先核对骨架与可用素材是否兼容。见[人物模型选型](references/model-library.md#人物模型选型)。
 
 ## 按任务加载参考
+
+需要可编辑几何、批量调整修改器、角色沿弧线行走或镜头跟拍时，先读[原生建模与 Scene Pipe](references/scene-pipe.md)。先用 `validate_camera_studio_pipe` 只读预检，再通过 `edit_camera_studio_stage` 执行 `executePipe`。已有模型先调用 `inspect_camera_studio_model`。
 
 - 搭建或修改场景、摆角色和道具、命名或编组物件、调整构图时，读[布景与机位](references/scene-layout.md)。
 - 编排路径与机位、编辑动作关键帧、检查坐姿接触或验收动画时，读[动画与画面验收](references/animation-review.md)。
@@ -27,7 +29,7 @@ metadata:
 
 1. 操作当前布景台时先调用 `inspect_camera_studio`。用户说「画面的人」时，优先根据当前选中的角色或明确的角色名称选择。如果场景中只有一个可识别的人物，可直接使用其模型 ID。多个候选均符合时，请用户指定。
 2. 用 `edit_camera_studio_stage` 放置模型、变换、重命名或删除对象、编辑人物。使用 `placeModel` 或 `placePrimitive` 时，按[物件命名与编组](references/scene-layout.md)为新物件取名，并在创建请求中传入 `operation.name`。以查看结果的 `revision` 作为第一次修改的 `expectedRevision`。后续编辑按顺序逐条执行，每次用上一条回执的 `revision`。场景版本冲突时重新查看，检查已完成的修改，再处理待完成的步骤。
-3. 用户要求原创静态模型，或模型库里没有合适的单件资产时，检查本轮是否提供 `create_camera_studio_forma_model`。工具可用时，先用 `load_agent_skill` 读取 `forma`，按清单为一种物件制作一个单件模型。该调用已摆放第一个实例，其余同款用返回的 `assetId` 逐件调用 `placeModel`。把行列、间距和朝向落实到每次摆放的场景变换里。若桌面端需要 Forma 建模且缺少该工具，提示用户从左侧菜单进入「插件」安装 Forma，再打开目标场景继续。
+3. 创建可编辑物体用原生 `solid`。需要入库时使用 `bakeModel` 保存当前模型的静态副本，按回执的 `assetId` 复用。详见[建模与入库](references/scene-pipe.md)。
 4. 用 `renameObject` 修改已放置对象的显示名，传入查看结果中的 `objectId` 和新名称 `name`。名称无法唯一定位目标时，先确认具体实例。
 5. 当前工具提供编组操作时，从 `inspect_camera_studio` 核对成员和已有组。用 `createGroup` 新建，用 `updateGroup` 修改组名或成员，用 `transformGroup` 整体调整支持的成员，用 `deleteGroup` 解散组并保留成员。按 [建组判断](references/scene-layout.md#何时主动建组) 决定何时使用。
 6. 用户明确要求删除场景对象时，用 `deleteObject`，并传入 `inspect_camera_studio` 返回的模型、路径、锚点或机位的 `objectId`。名称无法唯一确定目标时，先确认要删除哪些实例。

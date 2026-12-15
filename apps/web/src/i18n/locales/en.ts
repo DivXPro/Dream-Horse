@@ -420,7 +420,7 @@ export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = 
     confirmRemove: 'Remove {{name}} from this device?',
     packageVersion: 'Available version {{version}}',
     description: {
-      plugins: 'Install extensions with runtimes, such as Forma. Forma’s runtime is downloaded and verified during installation.',
+      plugins: 'Manage installed extensions.',
       skills: 'Install creative skills for screenwriting, storyboarding, and more from DreamHorse Skills.',
     },
     desktopOnly: 'Use the DreamHorse desktop app to manage plugins and skills.',

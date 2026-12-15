@@ -7,8 +7,8 @@ import {
   seedFeatureFilmEntities,
 } from '@dreamloom/script-core'
 import type { ProductionRoll, StageSceneDocument } from '@dreamloom/script-core'
-import type { CameraSceneProps, CameraStudioExport, CameraStudioTheme } from '@dreamerbird/camera-studio'
-import { setCameraStudioLocale } from '@dreamerbird/camera-studio'
+import type { WorkbenchViewportProps, WorkbenchExport, WorkbenchTheme } from '@dreamerbird/workbench'
+import { setWorkbenchLocale } from '@dreamerbird/workbench'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { LOCAL_ACCOUNT } from '../account/api.js'
 import { AppShell } from '../components/AppShell.js'
@@ -26,9 +26,9 @@ vi.mock('../stage/stageObjectNames.js', () => ({
 
 type StudioConfig = {
   project: string
-  ui: { locale: string; portalContainer: HTMLElement; theme?: CameraStudioTheme }
+  ui: { locale: string; portalContainer: HTMLElement; theme?: WorkbenchTheme }
   state: { initialState: unknown; onStateChange: (content: unknown) => Promise<void> }
-  onSaveExport?: (output: CameraStudioExport) => Promise<void>
+  onSaveExport?: (output: WorkbenchExport) => Promise<void>
   onSceneClosed?: (event: { projectId: string }) => void
 }
 
@@ -46,14 +46,14 @@ const camera = vi.hoisted(() => {
   return state
 })
 
-vi.mock('@dreamerbird/camera-studio', () => ({
-  CameraScene: ({ project, onCloseScene }: Pick<CameraSceneProps, 'onCloseScene'> & { project: { id: string } }) => (
+vi.mock('@dreamerbird/workbench', () => ({
+  WorkbenchViewport: ({ project, onCloseScene }: Pick<WorkbenchViewportProps, 'onCloseScene'> & { project: { id: string } }) => (
     <div data-testid="camera-scene">
       {project.id}
       {onCloseScene && <button onClick={onCloseScene}>退出场景</button>}
     </div>
   ),
-  useCameraStudio: (config: StudioConfig) => {
+  useWorkbench: (config: StudioConfig) => {
     if (!camera.boot) {
       camera.boot = config
       camera.themeAtBoot = config.ui.portalContainer.getAttribute('data-theme')
@@ -70,11 +70,11 @@ vi.mock('@dreamerbird/camera-studio', () => ({
       hasTemporaryChanges: camera.hasTemporaryChanges,
     }
   },
-  setCameraStudioLocale: vi.fn(),
+  setWorkbenchLocale: vi.fn(),
   registerModelPicker: vi.fn(),
   unregisterModelPicker: vi.fn(),
-  resetCameraStudio: camera.reset,
-  disposeCameraStudio: camera.dispose,
+  resetWorkbench: camera.reset,
+  disposeWorkbench: camera.dispose,
 }))
 
 vi.mock('../stage/api.js', async (importOriginal) => ({
@@ -218,7 +218,7 @@ test('the stage opens in the app language and follows language changes', async (
     await screen.findByTestId('camera-scene')
     expect(camera.boot?.ui.locale).toBe('ja')
     await act(async () => { await i18n.changeLanguage('fr') })
-    expect(setCameraStudioLocale).toHaveBeenLastCalledWith('fr')
+    expect(setWorkbenchLocale).toHaveBeenLastCalledWith('fr')
   } finally {
     await act(async () => { await i18n.changeLanguage(previous) })
   }
@@ -335,10 +335,10 @@ function productionEditor(persistence = runtime.persistence) {
   return { session, roll, otherRoll, upload }
 }
 
-function exportStageMedia(kind: CameraStudioExport['kind'] = 'image') {
+function exportStageMedia(kind: WorkbenchExport['kind'] = 'image') {
   let saved!: Promise<void>
   const common = { size: 5, width: 1, height: 1, renderMode: 'styled' as const }
-  const output: CameraStudioExport = kind === 'image' ? {
+  const output: WorkbenchExport = kind === 'image' ? {
     ...common, kind, fileName: 'frame.png', mimeType: 'image/png', timeMs: 0,
     blob: new Blob(['frame'], { type: 'image/png' }),
   } : {

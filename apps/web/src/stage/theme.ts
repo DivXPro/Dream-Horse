@@ -1,7 +1,7 @@
-import type { CameraStudioTheme } from '@dreamerbird/camera-studio'
+import type { WorkbenchTheme } from '@dreamerbird/workbench'
 
 // Camera Studio reads this config at boot. CSS variables follow the host appearance.
-export const stageTheme: CameraStudioTheme = {
+export const stageTheme: WorkbenchTheme = {
   surface: 'var(--card)',
   raisedSurface: 'var(--popover)',
   recessedSurface: 'var(--background)',

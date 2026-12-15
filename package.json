@@ -39,7 +39,7 @@
   },
   "pnpm": {
     "patchedDependencies": {
-      "@dreamerbird/camera-studio@1.9.14": "patches/@dreamerbird__camera-studio@1.9.14.patch"
+      "@dreamerbird/workbench@2.1.0": "patches/@dreamerbird__workbench@2.1.0.patch"
     },
     "onlyBuiltDependencies": [
       "better-sqlite3",

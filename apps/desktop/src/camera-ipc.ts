@@ -32,7 +32,6 @@ import {
   type CameraSceneSnapshot,
   type SceneAddress,
 } from './camera-protocol.js'
-import { generateFormaModel } from './forma-model.js'
 import type { DesktopRuntime } from './runtime.js'
 
 type StoredScene = Omit<CameraSceneSnapshot, 'initialState'> & { id: string; dramaId: string; state: unknown }
@@ -581,17 +580,6 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime, cre
     return receipt
   }, 'both')
 
-  handle(cameraChannels.generateFormaModel, (value, _role, target) => {
-    const pending = typeof value === 'number' ? agentCommands.get(value) : undefined
-    const command = pending?.request.command
-    if (!pending || pending.target !== target || rendererScene(target) !== pending.session || pending.startedHostOperation ||
-        command?.type !== 'createFormaModel') {
-      throw new CameraAgentError('COMMAND_FAILED')
-    }
-    pending.startedHostOperation = true
-    return generateFormaModel(command.script, pending.controller.signal)
-  }, 'both')
-
   function cancelAgentCommand(pending: PendingAgentCommand, code: CameraAgentErrorCode) {
     pending.finish(new CameraAgentError(code))
     try {
@@ -659,6 +647,7 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime, cre
         throw new CameraAgentError('COMMAND_FAILED')
       }
       if (command.type === 'getAction' && (result.type !== 'getAction' || result.objectId !== command.objectId || result.clipId !== command.clipId)) throw new CameraAgentError('COMMAND_FAILED')
+      if (command.type === 'inspectModel' && (result.type !== 'inspectModel' || result.objectId !== command.objectId)) throw new CameraAgentError('COMMAND_FAILED')
       if (command.type === 'getCameraPath' && (result.type !== 'getCameraPath' || result.objectId !== command.objectId)) throw new CameraAgentError('COMMAND_FAILED')
       if (command.type === 'measureSeatContact' && (result.type !== 'measureSeatContact' || result.characterId !== command.characterId || result.seatId !== command.seatId)) throw new CameraAgentError('COMMAND_FAILED')
       if (command.type === 'updateCamera' || command.type === 'activateCamera') {
@@ -786,7 +775,7 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime, cre
     const releaseRendering = target === contents ? keepAgentRendering() : () => {}
     if (target !== contents && session.background) session.background.closeFailures = 0
     return new Promise<CameraAgentResult>((resolve, reject) => {
-      const timeout = isAgentExport(command.type) ? 15 * 60_000 : command.type === 'createFormaModel' ? 60_000 : 30_000
+      const timeout = isAgentExport(command.type) ? 15 * 60_000 : command.type === 'editStage' && ['executePipe', 'bakeModel'].includes(command.operation.type) ? 120_000 : 30_000
       const onAbort = () => cancelAgentCommand(pending, 'ABORTED')
       const timer = setTimeout(() => cancelAgentCommand(pending, 'EDITOR_UNAVAILABLE'), timeout)
       let settle!: () => void

@@ -3,7 +3,8 @@
   "compilerOptions": {
     "baseUrl": ".",
     "paths": {
-      "@camera-sdk/*": ["./node_modules/@dreamerbird/camera-studio/dist/*"],
+      "@workbench-runtime": ["./node_modules/@dreamerbird/workbench/dist/runtime"],
+      "@camera-sdk/*": ["./node_modules/@dreamerbird/workbench/dist/scene/*"],
       "@/*": ["./src/*"],
       "@dreamloom/script-core/camera-agent": ["../../packages/script-core/src/camera-agent.ts"],
       "@dreamloom/script-core": ["../../packages/script-core/src/index.ts"],

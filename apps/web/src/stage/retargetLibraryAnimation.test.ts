@@ -7,7 +7,7 @@ import { convertLibraryAnimation } from './retargetLibraryAnimation'
 describe('convertLibraryAnimation', () => {
   it('converts a real Mixamo clip for a Manny model', async () => {
     const [motion, target] = await Promise.all([
-      readFile(resolve(process.cwd(), 'node_modules/@dreamerbird/camera-studio/assets/animations/Mixamo Start Walking.glb')),
+      readFile(resolve(process.cwd(), 'node_modules/@dreamerbird/workbench/assets/animations/Mixamo Start Walking.glb')),
       readFile(resolve(process.cwd(), 'public/mannequins/manny.glb')),
     ])
     const result = convertLibraryAnimation(motion, target, {

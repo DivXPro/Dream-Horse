@@ -1,11 +1,9 @@
 import { expect, test, _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
-import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { gzipSync } from 'node:zlib'
 import {
   bytesToBase64, createDramaSession, createHttpDramaStore, parseCameraAgentResult, restoreDrama, seedFeatureFilm,
   snapshotRowFromSession, type CameraAgentResult,
@@ -492,13 +490,7 @@ test('Agent keeps editing and sees the walk after the visible 3D scene closes', 
       }
       if (operation.type === 'applyAnimation') return list('find-path', 'path', 'circle')
       if (operation.type === 'createPath') {
-        return edit('bind', { type: 'bindPath', objectId: actorId, pathId: operation.pathId, orient: true })
-      }
-      if (operation.type === 'bindPath') {
-        return edit('start', { type: 'setPathKeyframe', objectId: actorId, timeSeconds: 0, progress: 0 })
-      }
-      if (last.tool_call_id === 'start') {
-        return edit('end', { type: 'setPathKeyframe', objectId: actorId, timeSeconds: 6, progress: 100 })
+        return edit('end', { type: 'insertPathClip', objectId: actorId, pathId: operation.pathId, orient: true, startMs: 0, durationMs: 6000 })
       }
       if (last.tool_call_id === 'end') return edit('seek-middle', { type: 'seekTimeline', timeSeconds: 3 })
       if (last.tool_call_id === 'seek-middle') return toolCall('verify', 'inspect_camera_studio', { sceneId: result.sceneId })
@@ -575,7 +567,7 @@ test('Agent keeps editing and sees the walk after the visible 3D scene closes', 
     await expect(addCamera).toBeEnabled()
     expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1)
     expect(edits.map(({ operation }) => operation.type)).toEqual([
-      'placeModel', 'applyAnimation', 'createPath', 'bindPath', 'setPathKeyframe', 'setPathKeyframe', 'seekTimeline', 'seekTimeline',
+      'placeModel', 'applyAnimation', 'createPath', 'insertPathClip', 'seekTimeline', 'seekTimeline',
     ])
     const placed = edits[0]?.operation
     if (placed?.type !== 'placeModel') throw new Error('Character placement was not acknowledged')
@@ -583,13 +575,10 @@ test('Agent keeps editing and sees the walk after the visible 3D scene closes', 
       const response = await fetch(`/api/dramas/${dramaId}/scenes3d/${sceneId}`)
       if (!response.ok) throw new Error(await response.text())
       const { scene } = await response.json()
-      const tracks = scene.state?.sheetsById.Scene.sequence?.tracksByObject[actorId.slice('model:'.length)]
-      const progressTrack = tracks?.trackData[tracks.trackIdByPropPath[JSON.stringify(['characterPathProgress'])]]
-      const keyframes: Record<string, { position: number; value: number }> = progressTrack?.keyframes.byId ?? {}
-      return Object.values(keyframes).map(({ position, value }) => ({ position, value }))
-        .sort((a, b) => a.position - b.position)
+      const raw = scene.state?.sheetsById.Scene.staticOverrides?.byObject[actorId.slice('model:'.length)]?.characterPathClips
+      return raw ? JSON.parse(raw).clips : []
     }, { dramaId, sceneId, actorId: placed.objectId }))
-      .toEqual([{ position: 0, value: 0 }, { position: 6, value: 100 }])
+      .toMatchObject([{ startMs: 0, endMs: 6000, orient: true }])
     expect(model.failures).toEqual([])
     await panel.getByRole('button', { name: 'Close', exact: true }).click()
     await page.getByRole('button', { name: 'Close scene', exact: true }).click()
@@ -922,299 +911,6 @@ test('Agent names placed models and primitives and preserves an instance rename 
     await expect(stage).not.toHaveAttribute('data-stage-editor', sceneId)
     await expect(sceneObjects.filter({ has: page.getByText(renamedActor, { exact: true }) }).last()).toBeVisible()
     expect(model.failures).toEqual([])
-  } catch (error) {
-    if (model.failures.length) console.error('Scripted model errors', model.failures)
-    throw error
-  } finally {
-    await app?.close()
-    await model.close()
-    await rm(workDir, { recursive: true, force: true })
-  }
-})
-
-test('Agent transforms eight Forma chairs as a group, then moves and renames the third chair', async () => {
-  const workDir = await mkdtemp(join(tmpdir(), 'dreamloom-forma-e2e-'))
-  const built = 'Eight chairs share one model and a native group. Chair 3 was moved and renamed independently.'
-  const inspectStoredChairs = 'Inspect the stored chair layout'
-  const groupName = 'Audience chair row'
-  const renamedChair = 'Aisle chair'
-  const chairs = Array.from({ length: 8 }, (_, index) => ({
-    name: `Chair ${index + 1}`, position: { x: index, y: 0, z: -1 },
-  }))
-  const thirdChair = 2
-  const moved = { x: 2, y: 0, z: -2 }
-  const rotation = { x: 0, y: Math.PI / 2, z: 0 }
-  const translation = { x: 3, y: 0, z: 2 }
-  const pivot = { x: 0, y: 0, z: -1 }
-  const script = [
-    '_backrest = box(0.45,0.06,0.46) | align(z,min,0) | move(0,0.19,0.44)',
-    '_leg_1 = box(0.05,0.05,0.46) | align(z,min,0) | move(-0.18,-0.18,0)',
-    '_leg_2 = box(0.05,0.05,0.46) | align(z,min,0) | move(0.18,-0.18,0)',
-    '_leg_3 = box(0.05,0.05,0.46) | align(z,min,0) | move(-0.18,0.18,0)',
-    '_leg_4 = box(0.05,0.05,0.46) | align(z,min,0) | move(0.18,0.18,0)',
-    'chair = box(0.45,0.45,0.05) | align(z,min,0) | move(0,0,0.45)',
-    '  | add(_backrest) | add(_leg_1) | add(_leg_2) | add(_leg_3) | add(_leg_4)',
-  ].join('\n')
-  const releasedForma = process.env.DREAMLOOM_CAMERA_E2E_USE_RELEASED_FORMA === '1'
-  const formaVersion = releasedForma ? '1.3.3' : '1.3.0'
-  const catalogUrl = releasedForma
-    ? 'https://github.com/DivXPro/dreamhorse-skills/releases/download/skills-v0.1.2/skills-index.json'
-    : 'https://test.dreamhorse.invalid/skills-index.json'
-  const archiveUrl = 'https://test.dreamhorse.invalid/forma-1.3.0.json.gz'
-  const runtime = {
-    id: 'forma-3d', version: '0.4.5', source: 'npm',
-    url: 'https://registry.npmjs.org/forma-3d/-/forma-3d-0.4.5.tgz',
-    sha512: 'K4qMpTNS9VO/uPjDF1jLlk/D22ru4sFW1v0Jpt5Zx3dLZ8TxLXSEtuqwOz7OWpZ67fKGBkjBdXXNDKC2BlyjIw==',
-    maxBytes: 8 * 1024 * 1024, entry: 'package/lib/edge.mjs', wasm: 'package/wasm/forma.wasm',
-  }
-  const modelingGuide = 'Create one Forma-Pipe script for one independently placeable object. Reuse its asset for the remaining placements.'
-  const plugin = {
-    id: 'forma', version: '1.3.0', kind: 'skills+runtime',
-    skills: [{ id: 'forma', group: 'system', version: '1.3.0' }],
-    tools: ['create_camera_studio_forma_model'], runtime,
-  }
-  const archive = gzipSync(JSON.stringify({
-    schemaVersion: 1,
-    files: {
-      'plugin.json': Buffer.from(JSON.stringify(plugin)).toString('base64'),
-      'skills/forma/SKILL.md': Buffer.from(
-        `---\nname: forma\ndescription: Model in Forma\nmetadata:\n  version: "1.3.0"\n---\n\n${modelingGuide}\n`,
-      ).toString('base64'),
-    },
-  }))
-  const catalog = {
-    schemaVersion: 2, releaseTag: 'skills-v0.1.0',
-    plugins: [{
-      ...plugin, description: 'Forma modeling for Camera Studio', archive: 'forma-1.3.0.json.gz',
-      downloadUrl: archiveUrl, size: archive.length, sha256: createHash('sha256').update(archive).digest('hex'),
-    }],
-  }
-  let app: ElectronApplication | undefined
-  let assetId = ''
-  let groupId = ''
-  const objectIds: string[] = []
-  function expectChairs(result: Extract<CameraAgentResult, { type: 'inspect' }>, afterIndividualEdit: boolean) {
-    expect(result.groups).toEqual([{ groupId, name: groupName, objectIds }])
-    expect(result.objects).toHaveLength(chairs.length)
-    for (const [index, chair] of chairs.entries()) {
-      const edited = afterIndividualEdit && index === thirdChair
-      expect(result.objects).toContainEqual(expect.objectContaining({
-        objectId: objectIds[index], label: edited ? renamedChair : chair.name, kind: 'model', mounted: true,
-        position: edited ? moved : { x: expect.closeTo(3), y: expect.closeTo(0), z: expect.closeTo(1 - index) },
-        rotation: { x: expect.closeTo(0), y: expect.closeTo(Math.PI / 2), z: expect.closeTo(0) },
-      }))
-    }
-  }
-  let input: { sceneId: string; expectedRevision: number; name: string; position: typeof moved }
-  const model = await startModelServer((last, messages) => {
-    const userIndex = messages.map(({ role }) => role).lastIndexOf('user')
-    const userContent = messages[userIndex]?.content
-    const userText = typeof userContent === 'string'
-      ? userContent
-      : userContent?.flatMap((part) => part.type === 'text' ? [part.text] : []).join(' ')
-    const inspectionNumber = /Inspect the stored chair layout (\d+)\./.exec(userText ?? '')?.[1]
-    if (inspectionNumber) {
-      const inspection = messages.slice(userIndex + 1).filter(
-        (message): message is LastToolMessage => message.role === 'tool' && message.tool_call_id === 'inspect-stored-chairs',
-      ).at(-1)
-      if (!inspection) return toolCall('inspect-stored-chairs', 'inspect_camera_studio', {})
-      const stored = parseCameraAgentResult(JSON.parse(inspection.content))
-      if (stored.type !== 'inspect') throw new Error('The stored chairs could not be inspected')
-      expect(stored.sceneId).toBe(input.sceneId)
-      expectChairs(stored, true)
-      return { content: `Stored chair layout ${inspectionNumber} verified.` }
-    }
-    if (!last) {
-      expect(messages.some(({ role, content }) => role === 'system' && content.includes(`[system] forma (version ${formaVersion})`))).toBe(true)
-      return toolCall('skill', 'load_agent_skill', { skillId: 'forma' })
-    }
-    if (last.tool_call_id === 'skill') {
-      expect(JSON.parse(last.content)).toMatchObject({
-        skillId: 'forma', content: releasedForma ? expect.stringContaining('何时主动建组') : modelingGuide,
-      })
-      return toolCall('inspect', 'inspect_camera_studio', {})
-    }
-    const result = parseCameraAgentResult(JSON.parse(last.content))
-    if (result.type === 'inspect' && last.tool_call_id === 'inspect') {
-      input = { sceneId: result.sceneId, expectedRevision: result.revision, ...chairs[0]! }
-      return toolCall('invalid', 'create_camera_studio_forma_model', { ...input, script: 'body = unknown_op()' })
-    }
-    if (result.type === 'createFormaModel' && 'error' in result) {
-      expect(last.tool_call_id).toBe('invalid')
-      expect(result.error).toMatchObject({ code: 'FORMA_MODEL_FAILED', message: expect.stringContaining('unknown_op') })
-      return toolCall('build', 'create_camera_studio_forma_model', { ...input, script })
-    }
-    if (result.type === 'createFormaModel' && last.tool_call_id === 'build') {
-      expect(result.revision).toBeGreaterThan(input.expectedRevision)
-      assetId = result.assetId
-      objectIds.push(result.objectId)
-    }
-    if (result.type === 'editStage' && result.operation.type === 'placeModel') {
-      expect(result.operation.assetId).toBe(assetId)
-      objectIds.push(result.operation.objectId)
-    }
-    if (result.type === 'createFormaModel' || (result.type === 'editStage' && result.operation.type === 'placeModel')) {
-      const next = chairs[objectIds.length]
-      if (next) {
-        return toolCall(`place-${objectIds.length + 1}`, 'edit_camera_studio_stage', {
-          sceneId: result.sceneId, expectedRevision: result.revision,
-          operation: { type: 'placeModel', assetId, ...next },
-        })
-      }
-      expect(new Set(objectIds).size).toBe(8)
-      return toolCall('group', 'edit_camera_studio_stage', {
-        sceneId: result.sceneId, expectedRevision: result.revision,
-        operation: { type: 'createGroup', name: groupName, objectIds },
-      })
-    }
-    if (result.type === 'editStage' && result.operation.type === 'createGroup') {
-      groupId = result.operation.groupId
-      return toolCall('transform-group', 'edit_camera_studio_stage', {
-        sceneId: result.sceneId, expectedRevision: result.revision,
-        operation: { type: 'transformGroup', groupId, translation, rotation, pivot },
-      })
-    }
-    if (result.type === 'editStage' && result.operation.type === 'transformGroup') {
-      return toolCall('verify-group', 'inspect_camera_studio', { sceneId: result.sceneId })
-    }
-    if (result.type === 'inspect' && last.tool_call_id === 'verify-group') {
-      expectChairs(result, false)
-      return toolCall('move', 'edit_camera_studio_stage', {
-        sceneId: result.sceneId, expectedRevision: result.revision,
-        operation: { type: 'transformModel', objectId: objectIds[thirdChair], transform: { position: moved } },
-      })
-    }
-    if (result.type === 'editStage' && last.tool_call_id === 'move') {
-      return toolCall('rename', 'edit_camera_studio_stage', {
-        sceneId: result.sceneId, expectedRevision: result.revision,
-        operation: { type: 'renameObject', objectId: objectIds[thirdChair], name: renamedChair },
-      })
-    }
-    if (result.type === 'editStage' && last.tool_call_id === 'rename') {
-      expect(result.operation).toEqual({ type: 'renameObject', objectId: objectIds[thirdChair], name: renamedChair })
-      return toolCall('verify', 'inspect_camera_studio', { sceneId: result.sceneId })
-    }
-    if (result.type === 'inspect' && last.tool_call_id === 'verify') {
-      expectChairs(result, true)
-      return { content: built }
-    }
-    throw new Error(`Unexpected Forma tool reply for ${last.tool_call_id}`)
-  })
-
-  try {
-    app = await launchCameraApp(workDir, model.baseUrl, { DREAMLOOM_AGENT_PLUGIN_CATALOG_URL: catalogUrl })
-    const archivePath = join(workDir, 'agent-plugins', 'packages', 'forma', formaVersion, 'runtime', 'forma-3d-0.4.5.tgz')
-    await expect(readFile(archivePath)).rejects.toMatchObject({ code: 'ENOENT' })
-    await app.evaluate(({ dialog }, sources) => {
-      dialog.showSaveDialog = async () => { throw new Error('Forma must not open a save dialog') }
-      const fetch = globalThis.fetch
-      let downloaded = false
-      globalThis.fetch = async (input, options) => {
-        const url = String(input)
-        if (!sources.releasedForma && url === sources.catalogUrl) return Response.json(sources.catalog)
-        if (!sources.releasedForma && url === sources.archiveUrl) return new Response(Uint8Array.from(Buffer.from(sources.archive, 'base64')))
-        if (url === sources.runtimeUrl) {
-          if (downloaded) throw new Error('Forma must reuse the verified archive')
-          downloaded = true
-        }
-        return fetch(input, options)
-      }
-    }, { catalog, catalogUrl, archive: archive.toString('base64'), archiveUrl, runtimeUrl: runtime.url, releasedForma })
-    const page = await app.firstWindow()
-    await page.waitForURL(/^http:\/\/127\.0\.0\.1:\d+\//)
-    const { dramaId, sceneId } = await page.evaluate(async () => {
-      async function create(url: string, name: string) {
-        const response = await fetch(url, {
-          method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }),
-        })
-        if (!response.ok) throw new Error(await response.text())
-        return response.json()
-      }
-      const drama = await create('/api/dramas', 'Forma drama')
-      const { scene } = await create(`/api/dramas/${drama.id}/scenes3d`, 'Forma stage')
-      localStorage.setItem('dreamloom-language', 'en')
-      return { dramaId: drama.id as string, sceneId: scene.id as string }
-    })
-    await page.reload()
-    const sidebar = page.locator('[data-app-sidebar]')
-    await sidebar.getByRole('button', { name: 'Customize', exact: true }).click()
-    const plugins = page.getByRole('main', { name: 'Plugins', exact: true })
-    await plugins.getByRole('button', { name: 'Install Forma', exact: true }).click()
-    await expect(plugins.getByText(`Installed ${formaVersion}`, { exact: true })).toBeVisible({ timeout: 45_000 })
-    expect(createHash('sha512').update(await readFile(archivePath)).digest('base64')).toBe(runtime.sha512)
-
-    await page.evaluate((id) => { location.hash = `#/stage/${id}` }, sceneId)
-    const stage = page.getByTestId('stage-editor')
-    await expect(stage.getByRole('button', { name: 'Add camera', exact: true })).toBeEnabled({ timeout: 25_000 })
-    await page.getByRole('button', { name: 'DreamHorse', exact: true }).click()
-    const panel = page.getByTestId('pi-panel')
-    await panel.getByRole('textbox').fill(`Place eight identical custom chairs in a group named ${groupName}. Rotate and move the row, then move Chair 3 on its own and rename it ${renamedChair}.`)
-    await panel.getByRole('button', { name: 'Send', exact: true }).click()
-    await expect(panel.getByText(built)).toBeVisible({ timeout: 45_000 })
-    const outline = stage.getByRole('region', { name: 'Scene objects' })
-    const groupRow = outline.getByRole('listitem').filter({ has: page.getByText(groupName, { exact: true }) }).last()
-    const renamedRow = groupRow.getByRole('listitem').filter({ has: page.getByText(renamedChair, { exact: true }) })
-    await expect(groupRow).toBeVisible()
-    await expect(groupRow.getByRole('listitem')).toHaveCount(chairs.length)
-    await expect(renamedRow).toBeVisible()
-    expect(model.tools.has('create_camera_studio_forma_model')).toBe(true)
-    expect(model.failures).toEqual([])
-
-    const persisted = await page.evaluate(async ({ dramaId, assetId, sceneId, objectIds, groupId }) => {
-      const base = `/api/dramas/${dramaId}`
-      const library = `${base}/stage-library`
-      const { entries } = await fetch(`${library}/entries?kind=model`).then((response) => response.json())
-      const entry = entries.find(({ id }: { id: string }) => id === assetId)
-      const blob = await fetch(`${library}/blobs/${entry.blobId}`)
-      const { scene } = await fetch(`${base}/scenes3d/${sceneId}`).then((response) => response.json())
-      const state = JSON.stringify(scene.state)
-      return {
-        entry, count: entries.length,
-        mimeType: blob.headers.get('content-type'),
-        bytes: Array.from(new Uint8Array(await blob.arrayBuffer())),
-        saved: objectIds.every((id) => state.includes(id.slice('model:'.length))),
-        savedGroup: state.includes(groupId),
-      }
-    }, { dramaId, assetId, sceneId, objectIds, groupId })
-    expect(persisted).toMatchObject({
-      entry: { id: assetId, name: chairs[0]!.name, kind: 'model' }, count: 1,
-      mimeType: 'model/gltf-binary', saved: true, savedGroup: true,
-    })
-    const glb = Buffer.from(persisted.bytes)
-    expect(glb.subarray(0, 4).toString()).toBe('glTF')
-    const data = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString())
-    expect(data.nodes).toEqual([expect.objectContaining({ name: 'chair', mesh: 0 })])
-    const bounds = data.accessors[data.meshes[0].primitives[0].attributes.POSITION]
-    expect(bounds.min).toEqual([expect.closeTo(-0.225), 0, expect.closeTo(-0.225)])
-    expect(bounds.max).toEqual([expect.closeTo(0.225), expect.closeTo(0.9), expect.closeTo(0.225)])
-
-    await stage.getByRole('button', { name: 'Close scene', exact: true }).click()
-    await expect(stage).toHaveCount(0)
-    const backgroundWindowIds = () => app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()
-      .filter((window) => window.webContents.getURL().includes('stage-background-editor'))
-      .map((window) => window.id))
-    async function inspectStoredLayout(number: number) {
-      await panel.getByRole('textbox').fill(`${inspectStoredChairs} ${number}.`)
-      await panel.getByRole('button', { name: 'Send', exact: true }).click()
-      await expect(panel.getByText(`Stored chair layout ${number} verified.`)).toBeVisible({ timeout: 25_000 })
-    }
-    await inspectStoredLayout(1)
-    const firstBackground = await backgroundWindowIds()
-    expect(firstBackground).toHaveLength(1)
-    await inspectStoredLayout(2)
-    expect(await backgroundWindowIds()).toEqual(firstBackground)
-    await expect.poll(backgroundWindowIds, { timeout: 45_000 }).toEqual([])
-    await inspectStoredLayout(3)
-    const restoredBackground = await backgroundWindowIds()
-    expect(restoredBackground).toHaveLength(1)
-    expect(restoredBackground).not.toEqual(firstBackground)
-    expect(model.failures).toEqual([])
-
-    await page.evaluate((id) => { location.hash = `#/stage/${id}` }, sceneId)
-    await expect(groupRow).toBeVisible({ timeout: 25_000 })
-    expect(await backgroundWindowIds()).toEqual([])
-    await expect(groupRow.getByRole('listitem')).toHaveCount(chairs.length)
-    await expect(renamedRow).toBeVisible()
   } catch (error) {
     if (model.failures.length) console.error('Scripted model errors', model.failures)
     throw error

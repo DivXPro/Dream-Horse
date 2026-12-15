@@ -2,12 +2,12 @@ import { useEffect, useMemo, useState } from 'react'
 import { DownloadSimple as Download, Package, UploadSimple as Upload } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import type {
-  CameraStudioApi,
+  WorkbenchApi,
   JobSnapshot,
   LibraryEntry,
   ModelEntry,
   WritableLibrarySource,
-} from '@dreamerbird/camera-studio'
+} from '@dreamerbird/workbench'
 import { importStageLibraryEntry, publishStageLibraryEntry } from '../api.js'
 import { MODEL_IMPORT_ACCEPT } from '../importModels.js'
 import { Button } from '@/components/ui/button'
@@ -39,7 +39,7 @@ export function ModelLibraryDialog({
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
-  api: CameraStudioApi
+  api: WorkbenchApi
   assets: LibraryEntry[]
   storage: WritableLibrarySource
   globalStorage: WritableLibrarySource

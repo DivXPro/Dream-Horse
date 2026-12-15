@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -9,14 +9,13 @@ import { loadAgentSkillDocument } from '@dreamloom/agent-runtime/agent/skills'
 import type { BrowserWindow, IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import {
-  fetchAgentPluginCatalog, installAgentPlugin, listInstalledAgentPlugins, readInstalledRuntime, removeAgentPlugin,
+  fetchAgentPluginCatalog, installAgentPlugin, listInstalledAgentPlugins, removeAgentPlugin,
 } from '../src/agent-plugins.js'
 import type { AgentPluginCatalog, AgentPluginEntry, AgentPluginRuntime } from '../src/agent-plugins.js'
 import { readDesktopAgentPlugins } from '../src/agent-plugin-capabilities.js'
 import { attachAgentPluginIpc } from '../src/agent-plugins-ipc.js'
 import { agentPluginChannels } from '../src/agent-plugins-protocol.js'
 import { syncCreativeSkills } from '../src/creative-skills.js'
-import { formaRuntimeManifest, formaTools, makeFormaRuntimeArchive } from './fixtures/forma-runtime.js'
 
 let root: string
 
@@ -68,25 +67,6 @@ function skillPackage(id: string, body = 'Write a scene.') {
     }),
     [`skills/${id}/SKILL.md`]: `---\nname: ${id}\ndescription: ${body}\nmetadata:\n  version: "1.2.0"\n---\n\n${body}\n`,
   })
-}
-
-function formaCatalog(runtime: AgentPluginRuntime, version = '1.3.0') {
-  const skills = [{ id: 'forma', group: 'system' as const, version }]
-  const archive = pluginArchive({
-    'plugin.json': JSON.stringify({
-      id: 'forma', version, kind: 'skills+runtime',
-      skills, runtime, tools: formaTools,
-    }),
-    'skills/forma/SKILL.md': `---\nname: forma\ndescription: Model\nmetadata:\n  version: "${version}"\n---\n`,
-  })
-  const forma = catalog({
-    id: 'forma', kind: 'skills+runtime', version, skills, runtime, tools: formaTools,
-    archive: `forma-${version}.json.gz`,
-    downloadUrl: `https://example.test/forma-${version}.json.gz`,
-    sha256: createHash('sha256').update(archive).digest('hex'),
-    size: archive.byteLength,
-  })
-  return { archive, catalog: forma }
 }
 
 function response(bytes: Buffer | Uint8Array | string, status = 200) {
@@ -189,64 +169,6 @@ describe('agent plugin installer', () => {
     }
   })
 
-  test('downloads and verifies the Forma runtime during installation', async () => {
-    const runtime = await makeFormaRuntimeArchive(root)
-    const metadata = formaRuntimeManifest(runtime)
-    const forma = formaCatalog(metadata)
-    const fetcher = vi.fn(async (input: string | URL | Request) => (
-      String(input) === metadata.url ? response(runtime) : response(forma.archive)
-    ))
-
-    const installed = await installAgentPlugin({
-      catalog: forma.catalog, pluginId: 'forma', rootDir: root, fetcher,
-    })
-
-    expect(fetcher).toHaveBeenCalledTimes(2)
-    expect(installed.runtime).toMatchObject({ id: 'forma-3d', version: '0.4.5', sha512: metadata.sha512 })
-    expect(await readInstalledRuntime(root, 'forma')).toEqual(runtime)
-    expect((await readDesktopAgentPlugins(root)).tools).toEqual(new Set(formaTools))
-  })
-
-  test('keeps the active Forma version until a verified update succeeds', async () => {
-    const runtime = await makeFormaRuntimeArchive(root)
-    const metadata = formaRuntimeManifest(runtime)
-    const initial = formaCatalog(metadata)
-    const update = formaCatalog(metadata, '1.3.1')
-    await installAgentPlugin({
-      catalog: initial.catalog, pluginId: 'forma', rootDir: root,
-      fetcher: async (url) => response(String(url) === metadata.url ? runtime : initial.archive),
-    })
-
-    await expect(installAgentPlugin({
-      catalog: update.catalog, pluginId: 'forma', rootDir: root,
-      fetcher: async (url) => response(String(url) === metadata.url ? 'wrong-runtime' : update.archive),
-    })).rejects.toThrow('integrity')
-    expect((await listInstalledAgentPlugins(root)).forma?.version).toBe('1.3.0')
-    expect(await readInstalledRuntime(root, 'forma')).toEqual(runtime)
-    await expect(stat(join(root, 'packages/forma/1.3.1'))).rejects.toMatchObject({ code: 'ENOENT' })
-
-    await installAgentPlugin({
-      catalog: update.catalog, pluginId: 'forma', rootDir: root,
-      fetcher: async (url) => response(String(url) === metadata.url ? runtime : update.archive),
-    })
-    expect((await listInstalledAgentPlugins(root)).forma?.version).toBe('1.3.1')
-    expect((await readDesktopAgentPlugins(root)).skills).toEqual([
-      expect.objectContaining({ id: 'forma', version: '1.3.1' }),
-    ])
-  })
-
-  test('rejects a matching Forma archive with missing runtime files at installation', async () => {
-    const runtime = await makeFormaRuntimeArchive(root, false)
-    const metadata = formaRuntimeManifest(runtime)
-    const forma = formaCatalog(metadata)
-    await expect(installAgentPlugin({
-      catalog: forma.catalog, pluginId: 'forma', rootDir: root,
-      fetcher: async (url) => response(String(url) === metadata.url ? runtime : forma.archive),
-    })).rejects.toThrow('missing its Forma runtime')
-    expect(await listInstalledAgentPlugins(root)).toEqual({})
-    await expect(stat(join(root, 'packages/forma/1.3.0'))).rejects.toMatchObject({ code: 'ENOENT' })
-  })
-
   test('prefers a locally edited creative skill over its installed plugin', async () => {
     const archive = skillPackage('screenwriting', 'Installed writing guide')
     const editable = join(root, 'editable')
@@ -262,6 +184,25 @@ describe('agent plugin installer', () => {
     await writeFile(local, (await readFile(local, 'utf8')).replace('\n\nInstalled writing guide\n', '\n\nUser writing guide\n'))
     expect(loadAgentSkillDocument('screenwriting', undefined, undefined, 'zh-CN', skills, (await active()).skills).content)
       .toBe('User writing guide')
+  })
+
+  test('ignores retired runtime plugins in catalogs and local state without deleting them', async () => {
+    const legacy = catalog({ kind: 'skills+runtime', runtime: {
+      id: 'legacy', version: '1.0.0', source: 'npm', url: 'https://example.test/legacy.tgz',
+      sha512: Buffer.alloc(64).toString('base64'), maxBytes: 1024,
+      entry: 'package/index.js', wasm: 'package/legacy.wasm',
+    } })
+    const plugin = legacy.plugins[0]!
+    const state = JSON.stringify({ schemaVersion: 1, plugins: { [plugin.id]: { ...plugin, installedAt: 1 } } })
+    await writeFile(join(root, 'installed.json'), state)
+    expect(await listInstalledAgentPlugins(root)).toEqual({})
+    expect(await readFile(join(root, 'installed.json'), 'utf8')).toEqual(state)
+    await expect(fetchAgentPluginCatalog('https://example.test/index.json', async () => Response.json(legacy)))
+      .resolves.toMatchObject({ plugins: [] })
+    const fetcher = vi.fn()
+    await expect(installAgentPlugin({ catalog: legacy, pluginId: plugin.id, rootDir: root, fetcher }))
+      .rejects.toThrow('runtime')
+    expect(fetcher).not.toHaveBeenCalled()
   })
 
   test('rejects a runtime plugin without runtime metadata', async () => {

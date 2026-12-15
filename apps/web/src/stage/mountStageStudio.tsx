@@ -1,17 +1,17 @@
-import { CameraScene, resetCameraStudio, useCameraStudio } from '@dreamerbird/camera-studio'
-import type { CameraStudioConfig, CameraStudioHandle } from '@dreamerbird/camera-studio'
+import { WorkbenchViewport, resetWorkbench, useWorkbench } from '@dreamerbird/workbench'
+import type { WorkbenchConfig, WorkbenchHandle } from '@dreamerbird/workbench'
 import { useEffect, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useStageObjectNames } from './stageObjectNames.js'
 
 function StageCanvas({ config, onReady, onError, onClose, headerActions }: {
   headerActions?: ReactNode
-  config: CameraStudioConfig
-  onReady: (studio: CameraStudioHandle) => void
+  config: WorkbenchConfig
+  onReady: (studio: WorkbenchHandle) => void
   onError: (error: unknown) => void
   onClose: (() => void) | undefined
 }) {
-  const studio = useCameraStudio(config)
+  const studio = useWorkbench(config)
   useStageObjectNames(studio.ready ? studio.sceneProps.project : undefined)
   useEffect(() => {
     if (studio.error) onError(studio.error)
@@ -21,7 +21,7 @@ function StageCanvas({ config, onReady, onError, onClose, headerActions }: {
     return () => { active = false }
   }, [studio, onReady, onError])
   return studio.ready ? (
-    <CameraScene
+    <WorkbenchViewport
       {...studio.sceneProps}
       headerActions={headerActions}
       demoDracoDecoderPath="/draco/"
@@ -30,10 +30,10 @@ function StageCanvas({ config, onReady, onError, onClose, headerActions }: {
   ) : null
 }
 
-export function mountStageStudio(container: HTMLElement, config: CameraStudioConfig, onClose?: () => void, headerActions?: ReactNode) {
-  let resolveReady!: (studio: CameraStudioHandle) => void
+export function mountStageStudio(container: HTMLElement, config: WorkbenchConfig, onClose?: () => void, headerActions?: ReactNode) {
+  let resolveReady!: (studio: WorkbenchHandle) => void
   let rejectReady!: (error: unknown) => void
-  const ready = new Promise<CameraStudioHandle>((resolve, reject) => {
+  const ready = new Promise<WorkbenchHandle>((resolve, reject) => {
     resolveReady = resolve
     rejectReady = reject
   })
@@ -51,7 +51,7 @@ export function mountStageStudio(container: HTMLElement, config: CameraStudioCon
         return await ready
       } catch (error) {
         unmount()
-        await resetCameraStudio().catch(() => {})
+        await resetWorkbench().catch(() => {})
         throw error
       }
     },

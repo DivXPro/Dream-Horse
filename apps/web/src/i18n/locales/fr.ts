@@ -418,7 +418,7 @@ export const fr: typeof zhCN = {
     packageVersion: 'Version disponible {{version}}',
     title: { plugins: 'Extensions', skills: 'Compétences' },
     description: {
-      plugins: 'Installez des extensions avec un moteur, comme Forma. Le moteur de Forma est téléchargé et vérifié à l’installation.',
+      plugins: 'Gérez les extensions installées.',
       skills: 'Installez des compétences créatives depuis DreamHorse Skills pour écrire des scénarios, créer des storyboards et plus encore.',
     },
     desktopOnly: 'Gérez les extensions et les compétences dans l’application de bureau DreamHorse.',

@@ -63,7 +63,6 @@ export function buildAgentTools(ctx: AgentToolContext): Record<string, Tool> {
     ...(ctx.cameraStudio ? cameraStudioTools(ctx.cameraStudio, ctx.locale, {
       ...(ctx.executeScript && { production: { agentApi: ctx.agentApi, executeScript: ctx.executeScript } }),
       ...(ctx.cameraStudioEditorOnly && { editorOnly: true }),
-      ...(ctx.plugins?.tools.has('create_camera_studio_forma_model') && { forma: true }),
     }) : {}),
   })
 }

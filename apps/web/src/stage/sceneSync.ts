@@ -1,5 +1,5 @@
-import { HttpPatchAdapter, loadSceneSyncState } from '@dreamerbird/camera-studio/scene-sync'
-import type { SceneSyncState } from '@dreamerbird/camera-studio/scene-sync'
+import { HttpPatchAdapter, loadSceneSyncState } from '@dreamerbird/workbench/scene-sync'
+import type { SceneSyncState } from '@dreamerbird/workbench/scene-sync'
 import type { StageSceneDocument } from '@dreamloom/script-core'
 
 export type StageSceneSession = {

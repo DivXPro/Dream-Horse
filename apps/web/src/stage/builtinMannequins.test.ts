@@ -105,7 +105,7 @@ describe('built-in mannequins', () => {
     let skin: SkinnedMesh | undefined
     gltf.scene.traverse((object) => { if ((object as SkinnedMesh).isSkinnedMesh) skin = object as SkinnedMesh })
     expect(skin?.skeleton.bones).toHaveLength(65)
-    const xBot = await readFile(resolve(process.cwd(), 'node_modules/@dreamerbird/camera-studio/assets/models/X Bot.glb'))
+    const xBot = await readFile(resolve(process.cwd(), 'node_modules/@dreamerbird/workbench/assets/models/X Bot.glb'))
     const json = JSON.parse(xBot.subarray(20, 20 + xBot.readUInt32LE(12)).toString())
     const expectedNames = json.skins[0].joints.map((index: number) => json.nodes[index].name).sort()
     expect(skin!.skeleton.bones.map((bone) => bone.name).sort()).toEqual(expectedNames)
@@ -115,7 +115,7 @@ describe('built-in mannequins', () => {
       expect(weights.getX(index) + weights.getY(index) + weights.getZ(index) + weights.getW(index)).toBeCloseTo(1, 4)
       expect(Math.max(indices.getX(index), indices.getY(index), indices.getZ(index), indices.getW(index))).toBeLessThan(65)
     }
-    const clipBytes = await readFile(resolve(process.cwd(), 'node_modules/@dreamerbird/camera-studio/assets/animations/Mixamo Action Adventure - Walking.glb'))
+    const clipBytes = await readFile(resolve(process.cwd(), 'node_modules/@dreamerbird/workbench/assets/animations/Mixamo Action Adventure - Walking.glb'))
     const animation = await new GLTFLoader().parseAsync(new Uint8Array(clipBytes).buffer, '')
     const clip = animation.animations[0]
     if (!clip) throw new Error('Mixamo walking animation is missing')

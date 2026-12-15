@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Cube as Box, Camera, MapPin, Path as Route } from '@phosphor-icons/react'
 import { toast } from 'sonner'
-import type { CameraStudioApi, LibraryEntry, SceneObjectId, SceneObjectSummary } from '@dreamerbird/camera-studio'
+import type { WorkbenchApi, LibraryEntry, SceneObjectId, SceneObjectSummary } from '@dreamerbird/workbench'
 import { Button, destructiveActionClassName } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/i18n'
@@ -14,7 +14,7 @@ export function SceneTreePanel({
   selectedObjectIds,
   assets = [],
 }: {
-  api: CameraStudioApi
+  api: WorkbenchApi
   objects: SceneObjectSummary[]
   selectedObjectIds: SceneObjectId[]
   assets?: LibraryEntry[]

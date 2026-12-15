@@ -343,6 +343,7 @@ describe('load_agent_skill', () => {
         '剧本的主要语言', '系统界面语言',
       ],
       'references/animation-review.md': [],
+      'references/scene-pipe.md': ['validate_camera_studio_pipe', 'executePipe', 'editModifiers', 'bakeModel', 'root_motion'],
       'references/model-library.md': ['glTF', '.bin', 'FBX', 'assets.saveModel'],
       'references/editor-workflows.md': ['动画片段', '路径片段', 'Fullbody IK'],
     }
@@ -391,12 +392,6 @@ describe('load_agent_skill', () => {
     expect(stageEdit.operation).toMatchObject({ type: 'adjustPose', mode: 'local', timeSeconds: 1.5 })
   })
 
-  test('guides desktop users to install Forma when its modeling tool is unavailable', async () => {
-    const realDir = defaultAgentSkillsDir()
-    const studio = await callSkillTool(realDir, { skillId: 'camera-studio-production' })
-    expect(studio.content).toContain('从左侧菜单进入「插件」安装 Forma')
-    expect((await callSkillTool(realDir, { skillId: 'forma' })).error?.code).toBe('SKILL_NOT_FOUND')
-  })
 
   test('discovers and loads the video-generation, kling-video and seedance-video skill packages', async () => {
     const realDir = defaultAgentSkillsDir()

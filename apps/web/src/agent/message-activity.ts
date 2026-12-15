@@ -76,7 +76,6 @@ function scriptWriteKind(name: string) {
 
 const CAMERA_STUDIO_WRITE_TOOLS: ReadonlySet<string> = new Set([
   'edit_camera_studio_stage',
-  'create_camera_studio_forma_model',
   'add_camera_studio_camera',
   'update_camera_studio_camera',
   'activate_camera_studio_camera',

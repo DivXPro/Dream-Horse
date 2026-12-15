@@ -11,8 +11,8 @@ const requireFromWeb = createRequire(import.meta.url)
 
 function cameraCatalog(): Plugin {
   const prefix = '/camera-studio-catalog/'
-  // The published Camera Studio package ships its catalog beside dist/.
-  const entry = requireFromWeb.resolve('@dreamerbird/camera-studio')
+  // The published Workbench package ships its catalog beside dist/.
+  const entry = requireFromWeb.resolve('@dreamerbird/workbench')
   const source = normalizePath(resolve(dirname(entry), '../assets'))
   let output: string
   return {
@@ -39,6 +39,8 @@ function cameraCatalog(): Plugin {
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), wasm(), cameraCatalog()],
+  // Keep Workbench workers and the geometry kernel relative to their modules.
+  optimizeDeps: { exclude: ['@dreamerbird/core', '@dreamerbird/workbench'] },
   build: {
     // Keep native top-level await for WASM. Rewriting lazy chunks can break
     // Three.js class static initializers that refer to the class itself.
@@ -61,10 +63,14 @@ export default defineConfig({
         find: '@dreamloom/script-core/camera-agent',
         replacement: fileURLToPath(new URL('../../packages/script-core/src/camera-agent.ts', import.meta.url)),
       },
-      // Use the same parsers as Camera Studio without mounting or reconfiguring its singleton.
+      // Workbench's outline registry and path parsers must share the editor runtime.
+      {
+        find: '@workbench-runtime',
+        replacement: resolve(dirname(requireFromWeb.resolve('@dreamerbird/workbench')), 'runtime.js'),
+      },
       {
         find: '@camera-sdk',
-        replacement: dirname(requireFromWeb.resolve('@dreamerbird/camera-studio')),
+        replacement: resolve(dirname(requireFromWeb.resolve('@dreamerbird/workbench')), 'scene'),
       },
       {
         find: /^@dreamloom\/script-core$/,

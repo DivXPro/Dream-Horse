@@ -1,5 +1,5 @@
-import type { ModelEntry } from '@dreamerbird/camera-studio'
-import { registerMessages, translate } from '@dreamerbird/studio/i18n'
+import type { ModelEntry } from '@dreamerbird/workbench'
+import { registerMessages, translate } from '@dreamerbird/workbench/i18n'
 import { modelNamesJa } from './modelNamesJa.js'
 import { builtinMannequins } from './builtinMannequins.js'
 import { getI18n } from '@/i18n'

@@ -34,7 +34,7 @@ const browserPreview = z.object({
 
 function supportsEditorCommand(command: CameraAgentCommand) {
   return command.type !== 'openProductionStage' && command.type !== 'exportStill' &&
-    command.type !== 'exportVideo' && command.type !== 'createFormaModel'
+    command.type !== 'exportVideo'
 }
 
 function sameOrigin(request: FastifyRequest) {

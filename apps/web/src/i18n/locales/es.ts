@@ -418,7 +418,7 @@ export const es: typeof zhCN = {
     packageVersion: 'Versión disponible {{version}}',
     title: { plugins: 'Complementos', skills: 'Habilidades' },
     description: {
-      plugins: 'Instala complementos con entorno de ejecución, como Forma. El entorno de Forma se descarga y verifica durante la instalación.',
+      plugins: 'Gestiona las extensiones instaladas.',
       skills: 'Instala habilidades creativas de DreamHorse Skills para escribir guiones, crear guiones gráficos y más.',
     },
     desktopOnly: 'Gestiona los complementos y las habilidades en la aplicación de escritorio de DreamHorse.',
