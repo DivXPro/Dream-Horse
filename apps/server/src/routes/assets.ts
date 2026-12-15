@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { and, eq } from 'drizzle-orm'
 import { imageSize } from 'image-size'
 import { assets } from '../db/schema.js'
-import { assetRetentionMessage, deleteAssetObjects, deleteUnreferencedAsset } from '../storage/reap.js'
+import { assetRetentionMessage, deleteUnreferencedAsset } from '../storage/reap.js'
 import {
   ASSET_TYPES,
   isAssetType,
@@ -166,13 +166,9 @@ export function assetRoutes(app: FastifyInstance, opts: { maxUploadBytes?: numbe
       .where(and(eq(assets.id, id), eq(assets.dramaId, dramaId)))
     const row = rows[0]
     if (!row) return notFound(reply, 'asset not found')
-    const type = await deleteUnreferencedAsset(db, row.id, dramaId)
-    if (!type) {
+    if (!await deleteUnreferencedAsset(db, storage, row.id, dramaId)) {
       return conflict(reply, 'ASSET_IN_USE', assetRetentionMessage(row.type))
     }
-    // Row first, object second: on a storage failure we leave an orphan blob
-    // that no route can reach (they all key off the row), never a dangling row.
-    await deleteAssetObjects(db, storage, row.id, dramaId, type)
     publishChanged(request)
     return reply.code(204).send()
   })

@@ -1,5 +1,5 @@
 import { LoroDoc, LoroList, LoroMap, LoroText, UndoManager, VersionVector } from 'loro-crdt'
-import type { ContainerID } from 'loro-crdt'
+import type { ContainerID, ImportStatus, PeerID } from 'loro-crdt'
 import { ChoiceRulesSchema, DEFAULT_FORMAT_CONFIG, DEFAULT_PRODUCTION_SETTINGS, INTERACTIVE_SCRIPT_ID, JumpTargetSchema, ScriptFormatConfigSchema, ProductionSettingsSchema, createId, recoveredId } from './schema.js'
 import type {
   BlockId,
@@ -411,6 +411,7 @@ export class DramaSession {
   restoreWarnings: RestoreWarning[] = []
 
   private readonly doc: LoroDoc
+  private readonly pendingEnds = new Map<PeerID, number>()
   private readonly undoManager: UndoManager
   private recordingInteractiveEdit = false
   private readonly listeners = new Set<() => void>()
@@ -491,14 +492,27 @@ export class DramaSession {
     return this.doc.export({ mode: 'update', from: VersionVector.decode(versionBytes) })
   }
 
+  get hasPendingUpdates(): boolean {
+    return this.pendingEnds.size > 0
+  }
+
+  private trackPendingUpdates({ pending, success }: ImportStatus): void {
+    for (const [peer, { end }] of pending ?? []) {
+      this.pendingEnds.set(peer, Math.max(end, this.pendingEnds.get(peer) ?? 0))
+    }
+    for (const [peer, { end }] of success) {
+      if (end >= (this.pendingEnds.get(peer) ?? Infinity)) this.pendingEnds.delete(peer)
+    }
+  }
+
   importUpdate(update: Uint8Array, options?: { repair: boolean }): string[] {
-    this.doc.import(update)
+    this.trackPendingUpdates(this.doc.import(update))
     if (options?.repair === false) return []
     return this.repairMissingSceneHeadingIds()
   }
 
   importBatch(updates: Uint8Array[]): string[] {
-    this.doc.importBatch(updates)
+    this.trackPendingUpdates(this.doc.importBatch(updates))
     return this.repairMissingSceneHeadingIds()
   }
 

@@ -6,6 +6,7 @@ import { writeDbBatch } from '../db/index.js'
 import {
   assets, dramaMembers, dramas, mediaDirectories, mediaDirectoryEntries, mediaEntries, mediaEntryAssets,
 } from '../db/schema.js'
+import { cleanupMediaAssets } from '../storage/media-cleanup.js'
 import { storeAsset } from '../storage/assets.js'
 import { requirePrincipal, requireTenant } from '../tenancy.js'
 
@@ -17,6 +18,7 @@ const directoryIdentifier = z.string().min(1).max(100)
 const directoryBody = z.object({ name: z.string().trim().min(1).max(60) })
 const libraryQuery = z.object({ kind: z.enum(['image', 'video', 'all']).default('image') })
 const memberAssetId = z.string().min(1).max(200)
+const deleteBody = z.object({ entryIds: z.array(z.string().min(1).max(100)).min(1).max(10000) })
 const importBody = z.object({ entryId: z.string().min(1).max(100), assetId: memberAssetId })
 const collectBody = z.object({
   title: z.string().trim().min(1).max(160),
@@ -144,6 +146,32 @@ export function mediaLibraryRoutes(app: FastifyInstance) {
       if (activeDirectories.has(directoryId)) entries.get(entryId)?.directoryIds.push(directoryId)
     }
     return { directories, entries: Array.from(entries.values()) }
+  })
+
+  app.delete('/api/media-library/entries', async (request, reply) => {
+    const input = deleteBody.safeParse(request.body)
+    if (!input.success) return badRequest(reply)
+    const { userId } = requirePrincipal(request)
+    const ids = [...new Set(input.data.entryIds)]
+    const owned = and(
+      eq(mediaEntries.userId, userId),
+      inArray(mediaEntries.id, ids),
+      inArray(mediaEntries.dramaId, db.select({ id: dramaMembers.dramaId }).from(dramaMembers).where(and(
+        eq(dramaMembers.userId, userId), inArray(dramaMembers.role, ['owner', 'editor']),
+      ))),
+    )
+    const members = await db.select({
+      entryId: mediaEntries.id, dramaId: mediaEntries.dramaId, assetId: mediaEntryAssets.assetId,
+    }).from(mediaEntries)
+      .leftJoin(mediaEntryAssets, eq(mediaEntryAssets.entryId, mediaEntries.id))
+      .where(owned)
+    if (new Set(members.map(({ entryId }) => entryId)).size !== ids.length) return notFound(reply)
+
+    const removed = await db.delete(mediaEntries).where(owned).returning({ id: mediaEntries.id })
+    const deletedIds = new Set(removed.map(({ id }) => id))
+    const candidates = members.flatMap(({ entryId, dramaId, assetId }) =>
+      assetId && deletedIds.has(entryId) ? [{ dramaId, assetId }] : [])
+    return { removed: removed.length, ...await cleanupMediaAssets(app, userId, candidates) }
   })
 
   app.post('/api/media-library/directories', async (request, reply) => {

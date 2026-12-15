@@ -459,7 +459,7 @@ test('媒体集通过平铺目录打开套图并切换预览', async () => {
     location.hash = '#/media'
     render(<App />)
     const singleAsset = await screen.findByRole('button', { name: '港口雨巷' })
-    expect(singleAsset.parentElement).toHaveClass(
+    expect(singleAsset.closest('.grid')).toHaveClass(
       'grid',
       '[grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr))]',
     )
@@ -467,7 +467,7 @@ test('媒体集通过平铺目录打开套图并切换预览', async () => {
     fireEvent.click(screen.getByRole('button', { name: /场景与道具/ }))
     expect(screen.getByRole('heading', { name: '场景与道具' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '港口雨巷' })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /旧车站/ }))
+    fireEvent.click(screen.getByRole('button', { name: /旧车站$/ }))
     const preview = screen.getByRole('dialog', { name: '旧车站' })
     expect(preview).toBe(screen.getByTestId('image-preview-overlay'))
     const strip = within(preview).getByRole('group', { name: '套组图片' })

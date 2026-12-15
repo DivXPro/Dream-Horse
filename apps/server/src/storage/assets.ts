@@ -1,9 +1,13 @@
 import { createHash } from 'node:crypto'
 import { imageSize } from 'image-size'
+import { eq } from 'drizzle-orm'
+import { serialByKey } from '@dreamloom/agent-runtime/serial-by-key'
 import { createId } from '@dreamloom/script-core'
 import type { Db } from '../db/index.js'
 import { assets } from '../db/schema.js'
 import type { ObjectStorage } from './types.js'
+
+const withAssetObject = serialByKey()
 
 export const ASSET_TYPES = assets.type.enumValues
 export type AssetType = (typeof ASSET_TYPES)[number]
@@ -53,20 +57,32 @@ export async function storeAsset(
     // Not a decodable image; store without dimensions.
   }
 
-  await storage.put(assetId, buffer, mimeType)
-  const insert = db.insert(assets).values({
-    id: assetId,
-    dramaId,
-    type,
-    mimeType,
-    width,
-    height,
-    sourceVideoAssetId: input.sourceVideoAssetId,
-    createdAt: Date.now(),
+  await withAssetObject(assetId, async () => {
+    await storage.put(assetId, buffer, mimeType)
+    const insert = db.insert(assets).values({
+      id: assetId,
+      dramaId,
+      type,
+      mimeType,
+      width,
+      height,
+      sourceVideoAssetId: input.sourceVideoAssetId,
+      createdAt: Date.now(),
+    })
+    if (input.assetId) await insert.onConflictDoNothing()
+    else await insert
   })
-  if (input.assetId) await insert.onConflictDoNothing()
-  else await insert
   return { assetId, width, height }
+}
+
+export function deleteReleasedObject(db: Db, storage: ObjectStorage, assetId: string) {
+  // Reimporting shared media can recreate the same object key after row deletion.
+  return withAssetObject(assetId, async () => {
+    const [current] = await db.select({ id: assets.id }).from(assets).where(eq(assets.id, assetId))
+    if (current) return false
+    await storage.delete(assetId)
+    return true
+  })
 }
 
 export function derivedAssetId(jobId: string, slot: string): string {

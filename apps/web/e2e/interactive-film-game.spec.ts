@@ -1227,6 +1227,11 @@ test('uses explicitly selected production and library videos after reloading and
     const saved = (await restoreDrama(store, dramaId)).getInteractiveProject()
     return saved?.flows[0]?.nodes.find(({ id }) => id === opening!.id)?.media?.selectedVideo
   }).toMatchObject({ assetId: libraryVideo, dramaId: sourceDramaId })
+  const removed = await request.delete('/api/media-library/entries', {
+    data: { entryIds: [(await collected.json()).id] },
+  })
+  expect(removed.status()).toBe(200)
+  expect(await removed.json()).toEqual({ removed: 1, deleted: 0, retained: 1, failed: 0 })
   await page.reload()
   await scene.click()
   await expect(media.locator('video')).toHaveAttribute('src', new RegExp(sourceDramaId + '/assets/' + libraryVideo))

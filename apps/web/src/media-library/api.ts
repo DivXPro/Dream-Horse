@@ -15,6 +15,13 @@ export type MediaEntry = {
   members: MediaMember[]
 }
 
+export type MediaDeletionResult = {
+  removed: number
+  deleted: number
+  retained: number
+  failed: number
+}
+
 const apiRoot = appConfig.apiBase.replace(/\/+$/, '')
 const libraryPath = '/media-library'
 const dramaAssetPrefix = 'drama-asset:'
@@ -66,7 +73,8 @@ async function request(path: string, failure: string, options?: RequestInit): Pr
     throw new UiError('media.library.' + failure)
   }
   if (!response.ok) {
-    const reason = response.status === 403 && failure !== 'importFailed' ? 'forbidden' : failure
+    const useCollectionError = response.status === 403 && failure !== 'importFailed' && failure !== 'deleteEntriesFailed'
+    const reason = useCollectionError ? 'forbidden' : failure
     throw new UiError('media.library.' + reason)
   }
   return response
@@ -85,6 +93,10 @@ export async function loadMediaLibrary(signal: AbortSignal, kind: 'image' | 'vid
 
 export async function loadMediaDirectories(signal: AbortSignal): Promise<{ directories: MediaDirectory[] }> {
   return (await request(libraryPath + '/directories', 'loadFailed', { signal })).json()
+}
+
+export async function deleteMediaEntries(entryIds: readonly string[]): Promise<MediaDeletionResult> {
+  return (await request(libraryPath + '/entries', 'deleteEntriesFailed', json('DELETE', { entryIds }))).json()
 }
 
 export async function importMediaMember(dramaId: string, entryId: string, assetId: string): Promise<{
