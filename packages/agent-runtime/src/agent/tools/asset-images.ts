@@ -7,7 +7,7 @@ import type { LocalizedText } from '../../i18n/localized.js'
 import { DEFAULT_AGENT_ATTACHMENT_LIMITS } from '../attachments/config.js'
 import type { AgentApi } from './api.js'
 
-const DEFAULT_MAX_IMAGES = 8
+const DEFAULT_MAX_IMAGES = 10
 
 const ERRORS = {
   ASSET_IMAGE_UNAVAILABLE: {
