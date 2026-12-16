@@ -228,7 +228,7 @@ function LookNoteEditor({
       data-testid={testId}
       aria-label={t('entity.cardGrid.lookNoteLabel')}
       className={cn(
-        'nodrag w-full resize-none rounded-lg border border-border/60 bg-transparent p-2 text-[13px] leading-5 text-foreground placeholder:text-muted-foreground/50',
+        'nodrag w-full resize-none rounded-lg border border-border/60 bg-transparent outline-none focus:border-ring p-2 text-[13px] leading-5 text-foreground placeholder:text-muted-foreground/50',
         LOOK_NOTE_MIN_HEIGHT,
       )}
       placeholder={t('entity.cardGrid.lookNotePlaceholder')}
