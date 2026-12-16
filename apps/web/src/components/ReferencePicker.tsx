@@ -67,7 +67,7 @@ export function ReferenceSearch({ label, value, onChange, inputRef, children, cl
   className?: string
 }) {
   return (
-    <div className={cn('flex h-9 shrink-0 items-center rounded-full bg-fill-hover pe-1 focus-within:ring-1 focus-within:ring-outline-active/60 sm:w-1/2 sm:max-w-sm', className)}>
+    <div className={cn('flex h-9 shrink-0 items-center rounded-full bg-fill-hover pe-1 focus-within:bg-muted sm:w-1/2 sm:max-w-sm', className)}>
       <InputClear ref={inputRef} type="search" aria-label={label} placeholder={label} value={value} onChange={onChange}
         className="flex-1 border-0 bg-transparent! text-sm [&_input::-webkit-search-cancel-button]:hidden" />
       {children}

@@ -641,7 +641,7 @@ function FrameBackground({ value, onChange }: {
           value={transparent ? transparencyLabel : color.toUpperCase()}
           onClick={(event) => event.currentTarget.select()}
           onFocus={(event) => event.currentTarget.select()}
-          className="h-8 min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1 font-mono text-[10px] uppercase tabular-nums text-muted-foreground outline-none transition-colors duration-150 ease-[cubic-bezier(0.4,0,0.2,1)] hover:bg-foreground/[0.135] focus:border-ring focus:bg-foreground/[0.135] focus:ring-2 focus:ring-ring/40"
+          className="h-8 min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1 font-mono text-[10px] uppercase tabular-nums text-muted-foreground outline-none transition-colors duration-150 ease-[cubic-bezier(0.4,0,0.2,1)] hover:bg-foreground/[0.135] focus:border-ring focus:bg-foreground/[0.135]"
         />
       </div>
     </div>
