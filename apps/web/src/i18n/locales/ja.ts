@@ -1406,6 +1406,8 @@ export const ja: typeof zhCN = {
       exportImage: '画像を書き出す',
       exportVideo: '動画を書き出す',
       exportDestination: '制作キャンバスに書き出し',
+      exportLocal: '端末に保存',
+      exportChat: 'Agent チャットに追加',
       exportToLibrary: 'メディアライブラリに保存',
       savingMedia: '保存中…',
       exportPending: '先に現在の書き出しを完了してください。',

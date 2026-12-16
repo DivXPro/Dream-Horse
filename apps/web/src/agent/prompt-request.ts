@@ -43,6 +43,6 @@ export function requestAgentPrompt(prompt: string | AgentPromptRequest) {
   window.dispatchEvent(new CustomEvent(AGENT_PROMPT_EVENT, { detail: prompt }))
 }
 
-export function openAgentPanel(draftReference?: DramaResourceRefPart) {
+export function openAgentPanel(draftReference?: DramaResourceRefPart | File) {
   window.dispatchEvent(new CustomEvent(AGENT_OPEN_EVENT, { detail: draftReference }))
 }

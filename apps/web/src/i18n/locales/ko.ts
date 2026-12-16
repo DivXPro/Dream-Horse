@@ -1417,6 +1417,8 @@ export const ko: typeof zhCN = {
       exportImage: '이미지 내보내기',
       exportVideo: '동영상 내보내기',
       exportDestination: '제작 캔버스로 내보내기',
+      exportLocal: '기기에 저장',
+      exportChat: 'Agent 채팅에 추가',
       exportToLibrary: '미디어 라이브러리에 저장',
       savingMedia: '저장 중…',
       exportPending: '현재 내보내기를 먼저 완료하세요.',

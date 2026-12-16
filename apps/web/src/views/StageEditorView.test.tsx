@@ -10,6 +10,7 @@ import type { ProductionRoll, StageSceneDocument } from '@dreamloom/script-core'
 import type { WorkbenchViewportProps, WorkbenchExport, WorkbenchTheme } from '@dreamerbird/workbench'
 import { setWorkbenchLocale } from '@dreamerbird/workbench'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { AGENT_OPEN_EVENT } from '../agent/prompt-request.js'
 import { LOCAL_ACCOUNT } from '../account/api.js'
 import { AppShell } from '../components/AppShell.js'
 import { ThemeToggle } from '../components/ThemeToggle.js'
@@ -291,6 +292,11 @@ test.each([
   )
   await screen.findByTestId('camera-scene')
   const { saved } = exportStageMedia(kind)
+  const choices = await screen.findByRole('dialog', { name })
+  expect(within(choices).queryByRole('button', { name: '导出到制片画布' })).toBeNull()
+  expect(within(choices).getByRole('button', { name: '保存到本地' })).toBeEnabled()
+  expect(within(choices).getByRole('button', { name: '添加到 Agent 对话' })).toBeEnabled()
+  fireEvent.click(within(choices).getByRole('button', { name: '保存到媒体库' }))
   const dialog = await screen.findByRole('dialog', { name: '保存到媒体库' })
   expect(within(dialog).queryByText(fileName)).not.toBeInTheDocument()
   expect(screen.queryByRole('dialog', { name })).not.toBeInTheDocument()
@@ -353,6 +359,27 @@ function exportStageMedia(kind: WorkbenchExport['kind'] = 'image') {
   })
   return { saved }
 }
+
+test.each([
+  ['image', 'frame.png', 'image/png'],
+  ['video', 'take.webm', 'video/webm'],
+] as const)('将 $0 原文件添加到 Agent 对话草稿', async (kind, name, type) => {
+  const { upload } = productionEditor()
+  await screen.findByTestId('camera-scene')
+  const files: File[] = []
+  const collect = (event: Event) => files.push((event as CustomEvent<File>).detail)
+  window.addEventListener(AGENT_OPEN_EVENT, collect)
+  try {
+    const { saved } = exportStageMedia(kind)
+    fireEvent.click(await screen.findByRole('button', { name: '添加到 Agent 对话' }))
+    await act(async () => { await saved })
+    expect(files).toHaveLength(1)
+    expect(files[0]).toMatchObject({ name, type, size: 5 })
+    expect(upload).not.toHaveBeenCalled()
+  } finally {
+    window.removeEventListener(AGENT_OPEN_EVENT, collect)
+  }
+})
 
 test('从制片进入的摄影棚可把静帧和视频保存到来源胶片', async () => {
   const { session, roll, otherRoll, upload } = productionEditor()

@@ -117,6 +117,8 @@ export function ChatPanel({
   queuedSessions,
   pendingPrompt,
   onPendingPromptSent,
+  draftFile,
+  onDraftFileAdded,
   draftReference,
   onClearDraftReference,
   onSessionUpdated,
@@ -134,6 +136,8 @@ export function ChatPanel({
   queuedSessions?: ChatQueueStore
   pendingPrompt?: AgentPromptRequest | string | undefined
   onPendingPromptSent?: (() => void) | undefined
+  draftFile?: File | undefined
+  onDraftFileAdded?: ((file: File) => void) | undefined
   draftReference?: DramaResourceRefPart | undefined
   onClearDraftReference?: (() => void) | undefined
   onSessionUpdated?: ((session: AgentSessionDto, fields?: Partial<AgentSessionDto>) => void) | undefined
@@ -245,6 +249,8 @@ export function ChatPanel({
       queuedSessions={queuedSessions}
       pendingPrompt={pendingPrompt}
       onPendingPromptSent={onPendingPromptSent}
+      draftFile={draftFile}
+      onDraftFileAdded={onDraftFileAdded}
       draftReference={draftReference}
       onClearDraftReference={onClearDraftReference}
       onSessionUpdated={onSessionUpdated}
@@ -273,6 +279,8 @@ function ChatSurface({
   queuedSessions,
   pendingPrompt,
   onPendingPromptSent,
+  draftFile,
+  onDraftFileAdded,
   draftReference,
   onClearDraftReference,
   onSessionUpdated,
@@ -295,6 +303,8 @@ function ChatSurface({
   queuedSessions: ChatQueueStore | undefined
   pendingPrompt: AgentPromptRequest | string | undefined
   onPendingPromptSent: (() => void) | undefined
+  draftFile: File | undefined
+  onDraftFileAdded: ((file: File) => void) | undefined
   draftReference: DramaResourceRefPart | undefined
   onClearDraftReference: (() => void) | undefined
   onSessionUpdated: ((session: AgentSessionDto, fields?: Partial<AgentSessionDto>) => void) | undefined
@@ -1187,6 +1197,16 @@ function ChatSurface({
     },
     [getSessionId, postDraft],
   )
+
+  const addedFile = useRef<File | undefined>(undefined)
+  useEffect(() => {
+    if (addedFile.current === draftFile) return
+    addedFile.current = draftFile
+    if (!draftFile) return
+    void uploadFiles([draftFile])
+    onDraftFileAdded?.(draftFile)
+    textareaRef.current?.focus()
+  }, [draftFile, onDraftFileAdded, uploadFiles])
 
   // 拖拽入站:输入框本身是投放目标,文件沿用回形针入口的 uploadFiles 流程。
   // dragenter/dragleave 会随子元素冒泡,用计数器避免在输入框内部移动时闪烁。

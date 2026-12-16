@@ -1417,6 +1417,8 @@ export const es: typeof zhCN = {
       exportImage: 'Exportar imagen',
       exportVideo: 'Exportar vídeo',
       exportDestination: 'Exportar al lienzo de producción',
+      exportLocal: 'Guardar en el dispositivo',
+      exportChat: 'Añadir al chat del agente',
       exportToLibrary: 'Guardar en la biblioteca multimedia',
       savingMedia: 'Guardando…',
       exportPending: 'Finaliza primero la exportación en curso.',

@@ -1417,6 +1417,8 @@ export const pt: typeof zhCN = {
       exportImage: 'Exportar imagem',
       exportVideo: 'Exportar vídeo',
       exportDestination: 'Exportar para o painel de produção',
+      exportLocal: 'Salvar no dispositivo',
+      exportChat: 'Adicionar ao chat do agente',
       exportToLibrary: 'Salvar na biblioteca de mídia',
       savingMedia: 'Salvando…',
       exportPending: 'Conclua primeiro a exportação em andamento.',

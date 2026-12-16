@@ -1419,6 +1419,8 @@ export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = 
       exportImage: 'Export image',
       exportVideo: 'Export video',
       exportDestination: 'Export to production canvas',
+      exportLocal: 'Save to device',
+      exportChat: 'Add to Agent Chat',
       exportToLibrary: 'Save to media library',
       savingMedia: 'Saving…',
       exportPending: 'Finish the current export first.',
