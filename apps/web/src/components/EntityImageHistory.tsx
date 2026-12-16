@@ -236,7 +236,7 @@ export function EntityImageHistory({ history, slot, alt, children }: {
     )}>
       {available && (
         <div data-testid="image-history-actions" className={cn(
-          'nodrag absolute top-2 right-2 z-20 flex items-center gap-1',
+          'image-card-actions nodrag absolute top-2 right-2 z-20 flex items-center gap-1',
           !reviewing && 'image-hover-action group-has-[[data-image-preview]]/image-actions:right-[calc(var(--spacing)*2+var(--image-action-step))]',
         )}>
           {preview && preview.assetId !== history.currentAssetId && (

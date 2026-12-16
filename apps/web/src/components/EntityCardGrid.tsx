@@ -539,7 +539,7 @@ export function EntityCard({
     )
   })()
   const mainHoverActions = mainHoverActionButtons !== undefined ? (
-    <div className="nodrag absolute right-2 bottom-2 z-10 flex items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+    <div className="image-card-actions nodrag absolute right-2 bottom-2 z-10 flex items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
       {mainHoverActionButtons}
     </div>
   ) : undefined
@@ -658,7 +658,14 @@ export function EntityCard({
         )}
       >
         <div className="p-2">
-          <div className={cn('dl-entity-card-media relative w-full rounded-2xl', showSetViews ? 'aspect-video' : 'aspect-square')}>
+          <div
+            data-busy={busy}
+            className={cn(
+              'dl-entity-card-media relative w-full rounded-2xl',
+              'data-[busy=true]:[&_.image-hover-action]:invisible data-[busy=true]:[&_.image-card-actions]:invisible',
+              showSetViews ? 'aspect-video' : 'aspect-square',
+            )}
+          >
             {stageActive ? item.stage : !lookActive && showSetViews ? (
               <EntityMultiViewImage
                 entityId={item.id}
