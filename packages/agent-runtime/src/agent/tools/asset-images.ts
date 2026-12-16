@@ -23,12 +23,12 @@ const ERRORS = {
     en: 'The asset does not contain a valid image.',
   },
   ASSET_IMAGE_TOO_LARGE: {
-    'zh-CN': '该图片超过本轮可读取的大小上限。',
-    en: 'The image exceeds the size limit for this turn.',
+    'zh-CN': '该图片超过本批次可读取的大小上限。',
+    en: 'The image exceeds the size limit for this batch.',
   },
   ASSET_IMAGE_LIMIT_REACHED: {
-    'zh-CN': '本轮可查看的图片数量已用完，请在下一轮继续。',
-    en: 'This turn has reached its image limit. Continue in another turn.',
+    'zh-CN': '本批次图片数量已达上限，请在下一步继续读取。',
+    en: 'This batch has reached its image limit. Continue reading in the next step.',
   },
 } satisfies Record<string, LocalizedText>
 
@@ -105,6 +105,10 @@ export function createAssetImageTurn(
       if (imageParts.length === 0) return undefined
       return { role: 'user', content: [...imageParts] }
     },
-    clear() { imageParts.length = 0 },
+    clear() {
+      imageParts.length = 0
+      remainingImages = options.maxImages ?? DEFAULT_MAX_IMAGES
+      remainingBytes = options.maxBytes ?? DEFAULT_AGENT_ATTACHMENT_LIMITS.maxBytes
+    },
   }
 }

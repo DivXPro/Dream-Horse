@@ -562,6 +562,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
           if (cameraPreview || assetImage) {
             const images = combineImageMessages(cameraPreview?.modelMessage(), assetImage?.modelMessage())
             if (images) {
+              assetImage?.clear()
               const base = input.steerInbox ? baseMessages : [...initialMessages, ...responseMessages]
               const prepared = [...base, ...additions]
               previousImageMessage = images
@@ -623,7 +624,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
         onError: ({ error }) => {
           if (!(error instanceof AgentModelInterruption) && !signal.aborted) {
             console.error('[agent] chat stream error:',
-              cameraPreview?.hasFrames || assetImage?.hasImages
+              previousImageMessage || cameraPreview?.hasFrames || assetImage?.hasImages
                 ? (error instanceof Error ? error.name : 'Image input request failed') : error)
           }
         },
