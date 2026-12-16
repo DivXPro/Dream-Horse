@@ -4,10 +4,12 @@ import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogT
 import { useTranslation } from '@/i18n'
 import { errorText } from '@/i18n/ui-error'
 
-export function StageMediaExportDialog({ kind, canvasAdded, onSaveToCanvas, onChooseLibrary, onClose }: {
+export function StageMediaExportDialog({ kind, canvasAdded, onSaveToCanvas, onSaveLocal, onAddToChat, onChooseLibrary, onClose }: {
   kind: 'image' | 'video'
   canvasAdded: () => boolean
-  onSaveToCanvas(): Promise<void>
+  onSaveToCanvas: (() => Promise<void>) | undefined
+  onSaveLocal(): Promise<void>
+  onAddToChat(): void
   onChooseLibrary(): void
   onClose(): void
 }) {
@@ -16,7 +18,7 @@ export function StageMediaExportDialog({ kind, canvasAdded, onSaveToCanvas, onCh
   const [error, setError] = useState<unknown>(null)
   const awaitingCanvasSync = canvasAdded()
 
-  async function save(write: () => Promise<void>) {
+  async function save(write: () => Promise<void> | void) {
     if (saving) return
     setSaving(true)
     setError(null)
@@ -37,15 +39,24 @@ export function StageMediaExportDialog({ kind, canvasAdded, onSaveToCanvas, onCh
           <DialogTitle>{t(kind === 'image' ? 'production.media.exportImage' : 'production.media.exportVideo')}</DialogTitle>
         </DialogHeader>
         <div className="grid gap-2">
-          <Button className="h-auto min-h-9 py-2 whitespace-normal" disabled={saving}
-            onClick={() => void save(onSaveToCanvas)}>
-            {t(awaitingCanvasSync ? 'common.retry' : 'production.media.exportDestination')}
-          </Button>
-          {!awaitingCanvasSync && (
-            <Button variant="outline" className="h-auto min-h-9 py-2 whitespace-normal" disabled={saving}
-              onClick={onChooseLibrary}>
-              {t('production.media.exportToLibrary')}
+          {onSaveToCanvas && (
+            <Button className="h-auto min-h-9 py-2 whitespace-normal" disabled={saving}
+              onClick={() => void save(onSaveToCanvas)}>
+              {t(awaitingCanvasSync ? 'common.retry' : 'production.media.exportDestination')}
             </Button>
+          )}
+          {!awaitingCanvasSync && (
+            <>
+              <Button variant={onSaveToCanvas ? 'outline' : 'default'} disabled={saving} onClick={onChooseLibrary}>
+                {t('production.media.exportToLibrary')}
+              </Button>
+              <Button variant="outline" disabled={saving} onClick={() => void save(onSaveLocal)}>
+                {t('production.media.exportLocal')}
+              </Button>
+              <Button variant="outline" disabled={saving} onClick={() => void save(onAddToChat)}>
+                {t('production.media.exportChat')}
+              </Button>
+            </>
           )}
         </div>
         {saving && <p role="status" className="text-sm text-muted-foreground">{t('production.media.savingMedia')}</p>}

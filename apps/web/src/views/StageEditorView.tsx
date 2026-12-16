@@ -36,6 +36,7 @@ import { attachStageViewPersistence } from '../stage/viewPersistence.js'
 import { useStageObjectNames } from '../stage/stageObjectNames.js'
 import { stageObjectMenuItems } from '../stage/stageChatReference.js'
 import { DreamLoomModelPicker } from '../stage/components/ModelPicker.js'
+import { openAgentPanel } from '../agent/prompt-request.js'
 import { StageMediaExportDialog } from '../stage/components/StageMediaExportDialog.js'
 import { RetargetAnimationDialog } from '../stage/components/RetargetAnimationDialog.js'
 import { attachBrowserCameraEditor } from '../stage/browserCameraAgent.js'
@@ -431,9 +432,26 @@ export function StageEditorView({ sceneId, productionOrigin, onLoadingChange }: 
     await new Promise<void>((resolve) => {
       const media = { output, resolve }
       pendingExport.current = media
-      setExportChoice({ media, step: destination ? 'destination' : 'library' })
+      setExportChoice({ media, step: 'destination' })
     })
-  }, [destination])
+  }, [])
+
+  async function saveLocal({ blob, kind, fileName, mimeType }: WorkbenchExport) {
+    if (window.dreamloomCamera) {
+      await window.dreamloomCamera.saveExport({
+        projectId: `stage:${sceneId}`, kind, fileName, mimeType, data: await blob.arrayBuffer(),
+      })
+      return
+    }
+    const link = document.createElement('a')
+    link.download = fileName
+    link.href = URL.createObjectURL(blob)
+    try {
+      link.click()
+    } finally {
+      setTimeout(() => URL.revokeObjectURL(link.href), 60_000)
+    }
+  }
 
   const returnHash = productionOrigin
     ? buildHash({ name: 'production', dramaId, ...productionOrigin })
@@ -469,7 +487,12 @@ export function StageEditorView({ sceneId, productionOrigin, onLoadingChange }: 
         <StageMediaExportDialog
           kind={exportChoice.media.output.kind}
           canvasAdded={() => exportChoice.media.canvasAdded === true}
-          onSaveToCanvas={() => saveMediaExport(exportChoice.media, 'canvas')}
+          onSaveToCanvas={destination ? () => saveMediaExport(exportChoice.media, 'canvas') : undefined}
+          onSaveLocal={() => saveLocal(exportChoice.media.output)}
+          onAddToChat={() => {
+            const { blob, fileName, mimeType } = exportChoice.media.output
+            openAgentPanel(new File([blob], fileName, { type: mimeType }))
+          }}
           onChooseLibrary={() => setExportChoice({ media: exportChoice.media, step: 'library' })}
           onClose={() => closeExport(exportChoice.media)}
         />
@@ -480,7 +503,7 @@ export function StageEditorView({ sceneId, productionOrigin, onLoadingChange }: 
             save: (directoryIds) => saveMediaExport(exportChoice.media, 'library', directoryIds),
           }}
           onClose={(reason) => {
-            if (reason === 'dismissed' && destination) {
+            if (reason === 'dismissed') {
               setExportChoice({ media: exportChoice.media, step: 'destination' })
             } else {
               closeExport(exportChoice.media)

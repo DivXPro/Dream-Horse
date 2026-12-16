@@ -443,3 +443,46 @@ test('Stage WebSocket reloads an idle tab and preserves edits in a saving tab', 
     releasePatch()
   }
 })
+
+test('Stage media exports a local image and adds a draft attachment without sending', async ({ page, request }) => {
+  test.setTimeout(90_000)
+  const provider = `custom-${crypto.randomUUID()}`
+  const settings = '/api/settings/providers'
+  await expect(await request.put(settings, { data: { agentLlm: { providers: {
+    [provider]: { added: true, protocol: 'openai', label: 'Stage export', baseUrl: 'http://127.0.0.1:9/v1', model: 'export-test', apiKey: 'test-key' },
+  } } } })).toBeOK()
+  try {
+    const response = await request.post(`/api/dramas/${sourceDramaId}/scenes3d`, { data: { name: 'Stage export E2E' } })
+    expect(response.status()).toBe(201)
+    const { scene } = await response.json()
+    await page.goto(`/#/stage/${scene.id}`)
+    const editor = page.getByTestId('stage-editor')
+    await editor.getByRole('button', { name: '添加', exact: true }).click({ timeout: 30_000 })
+    await page.getByText('添加相机', { exact: true }).click()
+    const exportMenu = editor.getByRole('button', { name: '导出', exact: true })
+    const still = page.getByText('导出图片', { exact: true })
+    await exportMenu.click()
+    await still.click()
+    const download = page.waitForEvent('download')
+    await page.getByRole('button', { name: '保存到本地' }).click()
+    const image = await download
+    expect(image.suggestedFilename()).toMatch(/\.png$/i)
+    expect(await image.failure()).toBeNull()
+    await exportMenu.click()
+    await still.click()
+    const uploaded = page.waitForResponse(r => r.url().endsWith('/attachments') && r.request().method() === 'POST')
+    await page.getByRole('button', { name: '添加到 Agent 对话' }).click()
+    await expect(page.getByTestId('pi-attachments')).toContainText('.png')
+    expect((await uploaded).ok()).toBe(true)
+    await expect(page.getByTestId('pi-attachment-item')).toHaveCount(1)
+    await page.getByTestId('pi-panel').getByRole('button', { name: '关闭', exact: true }).click()
+    await exportMenu.click()
+    await page.getByText('导出视频', { exact: true }).click()
+    await page.getByRole('button', { name: '添加到 Agent 对话' }).click({ timeout: 60_000 })
+    await expect(page.getByTestId('pi-attachment-item')).toHaveCount(2)
+    await expect(page.getByTestId('pi-attachments')).toContainText(/\.(webm|mp4)/i)
+    await expect(page.getByRole('button', { name: '发送', exact: true })).toBeEnabled()
+  } finally {
+    await request.put(settings, { data: { agentLlm: { providers: { [provider]: { added: false } } } } })
+  }
+})

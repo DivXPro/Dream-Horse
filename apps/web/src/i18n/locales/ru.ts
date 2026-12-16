@@ -1410,6 +1410,8 @@ export const ru: typeof zhCN = {
       exportImage: 'Экспорт изображения',
       exportVideo: 'Экспорт видео',
       exportDestination: 'Экспорт на производственный холст',
+      exportLocal: 'Сохранить на устройство',
+      exportChat: 'Добавить в чат с агентом',
       exportToLibrary: 'Сохранить в медиатеку',
       savingMedia: 'Сохранение…',
       exportPending: 'Сначала завершите текущий экспорт.',

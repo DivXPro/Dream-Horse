@@ -1403,6 +1403,8 @@ const zhCNMessages = {
       exportImage: '导出图片',
       exportVideo: '导出视频',
       exportDestination: '导出到制片画布',
+      exportLocal: '保存到本地',
+      exportChat: '添加到 Agent 对话',
       exportToLibrary: '保存到媒体库',
       savingMedia: '正在保存…',
       exportPending: '请先完成当前导出。',

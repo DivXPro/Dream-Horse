@@ -92,6 +92,9 @@ export function PiChat() {
     ),
   )
 
+  const [draftFiles, setDraftFiles] = useState<File[]>([])
+  useEffect(() => setDraftFiles([]), [dramaId, sessions.panelKey])
+
   const currentSession = sessions.sessions.find((session) => session.id === sessions.panelSessionId)
   const currentTitle = currentSession?.title.trim() || t('agent.chat.newConversation')
   const headerTitle = historyOpen ? t('agent.history.toggle') : currentTitle
@@ -112,7 +115,13 @@ export function PiChat() {
       else setPanelVisibility('open')
     }
     const onOpen = (event: Event) => {
-      const part = parseDramaResourceRefPart((event as CustomEvent<unknown>).detail)
+      const detail = (event as CustomEvent<unknown>).detail
+      if (detail instanceof File) {
+        setDraftFiles((files) => [...files, detail])
+        openPanel()
+        return
+      }
+      const part = parseDramaResourceRefPart(detail)
       if (part?.data.role === 'context' && (part.data.ref.dramaId === undefined || part.data.ref.dramaId === dramaId)) {
         setDraftReference({ panelKey: sessions.panelKey, dramaId, part })
       }
@@ -324,6 +333,8 @@ export function PiChat() {
                   activateSession={sessions.activate}
                   contextText={contextText}
                   queuedSessions={queuedSessions}
+                  draftFile={draftFiles[0]}
+                  onDraftFileAdded={(file) => setDraftFiles((files) => files.filter((item) => item !== file))}
                   pendingPrompt={pendingPrompt}
                   onPendingPromptSent={() => setPendingPrompts((pending) =>
                     pending[0] === pendingPrompt ? pending.slice(1) : pending)}
