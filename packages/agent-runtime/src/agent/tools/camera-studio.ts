@@ -243,6 +243,21 @@ export function cameraStudioTools(
           } catch (error) { return toolError(error) }
         },
       }),
+      create_camera_studio_scene: tool({
+        description: pick({
+          'zh-CN': '在当前剧目中新建名为 name 的空白 3D 场景。需要编辑时，用返回的 sceneId 调用 open_camera_studio_scene。',
+          en: 'Create an empty 3D scene with the supplied name in the current drama. To edit it, pass the returned sceneId to open_camera_studio_scene.',
+        }, locale),
+        inputSchema: z.object({ name: z.string().trim().min(1).max(120) }).strict(),
+        metadata: { impact: 'write', resource: 'camera-studio' } satisfies AgentToolMetadata,
+        async execute({ name }, { abortSignal }) {
+          try {
+            if (abortSignal?.aborted) throw new CameraAgentError('ABORTED')
+            const scene = apiValue(await agentApi.createStageScene(name, abortSignal), locale)
+            return { sceneId: scene.id, name: scene.name }
+          } catch (error) { return toolError(abortSignal?.aborted ? new CameraAgentError('ABORTED') : error) }
+        },
+      }),
       duplicate_camera_studio_scene: tool({
         description: pick({
           'zh-CN': '按 sourceSceneId 复制当前剧目中的基础 3D 场景，用 name 命名副本。从场景列表确认源场景，使用回执中的副本 sceneId 调用 open_camera_studio_scene。',

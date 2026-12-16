@@ -111,7 +111,10 @@ export async function runCameraAgentCommand(
       throw new CameraAgentError('COMMAND_FAILED')
     case 'inspectContext': {
       const context = await api.context.inspect()
-      const { topologyOperations, readOnlyReason } = await api.modeling.capabilities()
+      const capabilities = () => api.modeling.capabilities()
+      const { topologyOperations, readOnlyReason } = await (request.turnId
+        ? withModelingAccess(project, signal, capabilities)
+        : capabilities())
       assertCameraAgentActive(signal)
       return { type: command.type, sceneId, ...context, topologyOperations: [...topologyOperations], readOnlyReason }
     }

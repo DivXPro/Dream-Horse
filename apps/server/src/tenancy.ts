@@ -5,7 +5,7 @@ import type { CameraAgentScope, DramaMedium, DramaPrimaryLanguage } from '@dream
 import { AGENT_DELEGATION_HEADER } from '@dreamloom/agent-runtime/delegation'
 import type { createAgentDelegationVerifier } from '@dreamloom/agent-runtime/delegation'
 import {
-  agentMcpCredentialsRoute, agentMcpRefreshRoute, agentMcpRoute, cameraExportRoute, cameraSceneDuplicateRoute,
+  agentMcpCredentialsRoute, agentMcpRefreshRoute, agentMcpRoute, cameraExportRoute, cameraSceneDuplicateRoute, cameraScenesRoute,
   isDelegatedAgentRoute, isDelegatedCameraStudioRoute,
 } from './agent/delegated-routes.js'
 import type { InjectedAgentRequest } from './agent/tools/api.js'
@@ -167,7 +167,8 @@ export function registerTenancyHook(
         return forbiddenAgentScope(reply)
       }
       principal = injected?.principal ?? await principalProvider.resolve(request)
-      if ((route === cameraExportRoute || route === cameraSceneDuplicateRoute) && dramaId && injected?.sessionId) {
+      if (request.method === 'POST' && dramaId && injected?.sessionId &&
+          (route === cameraExportRoute || route === cameraSceneDuplicateRoute || route === cameraScenesRoute)) {
         const scope = { dramaId, userId: principal.userId, sessionId: injected.sessionId }
         request.cameraTurnIsActive = async () => await canEditCameraSession(db, sessions, scope) && !injected.signal?.aborted
       }

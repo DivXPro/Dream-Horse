@@ -29,7 +29,7 @@ import {
 import { importStageScene, publishStageScene } from '../stage/publishing.js'
 import { dramaRoleFor, requirePrincipal, requireTenant } from '../tenancy.js'
 import type { StageSceneChangedEvent } from '../realtime/event-bus.js'
-import { cameraSceneDuplicateRoute } from '../agent/delegated-routes.js'
+import { cameraSceneDuplicateRoute, cameraScenesRoute } from '../agent/delegated-routes.js'
 
 const scenePath = '/api/dramas/:dramaId/scenes3d/:sceneId'
 const patchMediaType = 'application/json-patch+json'
@@ -228,7 +228,7 @@ export function stageRoutes(app: FastifyInstance, options: {
     return reply.code(201).send({ scene: sceneToDocument(result.value) })
   })
 
-  app.get('/api/dramas/:dramaId/scenes3d', async (request) => {
+  app.get(cameraScenesRoute, async (request) => {
     const { dramaId } = request.params as { dramaId: string }
     const rows = await db
       .select(summaryColumns)
@@ -288,17 +288,20 @@ export function stageRoutes(app: FastifyInstance, options: {
     return { coverVersion, coverLocked: locked }
   })
 
-  app.post('/api/dramas/:dramaId/scenes3d', async (request, reply) => {
+  app.post(cameraScenesRoute, async (request, reply) => {
     const { dramaId } = request.params as { dramaId: string }
     const name = parseName(request.body)
     if (name === null) return badRequest(reply, 'name must be between 1 and 120 characters')
+    if (request.cameraTurnIsActive && !await request.cameraTurnIsActive()) {
+      return reply.code(403).send({ error: { code: 'AGENT_SCOPE_FORBIDDEN', message: 'Camera Studio turn is no longer active' } })
+    }
     const now = Date.now()
     const rows = await db
       .insert(scene3dScenes)
       .values({
         id: createId('stage'),
         dramaId,
-        userId: LOCAL_USER_ID,
+        userId: requirePrincipal(request).userId,
         name,
         scope: 'drama',
         stateJson: null,

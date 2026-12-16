@@ -54,6 +54,7 @@ export interface AgentApi {
   deleteEpisodeOutline(episodeId: string): Promise<ApiResult<null>>
   postScriptHistory(batches: unknown[]): Promise<ApiResult<null>>
   listStageScenes(): Promise<ApiResult<StageSceneSummary[]>>
+  createStageScene(name: string, signal?: AbortSignal): Promise<ApiResult<StageSceneSummary>>
   duplicateStageScene(sourceSceneId: string, name: string, signal?: AbortSignal): Promise<ApiResult<StageSceneSummary>>
   saveProductionExport(target: CameraProductionDestination, output: CameraProductionExport, signal: AbortSignal): Promise<ApiResult<CameraProductionReceipt>>
   listCharacters(): Promise<ApiResult<Character[]>>
@@ -164,6 +165,10 @@ export function createAgentApi(dramaId: string, fetchRoute: (path: string, init?
       call('DELETE', `/episode-outlines/${encodeURIComponent(episodeId)}`),
     postScriptHistory: (batches) => call('POST', '/history/batches', { batches }),
     listStageScenes: async () => mapOk(await call<{ scenes: StageSceneSummary[] }>('GET', '/scenes3d'), (v) => v.scenes),
+    createStageScene: async (name, signal) => mapOk(
+      await call<{ scene: StageSceneSummary }>('POST', '/scenes3d', { name }, signal),
+      ({ scene }) => scene,
+    ),
     duplicateStageScene: async (sourceSceneId, name, signal) => mapOk(
       await call<{ scene: StageSceneSummary }>('POST', `/scenes3d/${encodeURIComponent(sourceSceneId)}/duplicate`, { name }, signal),
       ({ scene }) => scene,

@@ -70,6 +70,7 @@ async function cameraApp({ localGuard = true, cameraStudio = true, trackTurns = 
 }
 
 const cameraRequests = [
+  { method: 'POST', url: scenesUrl, payload: { name: 'Empty set' } },
   { method: 'GET', url: scenesUrl },
   { method: 'POST', url: `${scenesUrl}/stage/duplicate`, payload: { name: 'Copy' } },
   { method: 'POST', url: exportUrl },
@@ -121,6 +122,17 @@ test('lists scenes for an active desktop Camera Studio turn', async () => {
   expect(result.statusCode).toBe(200)
   expect(result.json()).toMatchObject({ scenes: [{ id: created.json().scene.id, name: 'Set A' }] })
   expect(isCameraTurnActive).toHaveBeenCalledExactlyOnceWith(turnScope.cameraTurnId, scope)
+})
+
+test('creates an empty scene only while the camera turn is active', async () => {
+  const { app, headers, activeTurns, turnScope } = await cameraApp()
+  const create = () => app.inject({ method: 'POST', url: scenesUrl, headers, payload: { name: 'Empty set' } })
+  const created = await create()
+  expect(created.statusCode).toBe(201)
+  expect(created.json().scene).toMatchObject({ name: 'Empty set', dramaId: DRAMA, revision: 1, state: null })
+  activeTurns.delete(turnScope.cameraTurnId)
+  expect((await create()).statusCode).toBe(403)
+  expect((await app.inject({ url: scenesUrl, headers: windowHeaders })).json().scenes).toHaveLength(1)
 })
 
 test('allows an active camera turn to duplicate a scene only inside its drama', async () => {
@@ -178,7 +190,7 @@ test('checks route, method, and asset type before consulting the active turn', a
     { method: 'GET', url: `/api/dramas/${OTHER_DRAMA}/scenes3d` },
     { method: 'GET', url: `${scenesUrl}/scene-1` },
     { method: 'GET', url: '/api/scenes3d/scene-1' },
-    { method: 'POST', url: scenesUrl },
+    { method: 'POST', url: `/api/dramas/${OTHER_DRAMA}/scenes3d` },
     { method: 'HEAD', url: scenesUrl },
     { method: 'GET', url: `${assetsUrl}/asset-1` },
     { method: 'DELETE', url: `${assetsUrl}/asset-1` },

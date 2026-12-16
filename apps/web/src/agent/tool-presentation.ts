@@ -231,6 +231,7 @@ const TOOL_LABEL_KEYS: Record<string, string> = {
   list_session_attachments: 'agent.tool.listSessionAttachments',
   read_attachment: 'agent.tool.readAttachment',
   load_agent_skill: 'agent.tool.loadAgentSkill',
+  create_camera_studio_scene: 'agent.tool.createScene',
   list_camera_studio_scenes: 'agent.tool.cameraStudioListScenes',
   open_camera_studio_for_roll: 'agent.tool.cameraStudioOpenForRoll',
   inspect_camera_studio_context: 'agent.tool.cameraStudioInspect',

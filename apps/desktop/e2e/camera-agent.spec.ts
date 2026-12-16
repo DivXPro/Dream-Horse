@@ -152,6 +152,76 @@ function launchCameraApp(workDir: string, baseUrl: string, extraEnv: Record<stri
   })
 }
 
+async function openAgentStage(page: Page) {
+  await page.waitForURL(/^http:\/\/127\.0\.0\.1:\d+\//)
+  const scene = await page.evaluate(async () => {
+    async function create(url: string, name: string) {
+      const response = await fetch(url, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }),
+      })
+      if (!response.ok) throw new Error(await response.text())
+      return response.json()
+    }
+    const drama = await create('/api/dramas', 'Agent drama')
+    const { scene } = await create(`/api/dramas/${drama.id}/scenes3d`, 'Agent stage')
+    localStorage.setItem('dreamloom-language', 'en')
+    return { dramaId: drama.id as string, sceneId: scene.id as string }
+  })
+  const sceneId = scene.sceneId
+  await page.reload()
+  await page.evaluate((id) => { location.hash = `#/stage/${id}` }, sceneId)
+  await expect(page.getByTestId('stage-editor').getByRole('button', { name: 'Move', exact: true }))
+    .toBeEnabled({ timeout: 25_000 })
+  await page.getByRole('button', { name: 'DreamHorse', exact: true }).click()
+  const panel = page.getByTestId('pi-panel')
+  return { panel, ...scene }
+}
+
+test('Agent can inspect modeling access and create a mesh during takeover', async () => {
+  const workDir = await mkdtemp(join(tmpdir(), 'dreamloom-stage-mesh-e2e-'))
+  let revision = 0
+  const model = await startModelServer((last) => {
+    if (!last) return toolCall('create-scene', 'create_camera_studio_scene', { name: 'Mesh studio' })
+    const response = JSON.parse(last.content)
+    if (last.tool_call_id === 'create-scene') {
+      expect(response).toMatchObject({ name: 'Mesh studio', sceneId: expect.any(String) })
+      return toolCall('open-scene', 'open_camera_studio_scene', { sceneId: response.sceneId })
+    }
+    const result = parseCameraAgentResult(response)
+    if (result.type === 'openStage') {
+      expect(result.name).toBe('Mesh studio')
+      return toolCall('inspect', 'inspect_camera_studio', { sceneId: result.sceneId })
+    }
+    if (result.type === 'inspect') {
+      revision = result.revision
+      return toolCall('context', 'inspect_camera_studio_context', { sceneId: result.sceneId })
+    }
+    if (result.type === 'inspectContext') {
+      expect(result.readOnlyReason).toBeUndefined()
+      return toolCall('mesh', 'edit_camera_studio_stage', {
+        sceneId: result.sceneId, expectedRevision: revision, operation: { type: 'createMesh' },
+      })
+    }
+    expect(result).toMatchObject({ type: 'editStage', operation: { type: 'createMesh' } })
+    if (result.type === 'editStage') expect(result.revision).toBeGreaterThan(revision)
+    return { content: 'Mesh created.' }
+  })
+  let app: ElectronApplication | undefined
+  try {
+    app = await launchCameraApp(workDir, model.baseUrl)
+    const { panel } = await openAgentStage(await app.firstWindow())
+    await panel.getByRole('textbox').fill('Create a new 3D scene named Mesh studio and add an empty mesh.')
+    await panel.getByRole('button', { name: 'Send', exact: true }).click()
+    await expect.poll(async () => model.failures.length > 0 || await panel.getByText('Mesh created.').isVisible(),
+      { timeout: 30_000 }).toBeTruthy()
+    expect(model.failures).toEqual([])
+  } finally {
+    await app?.close()
+    await model.close()
+    await rm(workDir, { recursive: true, force: true })
+  }
+})
+
 for (const background of [false, true]) test(`Agent adjusts a character with local and fullbody IK ${background ? 'in background' : 'in editor'}`, async () => {
   const workDir = await mkdtemp(join(tmpdir(), 'dreamloom-stage-ik-e2e-'))
   let actorId = ''
@@ -216,28 +286,8 @@ for (const background of [false, true]) test(`Agent adjusts a character with loc
   try {
     app = await launchCameraApp(workDir, model.baseUrl)
     page = await app.firstWindow()
-    await page.waitForURL(/^http:\/\/127\.0\.0\.1:\d+\//)
-    const scene = await page.evaluate(async () => {
-      async function create(url: string, name: string) {
-        const response = await fetch(url, {
-          method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }),
-        })
-        if (!response.ok) throw new Error(await response.text())
-        return response.json()
-      }
-      const drama = await create('/api/dramas', 'Pose IK drama')
-      const { scene } = await create(`/api/dramas/${drama.id}/scenes3d`, 'Pose IK stage')
-      localStorage.setItem('dreamloom-language', 'en')
-      return { dramaId: drama.id as string, sceneId: scene.id as string }
-    })
-    dramaId = scene.dramaId
-    const sceneId = scene.sceneId
-    await page.reload()
-    await page.evaluate((id) => { location.hash = `#/stage/${id}` }, sceneId)
-    await expect(page.getByTestId('stage-editor').getByRole('button', { name: 'Add camera', exact: true }))
-      .toBeEnabled({ timeout: 25_000 })
-    await page.getByRole('button', { name: 'DreamHorse', exact: true }).click()
-    const panel = page.getByTestId('pi-panel')
+    const { panel, sceneId, dramaId: openedDramaId } = await openAgentStage(page)
+    dramaId = openedDramaId
     await panel.getByRole('textbox').fill('Adjust the character pose locally and with fullbody IK.')
     await panel.getByRole('button', { name: 'Send', exact: true }).click()
     await expect.poll(() => actorId).toBeTruthy()

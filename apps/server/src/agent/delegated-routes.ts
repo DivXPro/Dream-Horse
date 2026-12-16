@@ -41,6 +41,7 @@ export const interactionComponentGuideRoute = `${dramaPrefix}${interactionGuideP
 export const storyboardImageJobsRoute = `${dramaPrefix}${storyboardImageJobsPath}`
 export const agentMcpRoute = `${dramaPrefix}/agent/sessions/:sessionId/mcp`
 export const cameraExportRoute = `${dramaPrefix}/agent/camera-exports`
+export const cameraScenesRoute = `${dramaPrefix}/scenes3d`
 export const cameraSceneDuplicateRoute = `${dramaPrefix}/scenes3d/:sceneId/duplicate`
 export const agentMcpCredentialsRoute = `${agentMcpRoute}/credentials`
 export const agentMcpRefreshRoute = `${agentMcpCredentialsRoute}/refresh`
@@ -52,6 +53,6 @@ export function isDelegatedAgentRoute(method: string, route: string | undefined,
 }
 
 export function isDelegatedCameraStudioRoute(method: string, route: string | undefined): boolean {
-  return (method === 'GET' && route === `${dramaPrefix}/scenes3d`)
-    || (method === 'POST' && (route === cameraExportRoute || route === cameraSceneDuplicateRoute))
+  return (method === 'GET' && route === cameraScenesRoute)
+    || (method === 'POST' && (route === cameraScenesRoute || route === cameraExportRoute || route === cameraSceneDuplicateRoute))
 }
