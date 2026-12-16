@@ -158,7 +158,7 @@ export function SetsView() {
           ...(set.imageAssetId !== undefined
             ? { imageUrl: assetStore.url(set.imageAssetId) }
             : {}),
-          ...((imageGen && set.imageAssetId) || set.topViewAssetId
+          ...(imageGen || set.topViewAssetId
             ? {
                 topView: {
                   ...(set.topViewAssetId !== undefined

@@ -463,7 +463,9 @@ export function EntityCard({
   const { onGenerate: generateSetView } = setViewFacet ?? {}
   const activeGen = stageActive ? undefined : lookActive ? item.look?.gen
     : setView === 'main' ? mainGen
-      : mainGen && generateSetView && { ...mainGen, onGenerate: generateSetView }
+      : mainGen && (generateSetView
+        ? { ...mainGen, onGenerate: generateSetView }
+        : { ...mainGen, disabledHint: t('script.mentionCard.needScoutFirst') })
   const failedGen = [activeGen, item.look?.gen, mainGen].find(
     (gen) => gen?.state.externalFailure && gen.state.failedJob?.request?.mode !== 'edit',
   )
@@ -812,7 +814,9 @@ export function EntityCard({
               )}
               {!item.hideGen && <GenButton
                 gen={activeGen}
-                label={t('entity.cardGrid.generateAction')}
+                label={setCard && setView === 'top'
+                  ? t(hasImage ? 'entity.multiView.ariaRegenView' : 'entity.multiView.ariaGenerateView', { label: setImageLabel })
+                  : t('entity.cardGrid.generateAction')}
                 actionLabel={setCard ? t(hasImage ? 'entity.multiView.ariaRegenView' : 'entity.multiView.ariaGenerateView', { label: setImageLabel }) : undefined}
                 className="min-w-0 flex-1"
                 testId={`${lookActive ? 'gen-look' : setView === 'main' ? 'gen-image' : `gen-${setView}-view`}-${item.id}`}
