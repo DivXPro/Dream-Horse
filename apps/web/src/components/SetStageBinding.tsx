@@ -1,8 +1,9 @@
 import { useRef, useState } from 'react'
-import { ArrowUpRight, Cube, Plus } from '@phosphor-icons/react'
+import { ArrowUpRight, ArrowsLeftRight, Cube, DotsThree, LinkBreak, Plus } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import type { SetId } from '@dreamloom/script-core'
 import { Button, buttonVariants } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useTranslation } from '@/i18n'
 import { UiError } from '@/i18n/ui-error.js'
 import { appConfig } from '../config.js'
@@ -56,9 +57,9 @@ export function SetStageBinding({ setId, sceneId }: { setId: SetId; sceneId?: st
   }
 
   return (
-    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 rounded-2xl bg-muted/60 px-3 text-center">
+    <div className="absolute inset-0 overflow-hidden rounded-2xl bg-muted/40">
       {scene ? (
-        <div className="flex aspect-video w-full items-center justify-center overflow-hidden rounded-xl">
+        <div className="absolute inset-0">
           <StageCoverImage
             key={scene.id}
             dramaId={dramaId}
@@ -70,14 +71,23 @@ export function SetStageBinding({ setId, sceneId }: { setId: SetId; sceneId?: st
             <img src="/production/studio-scene.svg" alt="" className="size-full object-contain" />
           </StageCoverImage>
         </div>
-      ) : <Cube className="size-9 text-muted-foreground" weight="light" />}
-      <p className="max-w-full truncate text-sm font-medium" title={scene?.name}>
-        {scene?.name ?? t(!bound ? 'entity.setStage.unbound' : options.error || options.scenes
-          ? 'entity.setStage.unavailable' : 'stage.views.drama.loading')}
-      </p>
-      <div className="nodrag flex flex-wrap justify-center gap-1.5">
+      ) : (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-muted-foreground">
+          <Cube className="size-10" weight="light" />
+          <p className="text-sm">{t(!bound ? 'entity.setStage.unbound' : options.error || options.scenes
+            ? 'entity.setStage.unavailable' : 'stage.views.drama.loading')}</p>
+        </div>
+      )}
+      {scene && scene.name !== set?.name && (
+        <p className="absolute right-2 bottom-12 left-2 truncate rounded-md bg-black/65 px-2 py-1 text-left text-sm text-white" title={scene.name}>
+          {scene.name}
+        </p>
+      )}
+      <div className={scene
+        ? 'nodrag absolute right-2 bottom-2 flex items-center gap-1 rounded-lg bg-black/70 p-1 text-white'
+        : 'nodrag absolute inset-x-2 bottom-2 flex items-center justify-center gap-2'}>
         {scene && (
-          <a className={buttonVariants({ size: 'xs', variant: 'outline' })}
+          <a className={buttonVariants({ size: 'sm', variant: 'secondary' })}
             href={buildHash({ name: 'stageEditor', dramaId, sceneId: scene.id })}
             aria-label={t('stage.views.drama.openSceneAria', { name: scene.name })}
           >
@@ -85,13 +95,17 @@ export function SetStageBinding({ setId, sceneId }: { setId: SetId; sceneId?: st
             <ArrowUpRight data-icon="inline-end" />
           </a>
         )}
-        <Button size="xs" variant="outline" disabled={saving} onClick={() => setSelecting(true)}>{bindLabel}</Button>
-        <Button size="xs" variant="outline" disabled={saving} onClick={() => setCreating(true)}>
-          <Plus data-icon="inline-start" />{t('stage.views.drama.createTitle')}
-        </Button>
-        {bound && (
-          <Button size="xs" variant="ghost" disabled={saving} onClick={() => void bind(null)}>{t('entity.setStage.unbind')}</Button>
-        )}
+        {!bound && <Button size="xs" variant="outline" disabled={saving} onClick={() => setSelecting(true)}>{bindLabel}</Button>}
+        <DropdownMenu>
+          <DropdownMenuTrigger render={<Button size="sm" variant="ghost" disabled={saving} aria-label={t('entity.setStage.tab')} />}>
+            <DotsThree className="size-5" weight="bold" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="center" data-dl-mention-aux="">
+            {bound && <DropdownMenuItem onClick={() => setSelecting(true)}><ArrowsLeftRight />{bindLabel}</DropdownMenuItem>}
+            {!bound && <DropdownMenuItem onClick={() => setCreating(true)}><Plus />{t('stage.views.drama.createTitle')}</DropdownMenuItem>}
+            {bound && <DropdownMenuItem variant="destructive" onClick={() => void bind(null)}><LinkBreak />{t('entity.setStage.unbind')}</DropdownMenuItem>}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
       {selecting && (
         <StageScenePicker

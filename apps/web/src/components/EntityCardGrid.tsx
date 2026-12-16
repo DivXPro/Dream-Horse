@@ -658,7 +658,7 @@ export function EntityCard({
         )}
       >
         <div className="p-2">
-          <div className={cn('relative aspect-square w-full rounded-2xl', !stageActive && 'dl-entity-card-media')}>
+          <div className={cn('dl-entity-card-media relative w-full rounded-2xl', showSetViews ? 'aspect-video' : 'aspect-square')}>
             {stageActive ? item.stage : !lookActive && showSetViews ? (
               <EntityMultiViewImage
                 entityId={item.id}

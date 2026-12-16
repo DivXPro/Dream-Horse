@@ -81,7 +81,7 @@ export function EntityMultiViewImage({
             aria-label={label}
             data-testid={testId}
             title={label}
-            className="min-w-0 flex-initial rounded-full px-1.5 py-0 text-[10px] leading-none text-white/80 not-data-active:hover:text-white"
+            className="min-w-0 flex-initial rounded-full px-2 py-0 text-xs leading-none text-white/80 not-data-active:hover:text-white"
           >
             <span className="truncate">{label}</span>
           </TabsTrigger>
