@@ -44,7 +44,7 @@ export function sequenceCameraAgentCommands(execute: CommandHandler): CommandHan
     })
     const { type } = request.command
     // A second edit waits for the first to finish. Exports can wait in a native dialog.
-    if (type === 'inspectModel' || type === 'validatePipe' || type === 'inspect' || type === 'listResources' || type === 'getAction' || type === 'getCameraPath' || type === 'measureSeatContact' || type === 'previewFrames' || type === 'editStage' ||
+    if (type === 'inspectContext' || type === 'inspectModel' || type === 'validatePipe' || type === 'inspect' || type === 'listResources' || type === 'getAction' || type === 'getCameraPath' || type === 'measureSeatContact' || type === 'previewFrames' || type === 'editStage' ||
         type === 'createCamera' || type === 'updateCamera' || type === 'activateCamera') {
       mutations = pending.then(() => {}, () => {})
     }
@@ -109,16 +109,38 @@ export async function runCameraAgentCommand(
     case 'openProductionStage':
     case 'openStage':
       throw new CameraAgentError('COMMAND_FAILED')
+    case 'inspectContext': {
+      const context = await api.context.inspect()
+      const { topologyOperations, readOnlyReason } = await api.modeling.capabilities()
+      assertCameraAgentActive(signal)
+      return { type: command.type, sceneId, ...context, topologyOperations: [...topologyOperations], readOnlyReason }
+    }
     case 'inspectModel': {
-      const { revision, inputHash, stats, modifiers } = await api.modeling.inspect({ objectId: command.objectId })
+      const { revision, inputHash, stats, modifiers, topology } = await api.modeling.inspect({
+        objectId: command.objectId, ...(command.topology && { topology: true }),
+      })
+      const { offset = 0, limit = 64 } = command
+      const mesh = topology?.mesh
       assertCameraAgentActive(signal)
       return { type: command.type, sceneId, objectId: command.objectId, revision, inputHash, stats,
+        ...(mesh && topology && { topology: {
+          generation: mesh.generation, offset, diagnostics: topology.diagnostics,
+          totals: { vertices: mesh.vertices.length, edges: mesh.edges.length, faces: mesh.faces.length },
+          vertices: mesh.vertices.slice(offset, offset + limit).map(({ id, position }) => ({ id, position })),
+          edges: mesh.edges.slice(offset, offset + limit).map(({ id, vertices }) => ({ id, vertices })),
+          faces: mesh.faces.slice(offset, offset + limit).map(({ id, vertices }) => ({ id, vertices })),
+        } }),
         modifiers: modifiers.map(({ id, kind, enabled, code }) => ({
           id, kind, enabled, ...(typeof code === 'string' && { code }),
         })) }
     }
     case 'validatePipe': {
-      const plan = await api.pipe.validate({ script: command.script })
+      const plan = await api.pipe.validate({ script: command.script }).catch((error: unknown) => {
+        if (error && typeof error === 'object' && 'code' in error && error.code === 'INVALID_STATE') {
+          throw new CameraAgentError('CONTEXT_CHANGED')
+        }
+        throw error
+      })
       assertCameraAgentActive(signal)
       return { type: command.type, sceneId, ...plan }
     }
@@ -229,6 +251,7 @@ export async function runCameraAgentCommand(
         ...command, operation: { ...operation, name: stageObjectLabel(namedPlacement, scene.name) },
       } : command, signal, (position) => { view.timeSeconds = position }, editor.getCommittedSceneState)
       const needsLease = request.turnId && (operation.type === 'executePipe' ||
+        operation.type === 'createMesh' || operation.type === 'editTopology' ||
         operation.type === 'editModifiers' || operation.type === 'bakeModel')
       const result = await (needsLease ? withModelingAccess(project, signal, edit) : edit())
       if (operation.type === 'deleteObject' && operation.objectId === view.cameraId) delete view.cameraId

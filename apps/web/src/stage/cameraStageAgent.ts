@@ -98,6 +98,12 @@ function pathCurve(keys: Extract<EditStage['operation'], { type: 'insertPathClip
   return keys?.map(({ handles, ...key }) => ({ ...key, ...(handles && { handles }) }))
 }
 
+// Zod permits explicit undefined on optional fields. Workbench expects omitted JSON keys.
+type JsonFields<T> = T extends object ? { [K in keyof T]: JsonFields<Exclude<T[K], undefined>> } : T
+function topologyPayload<T>(ops: T): JsonFields<T> {
+  return JSON.parse(JSON.stringify(ops))
+}
+
 async function runStageEdit(api: WorkbenchApi, project: IProject, { expectedRevision, operation }: EditStage, signal: AbortSignal, seek: (position: number) => void, readScene?: WorkbenchHandle['getCommittedSceneState']) {
   if ('objectId' in operation && operation.type !== 'deleteObject' && operation.type !== 'renameObject') {
     await waitForMountedStageObject(api, operation.objectId, signal)
@@ -116,6 +122,19 @@ async function runStageEdit(api: WorkbenchApi, project: IProject, { expectedRevi
         throw new CameraAgentError('COMMAND_FAILED')
       }
       return { revision, operation: { ...operation, name: saved.name, assetId: saved.assetId } }
+    }
+    case 'createMesh': {
+      const { revision, objectId, inputHash } = await api.modeling.create({
+        base: { kind: 'mesh' }, expectedRevision, ...(operation.name && { name: operation.name }), ...(operation.position && { position: operation.position }),
+      })
+      return { revision, operation: { ...operation, objectId, inputHash } }
+    }
+    case 'editTopology': {
+      const { objectId, expectedGeneration, expectedInputHash, ops } = operation
+      const { revision, warnings, ...receipt } = await api.modeling.apply({
+        objectId, expectedRevision, expectedGeneration, expectedInputHash, ops: topologyPayload(ops),
+      })
+      return { revision, operation: { ...operation, ...receipt } }
     }
     case 'editModifiers': {
       const { objectId, expectedInputHash, ops } = operation
@@ -332,6 +351,8 @@ async function runStageEdit(api: WorkbenchApi, project: IProject, { expectedRevi
 
 export async function editCameraStage(api: WorkbenchApi, project: IProject, command: EditStage, signal: AbortSignal, seek: (position: number) => void, readScene?: WorkbenchHandle['getCommittedSceneState']) {
   try {
+    if (api.context && (await api.context.inspect()).busy) throw new CameraAgentError('CONTEXT_CHANGED')
+    assertCameraAgentActive(signal)
     const changes = await runStageEdit(api, project, command, signal, seek, readScene)
     assertCameraAgentActive(signal)
     return parseCameraAgentResult({ type: command.type, sceneId: command.sceneId, ...changes })
@@ -344,6 +365,10 @@ export async function editCameraStage(api: WorkbenchApi, project: IProject, comm
       case 'API_DISPOSED':
       case 'SCENE_UNAVAILABLE': throw new CameraAgentError('EDITOR_UNAVAILABLE')
       case 'INVALID_STATE':
+        if (command.operation.type === 'executePipe' || (api.context && (await api.context.inspect()).busy)) {
+          throw new CameraAgentError('CONTEXT_CHANGED')
+        }
+        throw new CameraAgentError('STAGE_OBJECT_UNAVAILABLE')
       case 'OBJECT_NOT_FOUND': throw new CameraAgentError('STAGE_OBJECT_UNAVAILABLE')
       case 'INVALID_ARGUMENT':
       case 'INVALID_ID_KIND':

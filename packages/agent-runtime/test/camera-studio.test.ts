@@ -31,6 +31,7 @@ test('Camera Studio tools are assembled only when a host capability is supplied'
     'inspect_camera_studio',
     'get_camera_studio_action',
     'get_camera_studio_camera_path',
+    'inspect_camera_studio_context',
     'inspect_camera_studio_model',
     'validate_camera_studio_pipe',
     'measure_camera_studio_seat_contact',
@@ -271,4 +272,22 @@ test('Scene Pipe exposes read-only preflight and revision-checked edits through 
   const input = { sceneId, expectedRevision: 4, operation: { type: 'executePipe', script } }
   expect(await callTool(tools, 'edit_camera_studio_stage', input)).toMatchObject({ revision: 5, operation: receipt })
   expect(host.mock.calls[1]?.[0]).toEqual({ ...input, type: 'editStage' })
+})
+
+test('context and generation-checked topology commands use the scoped host', async () => {
+  const sceneId = 'scene-1'
+  const context = { type: 'inspectContext', sceneId, region: 'viewport', mode: 'mesh', tool: null,
+    selectionCount: 1, busy: false, operators: ['mesh.slide'], topologyOperations: ['slide'] }
+  const operation = { type: 'editTopology', objectId: 'model:A', expectedGeneration: 3, expectedInputHash: 'hash',
+    ops: [{ op: 'slide', selection: { vertices: [13] }, factor: 0.2 }] }
+  const host = vi.fn().mockResolvedValueOnce(context).mockResolvedValueOnce({
+    type: 'editStage', sceneId, revision: 6, operation: { ...operation, generation: 4, inputHash: 'new',
+      stats: { vertices: 3, edges: 3, faces: 1, triangles: 1 } },
+  })
+  const tools = buildAgentTools({ ...execution, cameraStudio: host })
+  expect(await callTool(tools, 'inspect_camera_studio_context', { sceneId })).toMatchObject(context)
+  const input = { sceneId, expectedRevision: 5, operation }
+  expect(await callTool(tools, 'edit_camera_studio_stage', input)).toMatchObject({ operation: { generation: 4 } })
+  await expect(callTool(tools, 'edit_camera_studio_stage', { ...input, operation: { ...operation, expectedGeneration: undefined } })).rejects.toThrow()
+  expect(host).toHaveBeenCalledTimes(2)
 })

@@ -198,11 +198,37 @@ const editModifiers = z.object({
     z.object({ op: z.literal('remove'), id: resourceId }).strict(),
   ])).min(1).max(32),
 }).strict()
+const ids = z.array(revision.min(1))
+const elements = z.object({ vertices: ids.optional(), edges: ids.optional(), faces: ids.optional() }).strict()
+const xyz = z.array(z.number().finite()).length(3)
+const matrix = z.array(z.number().finite()).length(16)
+const diagnostics = z.object({ solid: z.boolean(), boundary: ids, nonManifold: ids }).strict()
+const createMesh = z.object({ type: z.literal('createMesh'), name: placementName.optional(), position: vector.optional() }).strict()
+const editTopology = z.object({
+  type: z.literal('editTopology'), objectId: modelId, expectedInputHash: resourceId, expectedGeneration: revision,
+  ops: z.array(z.union([
+    z.object({ op: z.literal('createVertex'), position: xyz }).strict(),
+    z.object({ op: z.literal('polyline'), points: z.array(xyz).min(2).max(32), closed: z.boolean().optional() }).strict(),
+    z.object({ op: z.literal('connect'), vertices: ids.length(2) }).strict(),
+    z.object({ op: z.literal('fill'), vertices: ids.min(3) }).strict(),
+    z.object({ op: z.literal('fill'), edges: ids.min(3) }).strict(),
+    z.object({ op: z.literal('extrude'), face: revision.min(1), delta: xyz }).strict(),
+    z.object({ op: z.literal('delete'), mode: z.enum(['vertices','edges','faces','onlyFaces','onlyEdgesAndFaces','loose']), selection: elements }).strict(),
+    z.object({ op: z.literal('duplicate'), selection: elements, matrix: matrix.optional() }).strict(),
+    z.object({ op: z.literal('merge'), vertices: ids.min(2), distance: z.number().finite().nonnegative().optional() }).strict(),
+    z.object({ op: z.literal('slide'), selection: z.union([z.object({ vertices: ids.min(1) }).strict(), z.object({ edges: ids.min(1) }).strict()]), factor: z.union([z.number().gt(-1).lt(0), z.number().gt(0).lt(1)]) }).strict(),
+    z.object({ op: z.literal('transform'), selection: elements, matrix, proportional: z.object({
+      radius: z.number().min(0.001).max(10000), connected: z.boolean().optional(), falloff: z.enum(['smooth','linear','constant']).optional(),
+    }).strict().optional() }).strict(),
+    z.object({ op: z.literal('separate'), selection: elements }).strict(),
+    z.object({ op: z.literal('separate'), mode: z.literal('loose') }).strict(),
+  ])).min(1).max(64),
+}).strict()
 const meshStats = z.object({ vertices: revision, triangles: revision, edges: revision, faces: revision }).strict()
 const pipeScript = z.string().min(1).max(32768)
 const pipePlan = { steps: z.number().int().min(0).max(128), assetIds: z.array(resourceId) }
 const stageOperation = z.discriminatedUnion('type', [
-  bakeModel, editModifiers,
+  bakeModel, editModifiers, createMesh, editTopology,
   z.object({ type: z.literal('executePipe'), script: pipeScript }).strict(),
   placeModel, placePrimitive, transformModel, deleteObject, renameObject, createGroup, updateGroup, deleteGroup, transformGroup,
   createPath, createCustomPath, bindPath, insertPathClip, updatePathClip, removePathClip, setRootMotion, applyAnimation, createAnimationTrack, removeAnimationTrack,
@@ -220,7 +246,8 @@ const stageOperation = z.discriminatedUnion('type', [
 })
 
 export const cameraAgentInputs = {
-  inspectModel: z.object({ sceneId, objectId: modelId }).strict(),
+  inspectContext: z.object({ sceneId }).strict(),
+  inspectModel: z.object({ sceneId, objectId: modelId, topology: z.boolean().optional(), offset: revision.optional(), limit: revision.min(1).max(256).optional() }).strict(),
   validatePipe: z.object({ sceneId, script: pipeScript }).strict(),
   inspect: z.object({ sceneId: sceneId.optional() }).strict(),
   getAction: z.object({ sceneId, objectId: modelId, clipId: resourceId, channel: actionChannel.optional(), timeMs: milliseconds.optional() }).strict(),
@@ -262,6 +289,7 @@ export const cameraAgentInputs = {
 } as const
 
 const command = z.discriminatedUnion('type', [
+  cameraAgentInputs.inspectContext.extend({ type: z.literal('inspectContext') }),
   cameraAgentInputs.inspectModel.extend({ type: z.literal('inspectModel') }),
   cameraAgentInputs.validatePipe.extend({ type: z.literal('validatePipe') }),
   cameraAgentInputs.inspect.extend({ type: z.literal('inspect') }),
@@ -287,6 +315,14 @@ const command = z.discriminatedUnion('type', [
 }).refine((value) => value.type !== 'previewFrames' || hasOnePreviewCamera(value), {
   message: 'Specify a scene camera or a temporary viewpoint',
 }).refine((value) => {
+  if (value.type !== 'editStage' || value.operation.type !== 'editTopology') return true
+  const { ops } = value.operation
+  return ops.every(op => {
+    if (op.op === 'separate') return ops.length === 1
+    if (op.op === 'polyline') return ops.length === 1 && (!op.closed || op.points.length >= 3)
+    return true
+  })
+}, { message: 'Submit separate or polyline alone. Closed polylines need three points.' }).refine((value) => {
   if (value.type !== 'listResources') return true
   const { kind, objectId, poseAssetId, timeSeconds, animationAssetId, timesSeconds } = value
   if (kind === 'animationFrames') return Boolean(animationAssetId && timesSeconds) && !objectId && !poseAssetId && timeSeconds === undefined
@@ -309,7 +345,16 @@ const fileName = z.string().min(1).max(255)
   .regex(/^[^/\\\u0000-\u001f\u007f]+$/).refine((name) => name !== '.' && name !== '..')
 
 const result = z.union([
-  z.object({ type: z.literal('inspectModel'), sceneId, objectId: modelId, revision, inputHash: resourceId, stats: meshStats,
+  z.object({ type: z.literal('inspectContext'), sceneId, region: resourceId, mode: resourceId, tool: resourceId.nullable(),
+    selectionCount: revision, busy: z.boolean(), operators: z.array(resourceId), topologyOperations: z.array(resourceId),
+    readOnlyReason: z.string().optional() }).strict(),
+  z.object({ type: z.literal('inspectModel'), topology: z.object({
+    generation: revision, offset: revision, totals: z.object({ vertices: revision, edges: revision, faces: revision }).strict(),
+    vertices: z.array(z.object({ id: revision, position: xyz })),
+    edges: z.array(z.object({ id: revision, vertices: ids })),
+    faces: z.array(z.object({ id: revision, vertices: ids })),
+    diagnostics,
+  }).strict().optional(), sceneId, objectId: modelId, revision, inputHash: resourceId, stats: meshStats,
     modifiers: z.array(z.object({ id: resourceId, kind: resourceId, enabled: z.boolean(), code: z.string().max(8192).optional() }).strict()),
   }).strict(),
   z.object({ type: z.literal('validatePipe'), sceneId, revision, ...pipePlan }).strict(),
@@ -369,6 +414,10 @@ const result = z.union([
     type: z.literal('editStage'), sceneId, revision,
     operation: z.discriminatedUnion('type', [
       bakeModel.extend({ assetId: resourceId, name: resourceId }),
+      createMesh.extend({ objectId: modelId, inputHash: resourceId }),
+      editTopology.extend({ inputHash: resourceId, stats: meshStats, generation: revision.optional(),
+        diagnostics: diagnostics.optional(), selection: elements.optional(), created: z.array(modelId).optional(),
+        remap: z.record(z.string(), ids).optional(), remaps: z.array(z.record(z.string(), revision)).optional() }),
       editModifiers.extend({ inputHash: resourceId, stats: meshStats }),
       z.object({ type: z.literal('executePipe'), ...pipePlan, objects: z.record(z.string(), objectId),
         stripIds: z.array(resourceId), clipIds: z.array(resourceId), jobIds: z.array(resourceId) }).strict(),
@@ -408,7 +457,7 @@ export function parseCameraAgentResult(value: unknown): CameraAgentResult {
 }
 
 export const cameraAgentErrorCodes = [
-  'SCENE_NOT_OPEN', 'SCENE_NOT_FOUND', 'SCENE_MISMATCH', 'EDITOR_UNAVAILABLE', 'COMMAND_FAILED', 'REVISION_CONFLICT', 'ABORTED',
+  'SCENE_NOT_OPEN', 'SCENE_NOT_FOUND', 'SCENE_MISMATCH', 'EDITOR_UNAVAILABLE', 'CONTEXT_CHANGED', 'COMMAND_FAILED', 'REVISION_CONFLICT', 'ABORTED',
   'PRODUCTION_DESTINATION_UNAVAILABLE', 'STAGE_OBJECT_UNAVAILABLE', 'INVALID_STAGE_EDIT', 'PREVIEW_UNAVAILABLE',
 ] as const
 export type CameraAgentErrorCode = (typeof cameraAgentErrorCodes)[number]

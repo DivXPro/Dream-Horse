@@ -32,7 +32,7 @@ test('local IK preserves the torso while fullbody IK can move it', () => {
     model.updateMatrixWorld(true)
     const rig = resolveFullbodyRig(model, new Vector3(0, 0, 1))!
     const controls = createFullbodyControls({
-      rig, scene: new Scene(), camera: new PerspectiveCamera(), dom: document.createElement('canvas'),
+      rig, poseRoot: model, scene: new Scene(), camera: new PerspectiveCamera(), dom: document.createElement('canvas'),
       scale: 1, dragControl: { lock() {}, unlock() {} }, invalidate() {}, onEdit() {},
     })
     try {

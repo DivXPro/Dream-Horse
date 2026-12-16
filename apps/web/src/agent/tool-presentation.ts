@@ -233,6 +233,7 @@ const TOOL_LABEL_KEYS: Record<string, string> = {
   load_agent_skill: 'agent.tool.loadAgentSkill',
   list_camera_studio_scenes: 'agent.tool.cameraStudioListScenes',
   open_camera_studio_for_roll: 'agent.tool.cameraStudioOpenForRoll',
+  inspect_camera_studio_context: 'agent.tool.cameraStudioInspect',
   inspect_camera_studio_model: 'agent.tool.cameraStudioInspect',
   validate_camera_studio_pipe: 'agent.tool.cameraStudioInspect',
   inspect_camera_studio: 'agent.tool.cameraStudioInspect',

@@ -55,3 +55,43 @@ shot = camera()
 ```
 
 frame 是从 0 开始的帧号。等待回执，读取 operation.assetId 和实际名称。同内容可能复用已有条目，同名不同内容可能自动改名。原生模型仍在源场景中，入库的 GLB 为静态副本，模型库按需生成缩略图。首次入库不会新增场景实例。需要更多同款时才用 placeModel 传入 assetId、position 和独立名称。跨场景先打开同剧目的目标场景并重新读取版本。超时后先查模型库，避免重复操作。
+
+## 可编辑网格
+
+DreamBird 2.2 的宿主提供 `inspect_camera_studio_context`。传入 `sceneId`，检查 `region`、`mode`、`tool`、`selectionCount` 和 `busy`。预览中暂停写入，结束后重新检查。遇到 `EDITOR_UNAVAILABLE` 也先复查上下文。不要将界面动作 `operators` 当作工具调用。只使用 `topologyOperations` 中的拓扑操作。若返回 `readOnlyReason`，先解决只读状态。
+
+1. 用 `inspect_camera_studio` 取得场景 revision。新建空网格时调用 `edit_camera_studio_stage`，传入 `{sceneId, expectedRevision: revision, operation: {type: "createMesh", name: "台面"}}`，记录回执的 `operation.objectId`。已有模型直接使用其 ID。首次拓扑写入会把参数模型的求值结果转成可编辑网格。需要保留实时参数时继续使用 `editModifiers`。
+2. 调用 `inspect_camera_studio_model({sceneId, objectId, topology: true, offset: 0, limit: 64})`。每次同时分页读取顶点、边和面，按 `topology.totals` 翻页，limit 最大 256。只用返回的稳定 ID，不用数组下标。不同页的 revision、inputHash、generation 必须一致。
+3. 以局部 Y 向上、米为单位。下例的 view 是上一步结果。将参数交给 `edit_camera_studio_stage`。
+
+```js
+const input = {
+  sceneId, expectedRevision: view.revision,
+  operation: {
+    type: "editTopology", objectId,
+    expectedInputHash: view.inputHash,
+    expectedGeneration: view.topology.generation,
+    ops: [{op: "polyline", closed: true, points: [[0,0,0],[2,0,0],[2,0,-1],[0,0,-1]]}]
+  }
+}
+```
+
+4. 每批执行后重新检查模型并更新三项版本值。可用 `fill` 传闭环 edges，再用 `extrude` 传 face 和 delta。检查回执 selection、remap 和 diagnostics 中的 boundary、nonManifold。冲突时重新定位元素，禁止直接重放。
+5. 每批 1 到 64 项，修改器单独提交。可用 `createVertex`、`connect`、`merge`、`delete`、`duplicate`、`transform` 和 `slide`。transform 使用列主序 16 项矩阵，可附带 proportional。slide 只选顶点或边，factor 在 -1 和 1 之间且不能为零。`polyline` 和 `separate` 各自单独提交。折线最多 32 点。分离前核对 selectedObjectIds 中已选中目标静态物体，分离后核对 created 和 remaps。
+
+也可用 Scene Pipe 创建可复现的几何体。内层 Geometry Pipe 使用 Z 向上，按本页的预检和执行流程提交下列脚本。
+
+```text
+part = solid("result = mesh() | vertex(\"a\",0,0,0) | vertex(\"b\",2,0,0) | vertex(\"c\",0,1,0) | face([\"a\",\"b\",\"c\"]) | extrude(\"all\",0.2)")
+```
+
+## 上下文条件
+
+脚本依赖当前选区时，在 Scene Pipe 首句写入所需条件。下例要求视口处于物体模式、选中一件物体且移动操作可用。
+
+```text
+require_context(mode="object", region="viewport", selectionCount=1, operator="transform.move")
+pause()
+```
+
+预检和执行都会检查条件。operator 只验证可用性。选区数量相同也可能换了物体，另用 inspect_camera_studio 核对 selectedObjectIds。遇到 CONTEXT_CHANGED 先复查上下文、场景版本与已完成步骤。首句条件不会锁定后续交互，脚本中途失败也不会回滚先前步骤。

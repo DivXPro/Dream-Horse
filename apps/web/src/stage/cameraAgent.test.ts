@@ -687,3 +687,47 @@ test('bakeModel rejects stale revisions and returns the actual reusable library 
   })
   expect(bakeAsset).toHaveBeenCalledWith({ objectId: 'model:Plate', name: 'Plate', frame: 3 })
 })
+
+test('topology pages preserve stable IDs and busy previews block mutation', async () => {
+  const sceneId = scene.sceneId
+  const objectId = 'model:Plate'
+  const stats = { vertices: 2, edges: 0, faces: 0, triangles: 0 }
+  const context = { busy: true, tool: 'mesh.slide', region: 'viewport', mode: 'mesh', operators: [], selectionCount: 1 }
+  const apply = vi.fn().mockResolvedValue({ revision: 6, generation: 9, inputHash: 'next', stats, selection: { edges: [23] } })
+  const { execute } = setup({
+    context: { inspect: async () => context },
+    objects: { get: async () => ({ mounted: true }) } as unknown as WorkbenchApi['objects'],
+    modeling: {
+      capabilities: async () => ({ topologyOperations: ['connect'] }),
+      inspect: async () => ({ revision: 5, inputHash: 'old', modifiers: [], stats,
+        topology: { mesh: { generation: 8, vertices: [{ id: 4, position: [0,0,0] }, { id: 17, position: [1,0,0] }], edges: [], faces: [] },
+          diagnostics: { solid: false, boundary: [], nonManifold: [] } } }),
+      apply,
+    } as unknown as WorkbenchApi['modeling'],
+  })
+  await expect(execute({ type: 'inspectContext', sceneId })).resolves.toMatchObject({ busy: true, topologyOperations: ['connect'] })
+  await expect(execute({ type: 'inspectModel', sceneId, objectId, topology: true, offset: 1, limit: 1 }))
+    .resolves.toMatchObject({ topology: { generation: 8, vertices: [{ id: 17 }] } })
+  const ops = [{ op: 'connect', vertices: [4,17] }]
+  const input = { objectId, expectedInputHash: 'old', expectedGeneration: 8, ops }
+  const edit = parseCameraAgentCommand({ type: 'editStage', sceneId, expectedRevision: 5, operation: { type: 'editTopology', ...input } })
+  await expect(execute(edit)).rejects.toMatchObject({ code: 'CONTEXT_CHANGED' })
+  expect(apply).not.toHaveBeenCalled()
+  context.busy = false
+  await expect(execute(edit)).resolves.toMatchObject({ revision: 6, operation: { generation: 9, selection: { edges: [23] } } })
+  expect(apply).toHaveBeenCalledWith({ ...input, expectedRevision: 5 })
+})
+
+test('mesh creation carries the revision and Pipe reports a changed selection', async () => {
+  const sceneId = scene.sceneId
+  const create = vi.fn().mockResolvedValue({ objectId: 'model:mesh', revision: 4, inputHash: 'initial' })
+  const { execute } = setup({
+    modeling: { create } as unknown as WorkbenchApi['modeling'],
+    pipe: { validate: vi.fn().mockRejectedValue({ code: 'INVALID_STATE' }), execute: vi.fn() },
+  })
+  await expect(execute({ type: 'editStage', sceneId, expectedRevision: 3, operation: { type: 'createMesh' } }))
+    .resolves.toMatchObject({ revision: 4, operation: { objectId: 'model:mesh', inputHash: 'initial' } })
+  expect(create).toHaveBeenCalledWith({ base: { kind: 'mesh' }, expectedRevision: 3 })
+  await expect(execute({ type: 'validatePipe', sceneId, script: 'require_context(selectionCount=1)\npause()' }))
+    .rejects.toMatchObject({ code: 'CONTEXT_CHANGED' })
+})
