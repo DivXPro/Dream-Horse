@@ -79,6 +79,7 @@ async function macQuitKeys(desktop: ElectronApplication, profile: string) {
     'e2e/fixtures/mac-quit-keys.m', '-o', driver])
   const window = await desktop.firstWindow()
   await window.waitForURL(/^http:\/\/127\.0\.0\.1:/)
+  await window.locator('#root:not([inert])').first().waitFor()
   const send = (action: 'press' | 'repeat' | 'releaseQ' | 'releaseCommand' | 'hintVisible' | 'isFocused') =>
     desktop.evaluate((_electron, { driver, action }) => {
       return process.getBuiltinModule('node:module')!.createRequire(driver)(driver)(action)
@@ -111,14 +112,14 @@ test('macOS cancels quit when either key is released or the app loses focus', as
   for (const release of ['releaseQ', 'releaseCommand'] as const) {
     await pressShortcut()
     await send(release)
-    await delay(1200)
+    await delay(2200)
     await expect.poll(() => send('hintVisible')).toBe(false)
     expect(window.isClosed()).toBe(false)
   }
 
   await pressShortcut()
   await desktop.evaluate(({ app }) => app.hide())
-  await delay(1200)
+  await delay(2200)
   expect(window.isClosed()).toBe(false)
 })
 
@@ -128,7 +129,8 @@ test('macOS quits on a continuous Command-Q hold', async ({ desktop, profile }) 
   await expectCleanQuit(desktop, profile, async () => {
     await pressShortcut()
     await send('repeat')
-    await delay(400)
+    await delay(1600)
+    expect(await send('hintVisible')).toBe(true)
     expect(window.isClosed()).toBe(false)
   })
 })

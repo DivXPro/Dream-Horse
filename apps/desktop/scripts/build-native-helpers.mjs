@@ -121,7 +121,7 @@ function main() {
     mkdirSync(distDir, { recursive: true })
     execFileSync('xcrun', [
       '--sdk', 'macosx', 'clang', '-bundle', '-arch', 'arm64', '-arch', 'x86_64',
-      '-mmacosx-version-min=11.0', '-fobjc-arc', '-undefined', 'dynamic_lookup', '-framework', 'AppKit',
+      '-mmacosx-version-min=11.0', '-fobjc-arc', '-undefined', 'dynamic_lookup', '-framework', 'AppKit', '-framework', 'QuartzCore',
       '-I', join(dirname(realpathSync(process.execPath)), '../include/node'),
       join(pkgDir, 'native-src', 'hold-to-quit.m'), '-o', join(distDir, 'hold-to-quit.node'),
     ], { stdio: 'inherit' })

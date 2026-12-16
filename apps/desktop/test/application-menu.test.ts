@@ -81,7 +81,7 @@ it('localizes every native macOS menu label in Chinese', () => {
   installApplicationMenu()
 
   expect(labels(submenuItems('appMenu'))).toEqual([
-    '关于梦马', '检查更新', '设置…', '服务', '隐藏梦马', '隐藏其他', '全部显示', '退出梦马 (⌘Q · 1s)',
+    '关于梦马', '检查更新', '设置…', '服务', '隐藏梦马', '隐藏其他', '全部显示', '退出梦马 (⌘Q)',
   ])
   expect(topLevelMenuItems()).not.toContainEqual(expect.objectContaining({ role: 'fileMenu' }))
   expect(topLevelMenuItems()).toContainEqual(expect.objectContaining({ role: 'editMenu', label: '编辑' }))
@@ -105,7 +105,7 @@ it('keeps the native menu labels in English outside Chinese locales', () => {
 
   expect(labels(submenuItems('appMenu'))).toEqual([
     'About DreamHorse', 'Check for Updates', 'Settings…', 'Services', 'Hide DreamHorse', 'Hide Others',
-    'Show All', 'Quit DreamHorse (⌘Q · 1s)',
+    'Show All', 'Quit DreamHorse (⌘Q)',
   ])
   expect(topLevelMenuItems()).not.toContainEqual(expect.objectContaining({ role: 'fileMenu' }))
   expect(topLevelMenuItems()).not.toContainEqual(expect.objectContaining({ label: 'Camera Studio' }))
