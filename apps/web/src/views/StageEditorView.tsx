@@ -45,6 +45,7 @@ import { guardDesktopStageNavigation } from '../stage/desktopNavigation.js'
 import { createIsolatedStageRenderer } from '../stage/isolatedStageRenderer.js'
 import { createSceneCover } from '../stage/sceneCover.js'
 import { StageCoverActions } from '../stage/StageCoverActions.js'
+import { useStageCollaboration } from '../stage/StageCollaboration.js'
 
 const libraryBaseUrl = appConfig.apiBase.replace(/\/api\/?$/, '')
 
@@ -81,7 +82,7 @@ function LoadedStageEditor(props: LoadedSceneProps) {
   return (
     <main
       ref={setPortalContainer}
-      className="stage-editor relative isolate min-h-0 flex-1 overflow-hidden"
+      className="stage-editor relative isolate flex min-h-0 flex-1 flex-col overflow-hidden"
       data-theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
       data-stage-editor={props.session.scene.id}
       data-testid="stage-editor"
@@ -106,6 +107,7 @@ function StageEditorContent({
 }: LoadedSceneProps & { portalContainer: HTMLElement }) {
   const { t, i18n } = useTranslation()
   const { scene, state } = session
+  const readOnly = !!session.collaboration || session.canEdit === false
   const sceneHash = location.hash
   const [status, setStatus] = useState<'saved' | 'saving' | 'error' | 'conflict'>('saved')
   const [agentEditing, setAgentEditing] = useState(false)
@@ -143,7 +145,7 @@ function StageEditorContent({
   const studio = useWorkbench({
     project: `stage:${scene.id}`,
     modeling: stageModeling,
-    state: {
+    state: readOnly ? { initialState: scene.state } : {
       ...state,
       onStateChange: async (content) => {
         if (exiting.current) return
@@ -161,7 +163,7 @@ function StageEditorContent({
     storage,
     assets: { baseUrl: CAMERA_CATALOG_URL, includeBuiltinPoses: false },
     onSaveExport,
-    objectContextMenu: (object) => canvasOrigin ? [] : stageObjectMenuItems(scene.dramaId, scene.id, i18n.t('stage.editor.referenceInChat'), object),
+    objectContextMenu: (object) => readOnly || canvasOrigin ? [] : stageObjectMenuItems(scene.dramaId, scene.id, i18n.t('stage.editor.referenceInChat'), object),
     onSceneClosed: () => {
       if (location.hash === sceneHash) {
         location.hash = returnHash ?? buildHash({ name: 'stageDrama', dramaId: scene.dramaId })
@@ -180,10 +182,16 @@ function StageEditorContent({
     },
   })
 
-  useStageObjectNames(studio.ready ? studio.sceneProps.project : undefined)
+  studioRef.current = studio
+  const { bar, toggleButton, blocked, switching } = useStageCollaboration({
+    sceneUrl, session, studio: studioRef, ready: studio.ready, onReload,
+    disabled: status !== 'saved' || remoteChanged || agentEditing,
+  })
+  const locked = readOnly || switching
+  useStageObjectNames(studio.ready && !locked ? studio.sceneProps.project : undefined)
 
   useEffect(() => {
-    if (!studio.ready) return
+    if (!studio.ready || session.collaboration || switching) return
     let active = true
     let refreshing = false
     const hasEdits = () => studioRef.current?.hasTemporaryChanges() || state.hasUnsavedChanges()
@@ -207,9 +215,10 @@ function StageEditorContent({
       active = false
       stop()
     }
-  }, [studio.ready, sceneUrl, session, state, onReload])
+  }, [studio.ready, sceneUrl, session, state, onReload, switching])
 
   useEffect(() => {
+    if (locked) return
     registerModelPicker((props) => (
       <DreamLoomModelPicker
         {...props}
@@ -220,7 +229,7 @@ function StageEditorContent({
       />
     ))
     return unregisterModelPicker
-  }, [studio.api])
+  }, [studio.api, locked])
 
   const locale = studioLocale(i18n.resolvedLanguage ?? i18n.language)
   useEffect(() => {
@@ -233,18 +242,16 @@ function StageEditorContent({
   }, [portalContainer, scene.id, studio.ready])
 
   useEffect(() => {
-    if (!studio.ready || !studio.api || !scene.state || scene.coverVersion) return
+    if (locked || !studio.ready || !studio.api || !scene.state || scene.coverVersion) return
     let active = true
     void studio.api.ready.then(() => {
       if (active && session.revision() === scene.revision) cover.saved(scene.state, scene.revision)
     }).catch(() => {})
     return () => { active = false }
-  }, [cover, scene, session, studio.ready, studio.api])
-
-  studioRef.current = studio
+  }, [cover, scene, session, studio.ready, studio.api, locked])
 
   useEffect(() => {
-    if (window.dreamloomCamera || !studio.ready) return
+    if (locked || window.dreamloomCamera || !studio.ready) return
     let mounted = true
     let stopGuard: (() => void) | undefined
     let detach: (() => void) | undefined
@@ -286,7 +293,7 @@ function StageEditorContent({
       detach?.()
       renderer.dispose()
     }
-  }, [studio.ready, studio.api, scene.dramaId, scene.id, scene.name, i18n])
+  }, [studio.ready, studio.api, scene.dramaId, scene.id, scene.name, i18n, locked])
 
   useLayoutEffect(() => onLoadingChange?.(!studio.ready), [onLoadingChange, studio.ready])
 
@@ -309,15 +316,18 @@ function StageEditorContent({
           )}
         </div>
       )}
-      <section className="stage-editor-canvas h-full" aria-label={t('stage.editor.canvasAria')}>
+      {bar}
+      <section className="stage-editor-canvas flex-1" aria-label={t('stage.editor.canvasAria')}>
         {studio.ready && <WorkbenchViewport {...studio.sceneProps}
           headerActions={<>
-            {!agentEditing && <StageCoverActions cover={cover} />}
-            <RetargetAnimationDialog disabled={agentEditing} />
+            {toggleButton}
+            {!locked && !agentEditing && <StageCoverActions cover={cover} />}
+            {!locked && <RetargetAnimationDialog disabled={agentEditing} />}
           </>}
           {...(studio.sceneProps.onCloseScene && {
           onCloseScene: () => {
             if (agentLock.current) toast.info(t('stage.editor.agentEditing'))
+            else if (blocked) toast.info(t('stage.editor.share.finish'))
             else studio.sceneProps.onCloseScene?.()
           },
         })} />}

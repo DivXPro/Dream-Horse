@@ -6,6 +6,7 @@
       "@workbench-runtime": ["./node_modules/@dreamerbird/workbench/dist/runtime"],
       "@camera-sdk/*": ["./node_modules/@dreamerbird/workbench/dist/scene/*"],
       "@/*": ["./src/*"],
+      "@dreamloom/script-core/p3": ["../../packages/script-core/src/p3.ts"],
       "@dreamloom/script-core/camera-agent": ["../../packages/script-core/src/camera-agent.ts"],
       "@dreamloom/script-core": ["../../packages/script-core/src/index.ts"],
       "@dreamloom/script-react": ["../../packages/script-react/src/index.ts"],

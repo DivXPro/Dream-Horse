@@ -65,7 +65,7 @@ export function createBrowserCamera() {
       const tenant = requireTenant(request)
       if (tenant.role !== 'viewer' && tenant.principal.actorType === 'user') return editorFor(request, scope)?.bind(lifetime)
     },
-    register(app: FastifyInstance, readScene: (dramaId: string, sceneId: string) => Promise<unknown>) {
+    register(app: FastifyInstance, readScene: (dramaId: string, sceneId: string) => Promise<{ collaboration: boolean } | undefined>) {
       const url = '/api/dramas/:dramaId/stage-agent'
       type Params = { dramaId: string }
       app.get<{ Params: Params }>(url, {
@@ -120,18 +120,18 @@ export function createBrowserCamera() {
             const abort = signal && lifetime ? AbortSignal.any([signal, lifetime]) : signal ?? lifetime
             if (abort?.aborted) throw new CameraAgentError('ABORTED')
             if (!available(id) || !supportsEditorCommand(command)) throw new CameraAgentError('EDITOR_UNAVAILABLE')
-            if (command.type === 'openStage' && !await readScene(dramaId, command.sceneId)) {
-              throw new CameraAgentError('SCENE_NOT_FOUND')
-            }
+            const target = command.type === 'openStage' ? command.sceneId : boundSceneId
+            if (!target) throw new CameraAgentError('SCENE_NOT_OPEN')
+            if (command.sceneId !== undefined && command.sceneId !== target) throw new CameraAgentError('SCENE_MISMATCH')
+            const scene = await readScene(dramaId, target)
+            if (!scene) throw new CameraAgentError('SCENE_NOT_FOUND')
+            if (scene.collaboration) throw new CameraAgentError('EDITOR_UNAVAILABLE')
             if (abort?.aborted) throw new CameraAgentError('ABORTED')
             if (!available(id) || [...pending.values()].some(({ command }) => command.type === 'openStage') ||
                 (command.type === 'openStage' && pending.size > 0)) throw new CameraAgentError('EDITOR_UNAVAILABLE')
             if (editor.sceneId !== boundSceneId && (command.type !== 'openStage' || editor.sceneId !== command.sceneId)) {
               throw new CameraAgentError('SCENE_MISMATCH')
             }
-            const target = command.type === 'openStage' ? command.sceneId : boundSceneId
-            if (!target) throw new CameraAgentError('SCENE_NOT_OPEN')
-            if (command.sceneId !== undefined && command.sceneId !== target) throw new CameraAgentError('SCENE_MISMATCH')
             if (id && !takeover) {
               takeover = { id, release }
               lifetime?.addEventListener('abort', release, { once: true })

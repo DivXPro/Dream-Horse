@@ -39,6 +39,8 @@ const camera = vi.hoisted(() => {
     themeAtBoot: null as string | null,
     history: [] as StudioConfig[],
     flushState: vi.fn(),
+    setReadOnly: vi.fn(async () => {}),
+    applySceneState: vi.fn(),
     hasTemporaryChanges: vi.fn(),
     dispose: vi.fn(),
     reset: vi.fn(),
@@ -48,9 +50,10 @@ const camera = vi.hoisted(() => {
 })
 
 vi.mock('@dreamerbird/workbench', () => ({
-  WorkbenchViewport: ({ project, onCloseScene }: Pick<WorkbenchViewportProps, 'onCloseScene'> & { project: { id: string } }) => (
+  WorkbenchViewport: ({ project, onCloseScene, headerActions }: Pick<WorkbenchViewportProps, 'onCloseScene' | 'headerActions'> & { project: { id: string } }) => (
     <div data-testid="camera-scene">
       {project.id}
+      {headerActions}
       {onCloseScene && <button onClick={onCloseScene}>退出场景</button>}
     </div>
   ),
@@ -68,6 +71,8 @@ vi.mock('@dreamerbird/workbench', () => ({
         onCloseScene: config.onSceneClosed && (() => config.onSceneClosed?.({ projectId: config.project })),
       },
       flushState: camera.flushState,
+      setReadOnly: camera.setReadOnly,
+      applySceneState: camera.applySceneState,
       hasTemporaryChanges: camera.hasTemporaryChanges,
     }
   },
@@ -708,4 +713,89 @@ test('failed scene-exit flush blocks publish but does not block the next scene b
     view.unmount()
     errorSpy.mockRestore()
   }
+})
+
+function sharedScene(revision: number, x: number, canEdit = true) {
+  const position = { x, y: 1, z: 2 }
+  const modelingDocument = JSON.stringify({
+    schema: 1, semantics: 'solid-v1', unit: 'm', up: 'Y', pivot: [0, 0, 0],
+    base: { id: 'box', kind: 'box', size: ['width', 'height', 'depth'].map(bind => ({ bind })), anchor: 'bottomCenter' },
+    modifiers: [], slots: [{ id: 'body', label: 'Body' }],
+  })
+  const byObject = {
+    Placements: { list: JSON.stringify([{ key: 'Box', position, procedural: { schema: 1, uid: 'box' } }]) },
+    Box: { modelingDocument },
+  }
+  const state = { definitionVersion: '0.4.0', revisionHistory: [], sheetsById: { Scene: { staticOverrides: { byObject } } } }
+  const scene = { ...scenes.scene_A!, revision, state }
+  return Response.json({ scene, collaboration: true, canEdit }, { headers: { etag: `"${revision}"` } })
+}
+
+test('viewers follow shared updates without controls to move objects or switch modes', async () => {
+  fetchScene.mockResolvedValueOnce(sharedScene(2, 0, false))
+  render(editor('scene_A'))
+  const x = await screen.findByTestId('stage-share-x')
+  expect(x).toBeDisabled()
+  expect(screen.getByTestId('stage-share-move')).toBeDisabled()
+  expect(screen.getByTestId('stage-share-toggle')).toBeDisabled()
+  fetchScene.mockResolvedValueOnce(sharedScene(3, 4, false))
+  act(() => sockets[0]!.notify(3))
+  await waitFor(() => expect(x).toHaveValue(4))
+  expect(x).toBeDisabled()
+  expect(camera.applySceneState).toHaveBeenCalledTimes(1)
+})
+
+test('shared scenes lock Workbench, keep stale inputs until discard and apply remote state in place', async () => {
+  fetchScene.mockResolvedValueOnce(sharedScene(2, 0))
+  render(editor('scene_A'))
+  const x = await screen.findByTestId('stage-share-x')
+  const status = screen.getByTestId('stage-share-status')
+  expect(camera.setReadOnly).toHaveBeenCalledWith(true)
+  expect(camera.boot!.state.onStateChange).toBeUndefined()
+  expect(screen.getByTestId('stage-share-uid')).toHaveTextContent('Box')
+  fireEvent.change(x, { target: { value: '9' } })
+  expect(screen.getByTestId('stage-share-toggle')).toBeDisabled()
+  fetchScene.mockResolvedValueOnce(sharedScene(3, 4))
+  act(() => sockets[0]!.notify(3))
+  await waitFor(() => expect(status).toHaveAttribute('data-phase', 'pending'))
+  expect(x).toHaveValue(9)
+  expect(camera.applySceneState).not.toHaveBeenCalled()
+
+  fetchScene.mockResolvedValueOnce(new Response(null, { status: 412 }))
+  fireEvent.click(screen.getByTestId('stage-share-move'))
+  await waitFor(() => expect(status).toHaveAttribute('data-phase', 'conflict'))
+  const [url, move] = fetchScene.mock.lastCall!
+  expect(url).toBe('/api/dramas/w1/scenes3d/scene_A/moves')
+  expect(new Headers(move?.headers).get('If-Match')).toBe('"2"')
+  expect(JSON.parse(String(move?.body))).toMatchObject({ uid: 'box', position: [9, 1, 2] })
+  expect(x).toHaveValue(9)
+  expect(x).toBeDisabled()
+
+  fetchScene.mockResolvedValueOnce(sharedScene(3, 4))
+  fireEvent.click(screen.getByTestId('stage-share-discard'))
+  await waitFor(() => expect(x).toHaveValue(4))
+  expect(status).toHaveAttribute('data-revision', '3')
+  expect(camera.applySceneState).toHaveBeenCalledTimes(1)
+  expect(camera.history).toHaveLength(1)
+  expect(screen.getByTestId('stage-share-toggle')).toBeEnabled()
+})
+
+test('enabling and disabling collaboration use the current revision and restore normal saves', async () => {
+  render(editor('scene_A'))
+  const toggle = await screen.findByTestId('stage-share-toggle')
+  camera.hasTemporaryChanges.mockReturnValue(true)
+  fireEvent.click(toggle)
+  expect(camera.setReadOnly).not.toHaveBeenCalled()
+  camera.hasTemporaryChanges.mockReturnValue(false)
+  fetchScene.mockResolvedValueOnce(Response.json({ revision: 2 })).mockResolvedValueOnce(sharedScene(2, 0))
+  fireEvent.click(toggle)
+  await screen.findByTestId('stage-share-status')
+  fetchScene.mockResolvedValueOnce(Response.json({ revision: 3 }))
+    .mockResolvedValueOnce(sceneResponse({ ...scenes.scene_A!, revision: 3 }))
+  fireEvent.click(screen.getByTestId('stage-share-toggle'))
+  await waitFor(() => expect(camera.history).toHaveLength(3))
+  expect(camera.boot!.state.onStateChange).toBeTypeOf('function')
+  expect(fetchScene.mock.calls.filter(([url]) => String(url).endsWith('/collaboration'))
+    .map(([, request]) => [new Headers(request?.headers).get('If-Match'), request?.body]))
+    .toEqual([['"1"', '{"enabled":true}'], ['"2"', '{"enabled":false}']])
 })

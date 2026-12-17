@@ -91,6 +91,10 @@ export default defineConfig({
     dedupe: ['react', 'react-dom', 'three', '@react-three/fiber', '@dreamerbird/core'],
     alias: [
       {
+        find: '@dreamloom/script-core/p3',
+        replacement: fileURLToPath(new URL('../../packages/script-core/src/p3.ts', import.meta.url)),
+      },
+      {
         find: '@dreamloom/script-core/camera-agent',
         replacement: fileURLToPath(new URL('../../packages/script-core/src/camera-agent.ts', import.meta.url)),
       },

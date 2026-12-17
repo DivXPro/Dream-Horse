@@ -26,6 +26,11 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./p3": {
+      "development": "./src/p3.ts",
+      "types": "./dist/p3.d.ts",
+      "import": "./dist/p3.js"
+    },
     "./camera-agent": {
       "development": "./src/camera-agent.ts",
       "types": "./dist/camera-agent.d.ts",
@@ -37,7 +42,7 @@
   ],
   "sideEffects": false,
   "scripts": {
-    "build": "tsup src/index.ts src/camera-agent.ts --format esm --dts",
+    "build": "tsup src/index.ts src/camera-agent.ts src/p3.ts --format esm --dts",
     "test": "vitest run --root ../.. --project script-core",
     "lint": "tsc --noEmit"
   },

@@ -363,6 +363,7 @@ describe('load_agent_skill', () => {
       skillId, path: 'SKILL.md', references: expect.arrayContaining(Object.keys(references)),
     })
     expect(main.content).toContain('camera-studio-character-posing')
+    expect(main.content).toContain('不要接管编辑器')
     expect(main.content).toContain('先图后 3D')
     expect(main.content).toContain('先 3D 后图')
     expect(main.content).toContain('referenceAssetIds')
@@ -394,6 +395,7 @@ describe('load_agent_skill', () => {
     const realDir = defaultAgentSkillsDir()
     const skillId = 'camera-studio-character-posing'
     const skill = await callSkillTool(realDir, { skillId })
+    expect(skill.content).toContain('不要接管编辑器')
     expect(discoverAgentSkills(realDir)).toContainEqual({
       id: skillId, group: 'system', version: skill.version, description: expect.stringContaining('人体姿势'),
     })

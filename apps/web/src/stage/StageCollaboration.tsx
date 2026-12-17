@@ -1,0 +1,209 @@
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { Users } from '@phosphor-icons/react'
+import type { WorkbenchHandle } from '@dreamerbird/workbench'
+import { createRemoteScene, type RemoteScene, type RemoteStatus } from '@dreamloom/script-core/p3'
+import { toast } from 'sonner'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { useTranslation } from '@/i18n'
+import { guardDesktopStageNavigation } from './desktopNavigation.js'
+import { loadStageSceneSession, setSceneCollaboration, watchStageScene, type StageSceneSession } from './sceneSync.js'
+
+type LocalDraft = { uid: string; revision: number; fields: string[] }
+
+type Props = {
+  sceneUrl: string
+  session: StageSceneSession
+  studio: RefObject<WorkbenchHandle | null>
+  ready: boolean
+  disabled: boolean
+  onReload(session: StageSceneSession): void
+}
+
+export function useStageCollaboration({ sceneUrl, session, studio, ready, disabled, onReload }: Props) {
+  const { t } = useTranslation()
+  const shared = !!session.collaboration
+  const viewer = session.canEdit === false
+  const client = useRef<RemoteScene | null>(null)
+  const editing = useRef(false)
+  const [input, setInput] = useState<LocalDraft | null>(null)
+  const [status, setStatus] = useState<RemoteStatus>()
+  const [switching, setSwitching] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const dirty = !!input || !!status?.draft || status?.phase === 'saving'
+  const blocked = dirty || switching
+
+  useLayoutEffect(() => {
+    const editor = studio.current
+    if ((!shared && !viewer) || !ready || !editor) return
+    let active = true
+    let stop: (() => void) | undefined
+    // Workbench locks synchronously and finishes flushing before resolving.
+    // Keep it locked for the entire lifetime of the shared session.
+    void editor.setReadOnly(true).then(() => {
+      if (!active || !shared) return
+      const remote = createRemoteScene({
+        url: sceneUrl,
+        initial: { state: session.scene.state, revision: session.scene.revision },
+        isBusy: () => editing.current || editor.hasTemporaryChanges(),
+        apply: (content) => editor.applySceneState(content),
+        onChange: setStatus,
+      })
+      client.current = remote
+      setStatus(remote.status())
+      stop = watchStageScene(sceneUrl, (revision) => {
+        if (revision > remote.status().revision) void remote.refresh()
+      }, () => void remote.refresh())
+    }).catch(() => { if (active) setFailed(true) })
+    return () => {
+      active = false
+      stop?.()
+      client.current?.close()
+      client.current = null
+    }
+  }, [ready, studio, shared, viewer, sceneUrl, session])
+
+  useEffect(() => {
+    if (!blocked) return
+    return guardDesktopStageNavigation(async () => {
+      toast.info(t('stage.editor.share.finish'))
+      throw new Error('Scene changes pending')
+    })
+  }, [blocked, t])
+
+  useEffect(() => {
+    if (status?.phase !== 'disabled' || blocked) return
+    let active = true
+    void loadStageSceneSession(sceneUrl).then(
+      (latest) => { if (active) onReload(latest) },
+      () => { if (active) setFailed(true) },
+    )
+    return () => { active = false }
+  }, [blocked, status?.phase, sceneUrl, onReload])
+
+  const toggleDisabled = viewer || disabled || blocked || (shared && status?.phase !== 'ready')
+
+  async function toggle() {
+    const editor = studio.current
+    if (!editor || toggleDisabled) return
+    if (editor.hasTemporaryChanges()) {
+      toast.info(t('stage.editor.share.finish'))
+      return
+    }
+    setSwitching(true)
+    try {
+      if (!shared) await editor.setReadOnly(true)
+      if (editor.hasTemporaryChanges() || session.state.hasUnsavedChanges()) throw new Error('Scene edits pending')
+      const latest = await setSceneCollaboration(sceneUrl, status?.revision ?? session.revision(), !shared)
+      onReload(latest)
+    } catch {
+      if (!shared) await editor.setReadOnly(false).catch(() => {})
+      toast.error(t('stage.operationFailed'))
+      setSwitching(false)
+      void client.current?.refresh()
+    }
+  }
+
+  const label = t(shared ? 'stage.editor.share.stop' : 'stage.editor.share.start')
+  const toggleButton = (
+    <Tooltip delay={150}>
+      <TooltipTrigger render={
+        <Button type="button" size="icon-sm" variant="ghost" className="cs-toolbar-button" aria-label={label} aria-pressed={shared}
+          data-testid="stage-share-toggle" disabled={toggleDisabled} onClick={() => void toggle()} />
+      }>
+        <Users size={18} weight={shared ? 'fill' : 'regular'} />
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  )
+
+  const bar = failed ? (
+    <div className="flex items-center justify-center gap-2 p-1 text-xs" role="alert">
+      {t('stage.editor.loadFailed')}
+      <Button size="sm" onClick={() => location.reload()}>{t('stage.editor.reload')}</Button>
+    </div>
+  ) : status && client.current ? (
+    <PositionBar status={status} remote={client.current} disabled={switching || viewer} input={input}
+      edit={(next) => {
+        editing.current = !!next
+        setInput(next)
+      }} />
+  ) : null
+
+  return { bar, toggleButton, blocked, switching }
+}
+
+function PositionBar({ status, remote, disabled, input, edit }: {
+  status: RemoteStatus
+  remote: RemoteScene
+  disabled: boolean
+  input: LocalDraft | null
+  edit(next: LocalDraft | null): void
+}) {
+  const { t } = useTranslation()
+  const [uid, setUid] = useState('')
+  const { phase, revision, targets, draft } = status
+  const target = draft ?? targets.find((item) => item.uid === uid) ?? targets[0]
+  const fields = input?.fields ?? target?.position.map(String)
+  const editable = !draft && !disabled && (phase === 'ready' || phase === 'pending')
+  const valid = input?.fields.every((v) => v !== '' && Number.isFinite(Number(v)))
+  const showRetry = phase === 'offline' || (phase === 'rejected' && !draft)
+  const showDiscard = (input || draft) && phase !== 'saving'
+
+  function submit() {
+    if (!input || !valid || !editable) return
+    // The SDK keeps the submitted coordinates until acknowledged or discarded.
+    const [x, y, z] = input.fields
+    void remote.move(input.uid, [Number(x), Number(y), Number(z)], input.revision)
+    if (remote.status().draft) edit(null)
+  }
+
+  return (
+    <form className="flex flex-wrap items-center justify-center gap-2 border-b bg-card px-3 py-1.5 text-xs"
+      onKeyDown={(event) => event.stopPropagation()}
+      onSubmit={(event) => { event.preventDefault(); submit() }}>
+      <span role="status" data-testid="stage-share-status" data-phase={phase} data-revision={revision}>
+        {t(`stage.editor.share.${phase}`)} · v{revision}
+      </span>
+      {target && fields ? (
+        <>
+          <Select value={target.uid} disabled={!!input || !editable} onValueChange={(value) => setUid(value ?? '')}
+            items={targets.map((item) => ({ value: item.uid, label: item.name ?? item.uid }))}>
+            <SelectTrigger size="sm" className="max-w-44 text-xs" aria-label={t('stage.editor.share.target')}
+              data-testid="stage-share-uid" data-uid={target.uid}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {targets.map((item) => <SelectItem key={item.uid} value={item.uid}>{item.name ?? item.uid}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          {['X', 'Y', 'Z'].map((axis, index) => (
+            <label key={axis} className="flex items-center gap-1">
+              {axis}
+              <Input type="number" step="any" required className="h-7 w-20 px-1.5 tabular-nums md:text-xs"
+                data-testid={`stage-share-${axis.toLowerCase()}`} value={fields[index]} disabled={!editable}
+                onChange={(event) => edit({
+                  uid: input?.uid ?? target.uid,
+                  revision: input?.revision ?? revision,
+                  fields: fields.map((v, i) => i === index ? event.target.value : v),
+                })} />
+            </label>
+          ))}
+          <Button size="sm" type="submit" data-testid="stage-share-move" disabled={!valid || !editable}>
+            {t('stage.editor.share.move')}
+          </Button>
+        </>
+      ) : <span>{t('stage.editor.share.empty')}</span>}
+      {showRetry && (
+        <Button size="sm" variant="outline" type="button" data-testid="stage-share-retry"
+          onClick={() => void remote.retry()}>{t('common.retry')}</Button>
+      )}
+      {showDiscard && (
+        <Button size="sm" variant="outline" type="button" data-testid="stage-share-discard"
+          onClick={() => { edit(null); void remote.discard() }}>{t('stage.editor.share.discard')}</Button>
+      )}
+    </form>
+  )
+}

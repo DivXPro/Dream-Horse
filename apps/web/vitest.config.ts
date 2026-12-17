@@ -8,6 +8,9 @@ export default defineConfig({
       '@workbench-runtime': fileURLToPath(new URL('./node_modules/@dreamerbird/workbench/dist/runtime.js', import.meta.url)),
       '@camera-sdk': fileURLToPath(new URL('./node_modules/@dreamerbird/workbench/dist/scene', import.meta.url)),
       '@': fileURLToPath(new URL('./src', import.meta.url)),
+      '@dreamloom/script-core/p3': fileURLToPath(
+        new URL('../../packages/script-core/src/p3.ts', import.meta.url),
+      ),
       '@dreamloom/script-core/camera-agent': fileURLToPath(
         new URL('../../packages/script-core/src/camera-agent.ts', import.meta.url),
       ),

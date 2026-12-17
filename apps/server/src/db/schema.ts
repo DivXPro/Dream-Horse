@@ -573,6 +573,7 @@ export const scene3dScenes = sqliteTable(
     coverVersion: text('coverVersion'),
     coverLocked: integer('coverLocked', { mode: 'boolean' }).notNull().default(false),
     coverJpeg: text('coverJpeg'),
+    collaboration: integer('collaboration', { mode: 'boolean' }).notNull().default(false),
     stateJson: text('stateJson', { mode: 'json' }),
     stateVersion: integer('stateVersion').notNull().default(1),
     blobRefsJson: text('blobRefsJson', { mode: 'json' })

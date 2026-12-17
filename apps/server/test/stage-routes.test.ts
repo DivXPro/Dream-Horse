@@ -1,11 +1,12 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
 import type { FastifyInstance } from 'fastify'
 import { buildServer } from '../src/server.js'
-import { scene3dLibraryEntries, scene3dSceneLibraryEntries } from '../src/db/schema.js'
+import { LOCAL_USER_ID } from '../src/identity.js'
+import { dramaMembers, scene3dLibraryEntries, scene3dSceneLibraryEntries } from '../src/db/schema.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import { registerTestDramas } from './fixtures/register-dramas.js'
 
@@ -16,6 +17,11 @@ beforeAll(async () => {
   assetsDir = mkdtempSync(join(tmpdir(), 'dreamloom-test-stage-'))
   app = await buildServer({
     dbPath: ':memory:',
+    principalProvider: {
+      async resolve(request) {
+        return { userId: String(request.headers['x-test-user'] ?? LOCAL_USER_ID), actorType: 'user', scopes: [] }
+      },
+    },
     assetStorage: createLocalObjectStorage(assetsDir),
   })
   await registerTestDramas(app, ['w1', 'w2', 'w-crud', 'w-names'])
@@ -351,4 +357,148 @@ test('lists published scenes through the global catalog without registering a gl
       dramaId: 'global',
     }),
   ])
+})
+
+async function collaborativeScene() {
+  const scene = await createScene('w1', '协作')
+  const url = `/api/dramas/w1/scenes3d/${scene.id}`
+  const origin = { x: 0, y: 0, z: 0 }
+  const modelingDocument = JSON.stringify({
+    schema: 1, semantics: 'solid-v1', unit: 'm', up: 'Y', pivot: [0, 0, 0],
+    base: { id: 'box', kind: 'box', size: ['width', 'height', 'depth'].map(bind => ({ bind })), anchor: 'bottomCenter' },
+    modifiers: [], slots: [{ id: 'body', label: 'Body' }],
+  })
+  const byObject = {
+    Placements: { list: JSON.stringify([{ key: 'Box', position: origin, procedural: { schema: 1, uid: 'box' } }]) },
+    Box: { position: origin, modelingDocument },
+  }
+  const state = { definitionVersion: '0.4.0', revisionHistory: [], sheetsById: { Scene: { staticOverrides: { byObject } } } }
+  const seed = await app.inject({ method: 'PUT', url, payload: { name: '协作', state, expectedRevision: 1 } })
+  expect(seed.statusCode).toBe(200)
+  const toggle = (revision: number, enabled: boolean, userId = LOCAL_USER_ID) => app.inject({
+    method: 'POST', url: `${url}/collaboration`,
+    headers: { 'if-match': `"${revision}"`, 'x-test-user': userId },
+    payload: { enabled },
+  })
+  const move = (key: string, revision: number, x: number, userId = LOCAL_USER_ID, sessionId = 'session-a') =>
+    app.inject({
+      method: 'POST', url: `${url}/moves`,
+      headers: { 'if-match': `"${revision}"`, 'idempotency-key': key, 'x-test-user': userId },
+      payload: { sessionId, uid: 'box', position: [x, 0, 0] },
+    })
+  expect((await app.inject({ method: 'GET', url })).json().collaboration).toBe(false)
+  expect((await toggle(2, true)).json().revision).toBe(3)
+  return { url, state, toggle, move }
+}
+
+test('P3 | only a validated move can modify a shared scene, retries retain the original receipt', async () => {
+  const { url, state, toggle, move } = await collaborativeScene()
+  const raced = await Promise.all([move('a', 3, 1), move('b', 3, 2)])
+  expect(raced.map(r => r.statusCode).sort()).toEqual([200, 412])
+  const [key, x] = raced[0].statusCode === 200 ? ['a', 1] as const : ['b', 2] as const
+  expect((await move(key, 3, x)).json().revision).toBe(4)
+  expect((await move(key, 3, 9)).statusCode).toBe(409)
+  expect((await app.inject({ method: 'HEAD', url })).headers.etag).toBe('"4"')
+  const headers = { 'if-match': '"4"', 'idempotency-key': 'test' }
+  expect((await app.inject({
+    method: 'POST', url: `${url}/moves`, headers, payload: { sessionId: 's', uid: 'missing', position: [0, 1, 2] },
+  })).statusCode).toBe(422)
+  expect((await app.inject({
+    method: 'PUT', url, payload: { name: '协作', state, expectedRevision: 4 },
+  })).statusCode).toBe(409)
+  expect((await app.inject({
+    method: 'PATCH', url, headers: { ...headers, 'content-type': 'application/json-patch+json' },
+    payload: JSON.stringify([{ op: 'replace', path: '', value: {} }]),
+  })).statusCode).toBe(409)
+  expect((await app.inject({
+    method: 'POST', url: `${url.replace('/w1/', '/w2/')}/moves`, headers,
+    payload: { sessionId: 's', uid: 'box', position: [0, 1, 2] },
+  })).statusCode).toBe(404)
+  const copy = await app.inject({ method: 'POST', url: `${url}/duplicate`, payload: { name: 'copy' } })
+  expect(copy.statusCode).toBe(201)
+  expect((await app.inject(`/api/dramas/w1/scenes3d/${copy.json().scene.id}`)).json().collaboration).toBe(false)
+  expect((await toggle(3, false)).statusCode).toBe(412)
+  expect((await toggle(4, false)).json().revision).toBe(5)
+  expect((await move('disabled', 5, x)).statusCode).toBe(409)
+  expect((await move(key, 3, x)).json().revision).toBe(4)
+  const current = (await app.inject(url)).json()
+  expect(current.collaboration).toBe(false)
+  expect(current.scene.revision).toBe(5)
+  expect(current.scene.state.sheetsById.Scene.staticOverrides.byObject.Box.position).toEqual({ x, y: 0, z: 0 })
+})
+
+test('P3 | receipts are scoped by principal and session, revoked clients lose access to events and retries', async () => {
+  const { url, move, toggle } = await collaborativeScene()
+  const userId = 'second-editor'
+  const headers = { 'x-test-user': userId }
+  await app.db.insert(dramaMembers).values({ dramaId: 'w1', userId, role: 'editor', createdAt: 1 })
+  const revisions: number[] = []
+  const socket = await app.injectWS(`${url}/events`, { headers }, {
+    onInit(client) {
+      client.on('message', (data: Buffer) => revisions.push(JSON.parse(String(data)).revision))
+    },
+  })
+  try {
+    await vi.waitFor(() => expect(revisions).toEqual([3]))
+    const retries = await Promise.all([move('same', 3, 1), move('same', 3, 1)])
+    expect(retries.map(response => response.json().revision)).toEqual([4, 4])
+    expect((await move('same', 4, 2, userId)).json().revision).toBe(5)
+    expect((await move('same', 5, 3, userId, 'session-b')).json().revision).toBe(6)
+    expect((await move('same', 4, 2, userId)).json().revision).toBe(5)
+    expect((await move('undo', 5, 1, userId)).statusCode).toBe(412)
+    await vi.waitFor(() => expect(revisions).toEqual([3, 4, 5, 6]))
+    await app.db.update(dramaMembers).set({ role: 'viewer' }).where(eq(dramaMembers.userId, userId))
+    expect((await app.inject({ method: 'GET', url, headers })).json().canEdit).toBe(false)
+    expect((await move('same', 4, 2, userId)).statusCode).toBe(403)
+    expect((await toggle(6, false, userId)).statusCode).toBe(403)
+    await app.db.delete(dramaMembers).where(eq(dramaMembers.userId, userId))
+    expect((await move('same', 4, 2, userId)).statusCode).toBe(404)
+    expect((await app.inject({ method: 'GET', url, headers })).statusCode).toBe(404)
+    await expect(app.injectWS(`${url}/events`, { headers })).rejects.toThrow('404')
+    const closed = new Promise<number>(resolve => socket.once('close', resolve))
+    expect((await toggle(6, false)).statusCode).toBe(200)
+    expect(await closed).toBe(1008)
+    expect(revisions).toEqual([3, 4, 5, 6])
+  } finally {
+    socket.terminate()
+  }
+})
+
+test('P3 | a simultaneous move and mode transition cannot both advance the same revision', async () => {
+  const { url, toggle, move } = await collaborativeScene()
+  const [disabled, moved] = await Promise.all([toggle(3, false), move('race', 3, 2)])
+  expect([disabled, moved].filter(r => r.statusCode === 200)).toHaveLength(1)
+  const current = (await app.inject(url)).json()
+  expect(current.scene.revision).toBe(4)
+  expect(current.collaboration).toBe(moved.statusCode === 200)
+  const { Box } = current.scene.state.sheetsById.Scene.staticOverrides.byObject
+  expect(Box.position.x).toBe(current.collaboration ? 2 : 0)
+  if (current.collaboration) {
+    expect(disabled.statusCode).toBe(412)
+    expect((await toggle(4, false)).statusCode).toBe(200)
+  } else {
+    expect([409, 412]).toContain(moved.statusCode)
+  }
+  // An editor that never saw either transition still cannot overwrite the result.
+  expect((await app.inject({
+    method: 'PUT', url, payload: { name: 'old', expectedRevision: 2, state: {} },
+  })).statusCode).toBe(409)
+})
+
+test('P3 | deletion is atomic with enabling collaboration and allowed again after disabling', async () => {
+  const { url, toggle } = await collaborativeScene()
+  const remove = () => app.inject({ method: 'DELETE', url })
+  expect((await remove()).statusCode).toBe(409)
+  expect((await toggle(3, false)).statusCode).toBe(200)
+  const [enabled, deleted] = await Promise.all([toggle(4, true), remove()])
+  if (enabled.statusCode === 200) {
+    expect(deleted.statusCode).toBe(409)
+    expect((await app.inject(url)).json().collaboration).toBe(true)
+    expect((await toggle(5, false)).statusCode).toBe(200)
+    expect((await remove()).statusCode).toBe(204)
+  } else {
+    expect(enabled.statusCode).toBe(404)
+    expect(deleted.statusCode).toBe(204)
+  }
+  expect((await app.inject(url)).statusCode).toBe(404)
 })
