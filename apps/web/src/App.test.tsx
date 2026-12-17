@@ -456,10 +456,12 @@ test('媒体集通过平铺目录打开套图并切换预览', async () => {
     const singleAsset = await screen.findByRole('button', { name: '港口雨巷' })
     expect(singleAsset.closest('.grid')).toHaveClass(
       'grid',
-      '[grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr))]',
+      '[grid-template-columns:repeat(auto-fill,minmax(min(100%,15rem),1fr))]',
     )
     fireEvent.click(screen.getByRole('button', { name: '目录' }))
-    fireEvent.click(screen.getByRole('button', { name: /场景与道具/ }))
+    const directory = screen.getByRole('button', { name: /场景与道具/ })
+    expect(directory.closest('.grid')).toHaveClass('[grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr))]')
+    fireEvent.click(directory)
     expect(screen.getByRole('heading', { name: '场景与道具' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '港口雨巷' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /旧车站$/ }))

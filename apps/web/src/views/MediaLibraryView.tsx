@@ -14,7 +14,9 @@ import type { MediaDeletionResult, MediaDirectory, MediaEntry } from '../media-l
 import { MediaDirectoryDialog } from '../media-library/MediaDirectoryDialog.js'
 import { MediaEntriesDeleteDialog } from '../media-library/MediaEntriesDeleteDialog.js'
 
-const gridClass = 'grid gap-x-4 gap-y-6 [grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr))]'
+const gridClass = 'grid gap-x-4 gap-y-6'
+const assetGridClass = cn(gridClass, '[grid-template-columns:repeat(auto-fill,minmax(min(100%,15rem),1fr))]')
+const directoryGridClass = cn(gridClass, '[grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr))]')
 const cardClass = 'group min-w-0 rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring'
 const assetCoverClass = 'relative block aspect-[4/3] w-full overflow-hidden rounded-xl bg-muted'
 const directoryCoverClass = 'grid aspect-[4/3] w-full overflow-hidden rounded-xl bg-muted'
@@ -32,7 +34,7 @@ function MediaCatalogLoading({ directories }: { directories: boolean }) {
     <CatalogLoading
       label={t('media.library.loading')}
       listLabel={t(directories ? 'media.library.directories' : 'media.library.allAssets')}
-      className={gridClass}
+      className={directories ? directoryGridClass : assetGridClass}
     >
       {['w-2/3', 'w-1/2', 'w-3/5', 'w-3/4'].map((titleWidth) => (
         <div key={titleWidth} aria-hidden="true" className="min-w-0 motion-safe:animate-pulse">
@@ -175,7 +177,8 @@ function MediaEntryCard({ entry, selected, onSelect, onPreview, onDelete }: {
   const { t } = useTranslation()
   const content = (
     <>
-      <span className={assetCoverClass}>
+      <span className={cn(assetCoverClass, selected && 'ring-2 ring-primary',
+        selected !== undefined && 'group-has-focus-visible:ring-2 group-has-focus-visible:ring-ring')}>
         <MediaCover entry={entry} className="size-full rounded-none" />
         {entry.members.length > 1 && (
           <span className="absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-md bg-background px-2 py-1 text-xs">
@@ -189,8 +192,7 @@ function MediaEntryCard({ entry, selected, onSelect, onPreview, onDelete }: {
 
   if (selected !== undefined) {
     return (
-      <label className={cn(cardClass, 'relative cursor-pointer has-focus-visible:ring-2 has-focus-visible:ring-ring',
-        selected && 'ring-2 ring-primary')}>
+      <label className={cn(cardClass, 'relative cursor-pointer')}>
         <input type="checkbox" checked={selected} onChange={onSelect}
           aria-label={t('media.library.selectEntry', { title: entry.title })}
           className="absolute top-2 right-2 z-10 size-5 cursor-pointer accent-primary" />
@@ -377,7 +379,7 @@ export function MediaLibraryView() {
         )}
         {loading && <MediaCatalogLoading directories={directoryList} />}
         {data && directoryList && (
-          <div className={gridClass}>
+          <div className={directoryGridClass}>
             {data.directories.map((item) => (
               <DirectoryCard key={item.id} directory={item} entries={entries.filter((entry) => entry.directoryIds.includes(item.id))}
                 onOpen={() => switchView('directories', item.id)} />
@@ -385,7 +387,7 @@ export function MediaLibraryView() {
           </div>
         )}
         {data && !directoryList && (visible.length ? (
-          <div className={gridClass}>
+          <div className={assetGridClass}>
             {visible.map((entry) => (
               <MediaEntryCard key={entry.id} entry={entry} selected={selection?.has(entry.id)}
                 onSelect={() => toggleSelection(entry.id)}
