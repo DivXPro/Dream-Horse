@@ -325,7 +325,7 @@ export function FlowNodeFrame({
                 }}
                 aria-label={t('production.nodes.agentMessage')}
                 placeholder={t('production.nodes.agentPlaceholder')}
-                className="h-7 min-w-0 flex-1 bg-background/70 text-xs placeholder:text-muted-foreground/50 focus-visible:border-input focus-visible:ring-0"
+                className="h-7 min-w-0 flex-1 bg-background/70 text-xs placeholder:text-muted-foreground/50 focus-visible:ring-0"
               />
               <Button
                 type="submit"

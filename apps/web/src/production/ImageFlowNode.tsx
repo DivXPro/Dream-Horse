@@ -732,7 +732,7 @@ export function ImageCard({
             size={titleTextUnits(nameDraft)}
             value={nameDraft}
             {...NO_SUGGESTIONS}
-            className="nodrag -mx-1 h-5 w-auto min-w-0 max-w-64 rounded-md border border-border/80 bg-muted/70! px-1 py-0 text-xs leading-4 font-normal text-foreground shadow-none [field-sizing:content] focus-visible:border-border focus-visible:ring-0 md:text-xs"
+            className="nodrag -mx-1 h-5 w-auto min-w-0 max-w-64 rounded-md border border-border/80 bg-muted/70! px-1 py-0 text-xs leading-4 font-normal text-foreground shadow-none [field-sizing:content] focus-visible:ring-0 md:text-xs"
             onChange={(event) => {
               nameDirty.current = true
               setNameDraft(event.target.value)
@@ -886,7 +886,7 @@ export function ImageCard({
                         disabled={busy}
                         aria-label={t('production.nodes.imagePrompt')}
                         placeholder={t('production.nodes.imagePromptPlaceholder')}
-                        className="nodrag nowheel max-h-20 min-h-8 resize-none overflow-y-auto border-0 bg-transparent! px-2.5 py-1.5 text-[13px] leading-5 text-white shadow-none placeholder:text-white/45 focus-visible:border-0 focus-visible:ring-0 disabled:opacity-70"
+                        className="nodrag nowheel max-h-20 min-h-8 resize-none overflow-y-auto border-0 bg-transparent! px-2.5 py-1.5 text-[13px] leading-5 text-white shadow-none placeholder:text-white/45 focus-visible:ring-0 disabled:opacity-70"
                         rows={1}
                         onWheelCapture={(event) => syncCanvasWheelScroll(event.currentTarget)}
                         onChange={(event) => updateDraft(event.target.value)}
@@ -981,7 +981,7 @@ export function ImageCard({
                       disabled={busy}
                       aria-label={t('production.nodes.imagePrompt')}
                       placeholder={t('production.nodes.imagePromptPlaceholder')}
-                      className="min-h-24 flex-1 resize-none rounded-none border-0 bg-transparent! px-3 pt-3 pb-4 text-sm leading-6 shadow-none placeholder:text-muted-foreground/55 focus-visible:border-0 focus-visible:ring-0"
+                      className="min-h-24 flex-1 resize-none rounded-none border-0 bg-transparent! px-3 pt-3 pb-4 text-sm leading-6 shadow-none placeholder:text-muted-foreground/55 focus-visible:ring-0"
                       onChange={(event) => updateDraft(event.target.value)}
                       onBlur={commitPrompt}
                       onKeyDown={(event) => {

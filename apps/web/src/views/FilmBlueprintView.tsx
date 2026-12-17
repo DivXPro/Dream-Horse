@@ -339,7 +339,7 @@ export function FilmBlueprintView({
                 placeholder={t('outline.film.loglinePlaceholder')}
                 onChange={(event) => setBlueprintField({ logline: event.target.value })}
                 onBlur={() => runOverviewSave()}
-                className="mt-1.5 w-full resize-y rounded-xl border border-input bg-background px-3 py-2.5 text-sm leading-6 text-foreground outline-none placeholder:text-muted-foreground/50 focus-visible:border-ring"
+                className="mt-1.5 w-full resize-y rounded-xl border border-input bg-background px-3 py-2.5 text-sm leading-6 text-foreground outline-none placeholder:text-muted-foreground/50"
               />
             </label>
             <label className="mt-4 block text-xs font-medium text-muted-foreground">
@@ -350,7 +350,7 @@ export function FilmBlueprintView({
                 placeholder={t('outline.film.synopsisPlaceholder')}
                 onChange={(event) => setBlueprintField({ synopsis: event.target.value })}
                 onBlur={() => runOverviewSave()}
-                className="mt-1.5 w-full resize-y rounded-xl border border-input bg-background px-3 py-2.5 text-sm leading-6 text-foreground outline-none placeholder:text-muted-foreground/50 focus-visible:border-ring"
+                className="mt-1.5 w-full resize-y rounded-xl border border-input bg-background px-3 py-2.5 text-sm leading-6 text-foreground outline-none placeholder:text-muted-foreground/50"
               />
             </label>
             <label className="mt-4 block text-xs font-medium text-muted-foreground">
@@ -366,7 +366,7 @@ export function FilmBlueprintView({
                   })
                 }}
                 onBlur={() => runOverviewSave()}
-                className="mt-1.5 h-8 w-28 rounded-lg border border-input bg-background px-2.5 text-sm text-foreground outline-none focus-visible:border-ring"
+                className="mt-1.5 h-8 w-28 rounded-lg border border-input bg-background px-2.5 text-sm text-foreground outline-none"
               />
             </label>
           </section>
@@ -434,14 +434,14 @@ export function FilmBlueprintView({
                                 {...NO_SUGGESTIONS}
                                 onChange={(event) => patchBeat(beat.id, { title: event.target.value })}
                                 onBlur={() => runBeatSave(beat.id)}
-                                className="min-w-40 flex-1 rounded-lg border border-transparent bg-transparent px-2 py-1 text-sm font-medium outline-none hover:border-border focus:border-ring"
+                                className="min-w-40 flex-1 rounded-lg border border-transparent bg-transparent px-2 py-1 text-sm font-medium outline-none hover:border-border"
                               />
                               <input
                                 aria-label={t('outline.film.actLabel')}
                                 value={beat.actLabel}
                                 onChange={(event) => patchBeat(beat.id, { actLabel: event.target.value })}
                                 onBlur={() => runBeatSave(beat.id)}
-                                className="w-24 rounded-lg border border-transparent bg-transparent px-2 py-1 text-xs text-muted-foreground outline-none hover:border-border focus:border-ring"
+                                className="w-24 rounded-lg border border-transparent bg-transparent px-2 py-1 text-xs text-muted-foreground outline-none hover:border-border"
                               />
                               <div className="flex items-center gap-1">
                                 <Button
@@ -484,7 +484,7 @@ export function FilmBlueprintView({
                                 placeholder={t('outline.film.beatSummaryPlaceholder')}
                                 onChange={(event) => patchBeat(beat.id, { summary: event.target.value })}
                                 onBlur={() => runBeatSave(beat.id)}
-                                className="resize-y rounded-xl border border-input bg-background px-3 py-2 text-sm leading-6 outline-none placeholder:text-muted-foreground/50 focus-visible:border-ring"
+                                className="resize-y rounded-xl border border-input bg-background px-3 py-2 text-sm leading-6 outline-none placeholder:text-muted-foreground/50"
                               />
                               <input
                                 aria-label={t('outline.film.beatType')}
@@ -492,7 +492,7 @@ export function FilmBlueprintView({
                                 placeholder={t('outline.film.beatTypePlaceholder')}
                                 onChange={(event) => patchBeat(beat.id, { beatType: event.target.value || null })}
                                 onBlur={() => runBeatSave(beat.id)}
-                                className="h-9 rounded-lg border border-input bg-background px-2.5 text-xs outline-none placeholder:text-muted-foreground/50 focus-visible:border-ring"
+                                className="h-9 rounded-lg border border-input bg-background px-2.5 text-xs outline-none placeholder:text-muted-foreground/50"
                               />
                               <input
                                 aria-label={t('outline.film.approxMinute')}
@@ -506,7 +506,7 @@ export function FilmBlueprintView({
                                   })
                                 }}
                                 onBlur={() => runBeatSave(beat.id)}
-                                className="h-9 rounded-lg border border-input bg-background px-2.5 text-xs outline-none placeholder:text-muted-foreground/50 focus-visible:border-ring"
+                                className="h-9 rounded-lg border border-input bg-background px-2.5 text-xs outline-none placeholder:text-muted-foreground/50"
                               />
                             </div>
                           </article>

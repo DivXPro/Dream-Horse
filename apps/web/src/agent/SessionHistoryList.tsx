@@ -126,7 +126,7 @@ export function SessionHistoryList({
               }
               commitRename(session)
             }}
-            className="min-w-0 flex-1 rounded-sm bg-background px-1 py-0.5 text-sm outline-none border border-border focus:border-ring"
+            className="min-w-0 flex-1 rounded-sm bg-background px-1 py-0.5 text-sm outline-none border border-border"
           />
         ) : (
           <button

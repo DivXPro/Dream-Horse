@@ -1316,6 +1316,7 @@ function ChatSurface({
   const hasDraftContent = Boolean(input.trim() || readyDrafts.length)
   const sendDisabled = checkingSession || modelBlocked || draftsBlocking || deletingKeys.size > 0 || !hasDraftContent
   const showStopOnly = canStop && !hasDraftContent
+  const showStop = showStopOnly || backgroundRunning || stopping
   const sendLabel = t(activeTurnId && willQueue ? 'agent.chat.steer' : willQueue ? 'agent.chat.enqueue' : 'agent.chat.send')
   const send = useCallback(() => {
     const text = input.trim()
@@ -1446,7 +1447,7 @@ function ChatSurface({
           onDragOver={handleDragOver}
           onDrop={handleDrop}
           className={cn(
-            'relative isolate flex flex-col gap-1.5 overflow-hidden rounded-[14px] border border-border bg-card p-1.5 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_24px_-14px_rgba(0,0,0,0.18)] transition-[border-color,box-shadow] duration-150 focus-within:border-ring/50',
+            'relative isolate flex flex-col gap-1.5 overflow-hidden rounded-[14px] border border-border bg-card p-1.5 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_24px_-14px_rgba(0,0,0,0.18)] transition-[border-color,box-shadow] duration-150',
             dragActive && 'border-ring ring-2 ring-ring/20',
           )}
         >
@@ -1563,7 +1564,7 @@ function ChatSurface({
               className="col-span-full col-start-1 row-start-1 min-h-7 min-w-0 resize-none bg-transparent px-1.5 py-[5px] text-[13px] leading-[18px] text-foreground outline-none [overflow-wrap:anywhere] placeholder:text-muted-foreground/50"
             />
             <div className="col-start-3 row-start-2 flex gap-1">
-              {showStopOnly && (
+              {showStop && (
                 <button
                   type="button"
                   data-testid={showStopOnly ? 'pi-send' : undefined}

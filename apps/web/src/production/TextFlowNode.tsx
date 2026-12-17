@@ -223,7 +223,7 @@ export function TextCard({
             size={titleTextUnits(nameDraft)}
             value={nameDraft}
             {...NO_SUGGESTIONS}
-            className="nodrag -mx-1 h-5 w-auto min-w-0 max-w-64 rounded-md border border-border/80 bg-muted/70! px-1 py-0 text-xs leading-4 font-normal text-foreground shadow-none [field-sizing:content] focus-visible:border-border focus-visible:ring-0 md:text-xs"
+            className="nodrag -mx-1 h-5 w-auto min-w-0 max-w-64 rounded-md border border-border/80 bg-muted/70! px-1 py-0 text-xs leading-4 font-normal text-foreground shadow-none [field-sizing:content] focus-visible:ring-0 md:text-xs"
             onChange={(event) => {
               nameDirty.current = true
               setNameDraft(event.target.value)
@@ -319,7 +319,7 @@ export function TextCard({
             aria-label={t('production.nodes.textContent')}
             placeholder={t('production.nodes.textPlaceholder')}
             rows={7}
-            className="nodrag min-h-[12rem] flex-1 resize-none rounded-none border-0 bg-transparent! px-3 pt-3 pb-2 text-sm leading-6 shadow-none placeholder:text-muted-foreground/50 focus-visible:border-0 focus-visible:ring-0"
+            className="nodrag min-h-[12rem] flex-1 resize-none rounded-none border-0 bg-transparent! px-3 pt-3 pb-2 text-sm leading-6 shadow-none placeholder:text-muted-foreground/50 focus-visible:ring-0"
             onChange={(event) => updateDraft(event.target.value)}
             onBlur={commitText}
           />

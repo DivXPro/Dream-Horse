@@ -517,7 +517,7 @@ function EditorColorPicker({
             />
           </div>
 
-          <div className="flex h-7 items-center gap-2 rounded-lg border border-border/80 bg-background px-2 text-xs focus-within:border-ring">
+          <div className="flex h-7 items-center gap-2 rounded-lg border border-border/80 bg-background px-2 text-xs">
             <span className="shrink-0 text-[10px] font-medium text-muted-foreground">Hex</span>
             <span aria-hidden="true" className="text-muted-foreground">#</span>
             <input
@@ -641,7 +641,7 @@ function FrameBackground({ value, onChange }: {
           value={transparent ? transparencyLabel : color.toUpperCase()}
           onClick={(event) => event.currentTarget.select()}
           onFocus={(event) => event.currentTarget.select()}
-          className="h-8 min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1 font-mono text-[10px] uppercase tabular-nums text-muted-foreground outline-none transition-colors duration-150 ease-[cubic-bezier(0.4,0,0.2,1)] hover:bg-foreground/[0.135] focus:border-ring focus:bg-foreground/[0.135]"
+          className="h-8 min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1 font-mono text-[10px] uppercase tabular-nums text-muted-foreground outline-none transition-colors duration-150 ease-[cubic-bezier(0.4,0,0.2,1)] hover:bg-foreground/[0.135] focus:bg-foreground/[0.135]"
         />
       </div>
     </div>
@@ -828,7 +828,7 @@ export function ImageEditorLayerProperties({
             aria-label={t('production.editor.layerName')}
             defaultValue={layer.name ?? ''}
             placeholder={label}
-            className="h-7 min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-2 text-xs transition-colors duration-150 ease-[cubic-bezier(0.4,0,0.2,1)] hover:bg-foreground/[0.135] focus:border-border focus:bg-foreground/[0.135] focus:outline-none"
+            className="h-7 min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-2 text-xs transition-colors duration-150 ease-[cubic-bezier(0.4,0,0.2,1)] hover:bg-foreground/[0.135] focus:bg-foreground/[0.135] focus:outline-none"
             onBlur={(event) => {
               const name = event.currentTarget.value.trim()
               if (name !== (layer.name ?? '')) patch({ name })

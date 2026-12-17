@@ -24,8 +24,7 @@ describe('InputClear', () => {
     const wrap = input.closest('.t-clear')!
     expect(wrap).toHaveClass('ps-9')
     expect(wrap).toHaveClass('rounded-full', 'border-border/50', 'bg-muted/45')
-    expect(wrap).toHaveClass('focus-within:border-foreground/15')
-    expect(wrap).not.toHaveClass('focus-within:border-ring')
+    expect(wrap.className).not.toContain('focus-within:border-')
     expect(wrap.querySelector('.t-clear-search')).not.toBeNull()
     expect(wrap.querySelector('.t-clear-search')).toHaveAttribute('aria-hidden', 'true')
   })

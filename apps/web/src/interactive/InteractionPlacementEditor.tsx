@@ -37,7 +37,7 @@ function PlacementNumber({ label, prefix, value, min, max, onChange }: {
   return (
     <label className="grid min-w-0 gap-1.5 text-xs text-muted-foreground">
       <span>{label}</span>
-      <span className="flex h-8 min-w-0 items-center gap-2 rounded-md border bg-background px-2 focus-within:border-ring">
+      <span className="flex h-8 min-w-0 items-center gap-2 rounded-md border bg-background px-2">
         <span aria-hidden="true" className="font-mono font-medium">{prefix}</span>
         <Input type="text" inputMode="decimal" value={draft ?? value}
           className="h-full min-w-0 flex-1 rounded-none border-0 bg-transparent p-0 text-right font-mono text-sm text-foreground dark:bg-transparent"

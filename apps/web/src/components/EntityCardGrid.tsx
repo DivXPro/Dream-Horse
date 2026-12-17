@@ -109,7 +109,7 @@ export type EntityCardItem = {
   imageHistory?: Partial<Record<ReplaceEntityImageCommand['slot'], EntityCardImageHistory>>
   look?: EntityCardLook
   topView?: EntityCardMultiView
-  stage?: React.ReactNode
+  stage?: (referenceAction: React.ReactNode) => React.ReactNode
   /** Main-image 生图 chain (角色形象 / 布景堪景图). */
   gen?: EntityCardGen
   /**
@@ -228,7 +228,7 @@ function LookNoteEditor({
       data-testid={testId}
       aria-label={t('entity.cardGrid.lookNoteLabel')}
       className={cn(
-        'nodrag w-full resize-none rounded-lg border border-border/60 bg-transparent outline-none focus:border-ring p-2 text-[13px] leading-5 text-foreground placeholder:text-muted-foreground/50',
+        'nodrag w-full resize-none rounded-lg border border-border/60 bg-transparent outline-none p-2 text-[13px] leading-5 text-foreground placeholder:text-muted-foreground/50',
         LOOK_NOTE_MIN_HEIGHT,
       )}
       placeholder={t('entity.cardGrid.lookNotePlaceholder')}
@@ -657,6 +657,12 @@ export function EntityCard({
           stageActive && 'flex-1',
         )}
       >
+        {stageActive ? item.stage?.(reference && (
+          <Button variant="outline" size="xs" className="flex-1" onClick={() => openAgentPanel(reference)}>
+            <ChatCircleDots data-icon="inline-start" />
+            {t('stage.editor.referenceInChat')}
+          </Button>
+        )) : <>
         <div className="p-2">
           <div
             data-busy={busy}
@@ -666,7 +672,7 @@ export function EntityCard({
               showSetViews ? 'aspect-video' : 'aspect-square',
             )}
           >
-            {stageActive ? item.stage : !lookActive && showSetViews ? (
+            {!lookActive && showSetViews ? (
               <EntityMultiViewImage
                 entityId={item.id}
                 name={item.name}
@@ -739,7 +745,7 @@ export function EntityCard({
           </div>
         </div>
         <CardContent className="flex flex-1 flex-col gap-2 pt-1">
-          {!stageActive && externalFailure && failedGen && (
+          {externalFailure && failedGen && (
             <div className="flex items-center justify-between gap-2" role="status">
               <p
                 className="min-w-0 truncate text-xs text-destructive"
@@ -754,10 +760,10 @@ export function EntityCard({
               </Button>
             </div>
           )}
-          {(stageActive || !showNameOnImage) && (
+          {!showNameOnImage && (
             <div className="truncate text-sm font-semibold">{item.name}</div>
           )}
-          {stageActive ? null : lookActive ? (
+          {lookActive ? (
             <div className="flex flex-col gap-1">
               {item.look?.onNoteChange !== undefined ? (
                 <LookNoteEditor
@@ -801,15 +807,7 @@ export function EntityCard({
             </>
           )}
         </CardContent>
-        {stageActive && reference && (
-          <CardFooter className="nodrag">
-            <Button variant="outline" size="xs" className="w-full" onClick={() => openAgentPanel(reference)}>
-              <ChatCircleDots data-icon="inline-start" />
-              {t('stage.editor.referenceInChat')}
-            </Button>
-          </CardFooter>
-        )}
-        {!stageActive && <CardFooter
+        <CardFooter
           className={cn('nodrag items-start gap-2', !compactActions && 'min-h-20')}
         >
           {compactActions ? (
@@ -961,7 +959,8 @@ export function EntityCard({
               }}
             />
           )}
-        </CardFooter>}
+        </CardFooter>
+        </>}
       </Card>
       {/* 生图失败弹窗跟随当前 tab 的生成链(形象/定妆照/堪景图)。 */}
       <AlertDialog open={deleteTarget !== undefined} onOpenChange={(open) => { if (!open) setDeleteTarget(undefined) }}>

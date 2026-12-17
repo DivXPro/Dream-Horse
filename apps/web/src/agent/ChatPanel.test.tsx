@@ -284,6 +284,7 @@ describe('ChatPanel', () => {
     await waitFor(() => expect(replies).toHaveLength(1))
 
     fireEvent.change(composer, { target: { value: '补充分镜' } })
+    expect(screen.queryByRole('button', { name: '停止' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '加入队列' }))
     fireEvent.change(composer, { target: { value: '跳过这条' } })
     fireEvent.keyDown(composer, { key: 'Enter' })
@@ -531,6 +532,8 @@ describe('ChatPanel', () => {
     renderPanel(fetchFn)
     const stop = await screen.findByRole('button', { name: '停止' })
     fireEvent.change(screen.getByPlaceholderText(/让梦马帮你/), { target: { value: '下一场' } })
+    expect(stop).toBeVisible()
+    expect(screen.getByRole('button', { name: '加入队列' })).toBeEnabled()
     fireEvent.click(stop)
     expect(fetchFn).toHaveBeenCalledWith(
       expect.stringMatching(/\/sessions\/s1\/turns$/),
@@ -583,8 +586,13 @@ describe('ChatPanel', () => {
     await act(async () => { disconnect() })
     fireEvent.change(screen.getByPlaceholderText(/让梦马帮你/), { target: { value: '搭建下一场' } })
     fireEvent.click(screen.getByRole('button', { name: '停止' }))
+    await waitFor(() => expect(fetchFn).toHaveBeenCalledWith(
+      expect.stringMatching(/\/sessions\/s1\/turns$/),
+      expect.objectContaining({ method: 'DELETE' }),
+    ))
     await waitFor(() => expect(screen.getByRole('button', { name: '停止' })).toBeEnabled())
     expect(screen.queryByRole('button', { name: '发送' })).toBeNull()
+    expect(screen.getByPlaceholderText(/让梦马帮你/)).toHaveValue('搭建下一场')
 
     running = false
     expect(await screen.findByRole('button', { name: '发送' }, { timeout: 3000 })).toBeEnabled()

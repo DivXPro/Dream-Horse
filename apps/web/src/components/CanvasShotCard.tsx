@@ -56,6 +56,7 @@ export type ShotImageGen = {
   state: RefImageState
   /** Direct generation with the assembled prompt (no dialog), like entity cards. */
   generate(): Promise<ImageGenJobDto | void>
+  openAdvanced?(): void
   inpaint?(): void
   modelPicker?: React.ReactNode
   canGenerate?: boolean
@@ -186,6 +187,14 @@ export function CanvasShotCard({
       icon: <PencilSimple />,
       onSelect: requestRewrite,
     },
+    ...(imageGen?.openAdvanced ? [{
+      type: 'item' as const,
+      key: 'advanced-image',
+      label: t('entity.cardGrid.advancedImage'),
+      icon: <Settings2 />,
+      disabled: imageJob != null,
+      onSelect: imageGen.openAdvanced,
+    }] : []),
     {
       type: 'item',
       key: 'upload',
@@ -338,7 +347,7 @@ export function CanvasShotCard({
         {showText && (
           <div
             data-testid="shot-body-container"
-            className="min-w-0 overflow-hidden rounded-xl border border-input bg-background/40 focus-within:border-ring"
+            className="min-w-0 overflow-hidden rounded-xl border border-input bg-background/40"
           >
             {tags.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5 px-2.5 pt-2">
@@ -427,6 +436,7 @@ export function CanvasShotCard({
                 {moreEntries.map((entry) => (
                   <DropdownMenuItem
                     key={entry.key}
+                    disabled={entry.disabled}
                     variant={entry.destructive ? 'destructive' : 'default'}
                     onClick={entry.onSelect}
                   >

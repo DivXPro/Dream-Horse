@@ -86,7 +86,7 @@ function ShotCard({ shot, index }: {
   return (
     <div
       data-testid={`flow-shot-${shot.id}`}
-      className="relative grid grid-cols-[13.5rem_minmax(0,1fr)] items-start gap-4 rounded-lg border border-transparent px-3 py-2.5 transition-colors hover:border-border/70 hover:bg-muted/20 focus-within:border-primary/60 focus-within:bg-muted/25"
+      className="relative grid grid-cols-[13.5rem_minmax(0,1fr)] items-start gap-4 rounded-lg border border-transparent px-3 py-2.5 transition-colors hover:border-border/70 hover:bg-muted/20 focus-within:bg-muted/25"
     >
       <div className={`${nodeInputPortRail} mr-3`}>
         <NodeInputPort

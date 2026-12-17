@@ -993,7 +993,7 @@ test('分镜高级生成选择并排序参考图后提交模型、提示词和�
 
   const card = await screen.findByTestId(`canvas-card-${shot.id}`)
   expect(within(card).queryByRole('button', { name: '高级生成' })).not.toBeInTheDocument()
-  fireEvent.click(await within(card).findByRole('button', { name: '选择模型' }))
+  fireEvent.click(await within(card).findByRole('button', { name: '更多' }))
   fireEvent.click(await screen.findByRole('menuitem', { name: '高级生成' }))
   const dialog = await screen.findByRole('dialog', { name: '高级生成' })
   await waitFor(() => expect(within(dialog).getAllByLabelText('参考图').some((element) => element.textContent?.endsWith('/3'))).toBe(true))
@@ -1996,7 +1996,8 @@ describe('ProductionView 场次导航与泳道', () => {
         expect(input).toHaveAttribute('placeholder', '告诉我你要做什么')
         expect(input).toHaveClass('placeholder:text-muted-foreground/50')
         expect(input).toHaveFocus()
-        expect(input).toHaveClass('focus-visible:border-input', 'focus-visible:ring-0')
+        expect(input.className).not.toContain('focus-visible:border-')
+        expect(input).toHaveClass('focus-visible:ring-0')
         const sendButton = within(toolbar).getByRole('button', { name: '发送到 Agent' })
         expect(sendButton).toBeDisabled()
         expect(sendButton.querySelector('svg')).not.toBeNull()
@@ -5561,8 +5562,8 @@ describe('ProductionView 图片节点', () => {
       'font-normal',
       'border',
       'border-border/80',
-      'focus-visible:border-border',
     )
+    expect(name.className).not.toContain('focus-visible:border-')
     expect(name).not.toHaveClass('w-full')
     fireEvent.change(name, { target: { value: '红色雨伞' } })
     fireEvent.blur(name)

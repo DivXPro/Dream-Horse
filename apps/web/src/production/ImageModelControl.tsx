@@ -1,6 +1,6 @@
 import { useId, type ReactElement, type ReactNode } from 'react'
 import { Combobox } from '@base-ui/react/combobox'
-import { CaretDown, Check, MagnifyingGlass, SlidersHorizontal } from '@phosphor-icons/react'
+import { CaretDown, Check, MagnifyingGlass } from '@phosphor-icons/react'
 import type { ImageModelSelection } from '@dreamloom/script-core'
 import { useTranslation } from '@/i18n'
 import { ProviderLogo } from '@/components/ProviderLogo.js'
@@ -9,7 +9,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
-  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
@@ -66,7 +65,7 @@ function ImageModelPicker({ options, selected, onSelect, collisionBoundary, trig
           className="z-[70] w-80 max-w-(--available-width)"
         >
           <Combobox.Popup className="dark flex max-h-(--available-height) flex-col overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-xl outline-none">
-            <div className="flex shrink-0 items-center gap-2 border-b border-border px-3.5 focus-within:border-ring">
+            <div className="flex shrink-0 items-center gap-2 border-b border-border px-3.5">
               <MagnifyingGlass aria-hidden className="size-4 shrink-0 text-muted-foreground" />
               <Combobox.Input
                 aria-label={searchLabel}
@@ -127,7 +126,6 @@ export function ImageModelControl({
   className,
   showModelName = false,
   searchable = false,
-  advancedAction,
 }: {
   providers: readonly ImageGenProviderDto[]
   defaultProvider: string | null
@@ -139,21 +137,20 @@ export function ImageModelControl({
   className?: string
   showModelName?: boolean
   searchable?: boolean
-  advancedAction?: { onSelect(): void; disabled: boolean }
 }) {
   const { t } = useTranslation()
   const warningId = useId()
   const resolved = resolveImageModel(providers, defaultProvider, selection)
   const options = imageModelOptions(providers)
   const unavailable = resolved.explicit && !resolved.available
-  if (options.length === 0 && !unavailable && !advancedAction) return null
+  if (options.length === 0 && !unavailable) return null
   const select = (option: ImageModelOption) => onChange({ provider: option.provider.id, model: option.modelId })
   const trigger = (
     <Button
       type="button"
       variant="ghost"
       size="sm"
-      disabled={disabled || (options.length === 0 && !advancedAction)}
+      disabled={disabled || options.length === 0}
       aria-label={t('agent.chat.chooseModel')}
       aria-description={resolved.available ? resolved.model?.label ?? resolved.modelId ?? undefined : undefined}
       aria-describedby={unavailable ? warningId : undefined}
@@ -228,15 +225,6 @@ export function ImageModelControl({
                 </DropdownMenuGroup>
               ))}
             </DropdownMenuRadioGroup>
-            {advancedAction && (
-              <>
-                {groups.length > 0 && <div role="separator" className="-mx-1 my-1 h-px bg-border" />}
-                <DropdownMenuItem disabled={advancedAction.disabled} onClick={advancedAction.onSelect}>
-                  <SlidersHorizontal />
-                  {t('entity.cardGrid.advancedImage')}
-                </DropdownMenuItem>
-              </>
-            )}
           </DropdownMenuContent>
         </DropdownMenu>
       )}

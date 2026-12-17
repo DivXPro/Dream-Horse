@@ -53,7 +53,7 @@ export function PromptBar({
         event.preventDefault()
         if (canSubmit) onSubmit()
       }}
-      className="flex w-full flex-col gap-2 rounded-xl border border-border bg-card/60 p-3 shadow-[0_1px_2px_rgba(0,0,0,0.03),0_8px_28px_-20px_rgba(0,0,0,0.18)] transition-colors focus-within:border-ring/60"
+      className="flex w-full flex-col gap-2 rounded-xl border border-border bg-card/60 p-3 shadow-[0_1px_2px_rgba(0,0,0,0.03),0_8px_28px_-20px_rgba(0,0,0,0.18)] transition-colors"
     >
       {attachments}
       <div className="flex items-start">

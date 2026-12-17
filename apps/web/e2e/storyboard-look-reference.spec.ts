@@ -59,7 +59,7 @@ test('分镜高级生成使用角色形象与造型合成参考图', async ({ pa
     await page.goto(`/#/dramas/${dramaId}/storyboard/episode_001/canvas/scene_001`)
     const card = page.getByTestId('canvas-card-shot_look_e2e')
     await expect(card).toBeVisible()
-    await card.getByRole('button', { name: '选择模型' }).click()
+    await card.getByRole('button', { name: '更多' }).click()
     await page.getByRole('menuitem', { name: '高级生成' }).click()
     const dialog = page.getByRole('dialog', { name: '高级生成' })
     const selected = dialog.getByRole('group', { name: '参考图' })

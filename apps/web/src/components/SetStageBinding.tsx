@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { ArrowUpRight, ArrowsLeftRight, Cube, DotsThree, LinkBreak, Plus } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import type { SetId } from '@dreamloom/script-core'
+import { CardContent, CardFooter } from '@/components/ui/card'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useTranslation } from '@/i18n'
@@ -14,7 +15,11 @@ import { SceneNameDialog } from '../stage/SceneNameDialog.js'
 import { createStageScene } from '../stage/api.js'
 import { StageScenePicker, useStageSceneOptions } from '../stage/StageScenePicker.js'
 
-export function SetStageBinding({ setId, sceneId }: { setId: SetId; sceneId?: string | undefined }) {
+export function SetStageBinding({ setId, sceneId, referenceAction }: {
+  setId: SetId
+  sceneId?: string | undefined
+  referenceAction: React.ReactNode
+}) {
   const { t } = useTranslation()
   const { dramaId, entityStore, assetStore } = useAppRuntime()
   const set = entityStore.getSet(setId)
@@ -57,37 +62,41 @@ export function SetStageBinding({ setId, sceneId }: { setId: SetId; sceneId?: st
   }
 
   return (
-    <div className="absolute inset-0 overflow-hidden rounded-2xl bg-muted/40">
-      {scene ? (
-        <div className="absolute inset-0">
-          <StageCoverImage
-            key={scene.id}
-            dramaId={dramaId}
-            sceneId={scene.id}
-            version={scene.coverVersion ?? null}
-            scout={set?.imageAssetId ? { url: assetStore.url(set.imageAssetId), name: set.name } : undefined}
-            className="size-full object-cover"
-          >
-            <img src="/production/studio-scene.svg" alt="" className="size-full object-contain" />
-          </StageCoverImage>
+    <>
+      <div className="p-2">
+        <div className="dl-entity-card-media relative aspect-video w-full overflow-hidden rounded-2xl bg-muted/40">
+          {scene ? (
+            <div className="absolute inset-0">
+              <StageCoverImage
+                key={scene.id}
+                dramaId={dramaId}
+                sceneId={scene.id}
+                version={scene.coverVersion ?? null}
+                scout={set?.imageAssetId ? { url: assetStore.url(set.imageAssetId), name: set.name } : undefined}
+                className="size-full object-cover"
+              >
+                <img src="/production/studio-scene.svg" alt="" className="size-full object-contain" />
+              </StageCoverImage>
+            </div>
+          ) : (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-muted-foreground">
+              <Cube className="size-10" weight="light" />
+              <p className="text-sm">{t(!bound ? 'entity.setStage.unbound' : options.error || options.scenes
+                ? 'entity.setStage.unavailable' : 'stage.views.drama.loading')}</p>
+            </div>
+          )}
         </div>
-      ) : (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-muted-foreground">
-          <Cube className="size-10" weight="light" />
-          <p className="text-sm">{t(!bound ? 'entity.setStage.unbound' : options.error || options.scenes
-            ? 'entity.setStage.unavailable' : 'stage.views.drama.loading')}</p>
-        </div>
-      )}
-      {scene && scene.name !== set?.name && (
-        <p className="absolute right-2 bottom-12 left-2 truncate rounded-md bg-black/65 px-2 py-1 text-left text-sm text-white" title={scene.name}>
-          {scene.name}
-        </p>
-      )}
-      <div className={scene
-        ? 'nodrag absolute right-2 bottom-2 flex items-center gap-1 rounded-lg bg-black/70 p-1 text-white'
-        : 'nodrag absolute inset-x-2 bottom-2 flex items-center justify-center gap-2'}>
+      </div>
+      <CardContent className="flex flex-1 flex-col gap-2 pt-1">
+        <div className="truncate text-sm font-semibold" title={set?.name}>{set?.name}</div>
+        {scene && scene.name !== set?.name && (
+          <p className="truncate text-[13px] text-muted-foreground" title={scene.name}>{scene.name}</p>
+        )}
+      </CardContent>
+      <CardFooter className="nodrag flex-wrap justify-end gap-2">
+        {referenceAction}
         {scene && (
-          <a className={buttonVariants({ size: 'sm', variant: 'secondary' })}
+          <a className={buttonVariants({ size: 'xs', variant: 'default', className: 'flex-1' })}
             href={buildHash({ name: 'stageEditor', dramaId, sceneId: scene.id })}
             aria-label={t('stage.views.drama.openSceneAria', { name: scene.name })}
           >
@@ -95,18 +104,18 @@ export function SetStageBinding({ setId, sceneId }: { setId: SetId; sceneId?: st
             <ArrowUpRight data-icon="inline-end" />
           </a>
         )}
-        {!bound && <Button size="xs" variant="outline" disabled={saving} onClick={() => setSelecting(true)}>{bindLabel}</Button>}
+        {!bound && <Button size="xs" variant="default" className="flex-1" disabled={saving} onClick={() => setSelecting(true)}>{bindLabel}</Button>}
         <DropdownMenu>
-          <DropdownMenuTrigger render={<Button size="sm" variant="ghost" disabled={saving} aria-label={t('entity.setStage.tab')} />}>
-            <DotsThree className="size-5" weight="bold" />
+          <DropdownMenuTrigger render={<Button size="xs" variant="outline" className="w-7 px-0" disabled={saving} aria-label={t('entity.setStage.tab')} />}>
+            <DotsThree className="size-4" weight="bold" />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="center" data-dl-mention-aux="">
+          <DropdownMenuContent align="end" data-dl-mention-aux="">
             {bound && <DropdownMenuItem onClick={() => setSelecting(true)}><ArrowsLeftRight />{bindLabel}</DropdownMenuItem>}
             {!bound && <DropdownMenuItem onClick={() => setCreating(true)}><Plus />{t('stage.views.drama.createTitle')}</DropdownMenuItem>}
             {bound && <DropdownMenuItem variant="destructive" onClick={() => void bind(null)}><LinkBreak />{t('entity.setStage.unbind')}</DropdownMenuItem>}
           </DropdownMenuContent>
         </DropdownMenu>
-      </div>
+      </CardFooter>
       {selecting && (
         <StageScenePicker
           title={bindLabel}
@@ -126,6 +135,6 @@ export function SetStageBinding({ setId, sceneId }: { setId: SetId; sceneId?: st
           onSubmit={create}
         />
       )}
-    </div>
+    </>
   )
 }

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { createDramaSession, createHttpDramaStore, seedFeatureFilm, snapshotRowFromSession } from '@dreamloom/script-core'
 
-test('分镜卡片从左侧模型菜单打开高级生成', async ({ page, request, baseURL }) => {
+test('分镜卡片从右侧更多菜单打开高级生成', async ({ page, request, baseURL }) => {
   const response = await request.post('/api/dramas', { data: { name: '分镜高级生成菜单', medium: 'film' } })
   expect(response.ok()).toBe(true)
   const { id: dramaId } = await response.json() as { id: string }
@@ -16,8 +16,30 @@ test('分镜卡片从左侧模型菜单打开高级生成', async ({ page, reque
     await expect(card).toBeVisible()
     await expect(card.getByRole('button', { name: '高级生成' })).toHaveCount(0)
     await card.getByRole('button', { name: '选择模型' }).click()
+    await expect(page.getByRole('menuitemradio').first()).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: '高级生成' })).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await card.getByRole('button', { name: '更多' }).click()
     await page.getByRole('menuitem', { name: '高级生成' }).click()
-    await expect(page.getByRole('dialog', { name: '高级生成' })).toBeVisible()
+    const dialog = page.getByRole('dialog', { name: '高级生成' })
+    await expect(dialog).toBeVisible()
+    const description = dialog.getByRole('textbox', { name: '描述' })
+    await description.blur()
+    const borderColor = await description.evaluate((el) => getComputedStyle(el).borderColor)
+    await description.focus()
+    await description.evaluate(async (el) => {
+      await Promise.all(el.getAnimations().map((animation) => animation.finished))
+    })
+    await expect(description).toBeFocused()
+    await expect(description).toHaveCSS('border-color', borderColor)
+
+    await dialog.getByRole('combobox', { name: '选择模型' }).click()
+    const search = page.getByPlaceholder('搜索模型')
+    await search.fill('test')
+    await expect(search).toBeFocused()
+    const separator = search.locator('..')
+    const popupBorder = await separator.locator('..').evaluate((el) => getComputedStyle(el).borderColor)
+    await expect(separator).toHaveCSS('border-bottom-color', popupBorder)
   } finally {
     await page.goto('about:blank')
     await request.delete(`/api/dramas/${dramaId}`)
