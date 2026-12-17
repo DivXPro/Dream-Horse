@@ -27,6 +27,7 @@ import { SettingsView } from '../views/SettingsView.js'
 import { ExtensionsView } from '../views/ExtensionsView.js'
 import { ProductionView } from '../views/ProductionView.js'
 import { PortalView } from '../views/PortalView.js'
+import { CanvasCatalogView } from '../views/CanvasCatalogView.js'
 import { StageGlobalView } from '../views/StageGlobalView.js'
 import { DramaStageView } from '../views/DramaStageView.js'
 import { CreateDramaDialog } from './CreateDramaDialog.js'
@@ -144,33 +145,40 @@ export function AppShell({ onSelectDrama, stageLoadingTiming, canvasWorkspace = 
     [],
   )
   useEffect(() => window.dreamloomCamera?.onOpenProductionStage(({ dramaId: targetDrama, sceneId, episodeId, scriptSceneId, rollId }) => {
-    if (targetDrama !== dramaId) return
+    if (targetDrama !== dramaId || canvasWorkspace) return
     location.hash = buildHash({
       name: 'stageEditor', dramaId: targetDrama, sceneId,
       productionOrigin: { episodeId, sceneId: scriptSceneId, rollId },
     })
-  }), [dramaId])
+  }), [dramaId, canvasWorkspace])
   useEffect(() => window.dreamloomCamera?.onOpenStage?.(({ dramaId: targetDrama, sceneId }) => {
     if (targetDrama !== dramaId) return
-    location.hash = buildHash({ name: 'stageEditor', dramaId: targetDrama, sceneId })
-  }), [dramaId])
+    location.hash = buildHash(canvasWorkspace
+      ? { name: 'stageEditor', canvasId: targetDrama, canvasOrigin: true, sceneId }
+      : { name: 'stageEditor', dramaId: targetDrama, sceneId })
+  }), [dramaId, canvasWorkspace])
   useEffect(() => {
     if (!dramaId || window.dreamloomCamera) return
     return connectBrowserCamera(dramaId, (sceneId) => {
-      location.hash = buildHash({ name: 'stageEditor', dramaId, sceneId })
+      location.hash = buildHash(canvasWorkspace
+        ? { name: 'stageEditor', canvasId: dramaId, canvasOrigin: true, sceneId }
+        : { name: 'stageEditor', dramaId, sceneId })
     })
-  }, [dramaId])
+  }, [dramaId, canvasWorkspace])
   const isPortal =
     route.name === 'home' ||
     route.name === 'dramas' ||
     route.name === 'media' ||
+    (route.name === 'canvas' && !route.canvasId) ||
     route.name === 'interactionWorkshop' ||
     route.name === 'stageGlobal' ||
     route.name === 'customize' ||
     route.name === 'settings'
   // A native hashchange can reach the shell before App has booted the new drama.
   const workspacePending = !isPortal && (
-    !runtime || isCanvasRoute(route) !== canvasWorkspace || ('dramaId' in route && route.dramaId && route.dramaId !== runtime.dramaId)
+    !runtime || isCanvasRoute(route) !== canvasWorkspace ||
+    ('canvasId' in route && route.canvasId && route.canvasId !== runtime.dramaId) ||
+    ('dramaId' in route && route.dramaId && route.dramaId !== runtime.dramaId)
   )
   const currentDrama = dramas.find((item) => item.id === dramaId)
   const interactiveWriting = runtime?.medium === 'interactive' && (
@@ -395,6 +403,8 @@ export function AppShell({ onSelectDrama, stageLoadingTiming, canvasWorkspace = 
             <ExtensionsView route={route} navigate={navigate} />
           ) : route.name === 'stageGlobal' ? (
             <StageGlobalView dramas={dramas} fromDramaId={route.fromDramaId} />
+          ) : route.name === 'canvas' ? (
+            <CanvasCatalogView onOpen={(canvasId) => navigate({ name: 'canvas', canvasId })} />
           ) : route.name === 'interactionWorkshop' ? (
             <InteractionWorkshopView
               component={route.component}
@@ -417,7 +427,7 @@ export function AppShell({ onSelectDrama, stageLoadingTiming, canvasWorkspace = 
           )
         ) : route.name === 'stageEditor' ? (
           <StageEditorEntry
-            key={JSON.stringify([route.dramaId, route.sceneId, route.productionOrigin])}
+            key={JSON.stringify([route.dramaId, route.canvasId, route.sceneId, route.productionOrigin])}
             route={route}
             canMountEditor={!workspacePending}
             initialTiming={stageLoadingTiming}
@@ -426,7 +436,7 @@ export function AppShell({ onSelectDrama, stageLoadingTiming, canvasWorkspace = 
           <p role="status" className="p-6 text-sm text-muted-foreground">{t('media.portal.loading')}</p>
         ) : route.name === 'canvas' ? (
           <Suspense fallback={<WorkspaceLoading label={t('canvas.title')} />}>
-            <InfiniteCanvasView />
+            <InfiniteCanvasView key={route.canvasId} />
           </Suspense>
         ) : (
           <div className={cn(

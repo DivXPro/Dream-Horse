@@ -1914,6 +1914,11 @@ export const pt: typeof zhCN = {
   },
   canvas: {
     title: 'Tela infinita',
+    create: 'Nova tela',
+    name: 'Nome da tela',
+    rename: 'Renomear tela',
+    listEmpty: 'Ainda não há telas',
+    backToList: 'Voltar às telas',
     stage: 'Palco 3D',
     image: 'Imagem',
     video: 'Vídeo',

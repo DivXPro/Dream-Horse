@@ -955,8 +955,17 @@ export const EpisodeSnapshotSchema = z.object({
 })
 export type EpisodeSnapshot = z.infer<typeof EpisodeSnapshotSchema>
 
+export function isCanvasWorkspaceId(id: string): boolean {
+  return /^canvas-[a-f0-9]{64}$/.test(id)
+}
+
 export const CanvasCardSchema = z.object({
   id: z.string(),
+  createdAt: z.number().optional(),
+  operationId: z.string().optional(),
+  format: ProductionTextNodeSchema.shape.format,
+  imageVersionAssetIds: ProductionImageNodeSchema.shape.imageVersionAssetIds,
+  referenceAssetIds: ProductionImageNodeSchema.shape.referenceAssetIds,
   kind: z.enum(['stage', 'image', 'video', 'audio', 'text', 'imageGen', 'videoGen', 'imageEdit']),
   position: z.object({ x: z.number(), y: z.number() }),
   name: z.string().optional(),

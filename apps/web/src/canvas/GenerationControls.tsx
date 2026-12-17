@@ -7,12 +7,11 @@ import { IconTooltipButton } from '@/components/ui/icon-tooltip'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useTranslation } from '@/i18n'
 import { errorText } from '@/i18n/ui-error'
-import { createImageJob, getImageJob, listImageGenProviders, type ImageGenProvidersResponse } from '../imagegen/api.js'
-import { ImageModelControl } from '../production/ImageModelControl.js'
+import { getImageJob, listImageGenProviders, type ImageGenProvidersResponse } from '../imagegen/api.js'
 import { useAppRuntime } from '../runtime.js'
 import { createVideoJob, getVideoJob, listVideoGenProviders } from '../videogen/api.js'
-import { cardAsset, outputKind, patchCard, type Cards } from './cards.js'
-import { generationInputs, imageRequest, ratios, videoRequest } from './generation.js'
+import { cardAsset, imageAssetPatch, outputKind, patchCard, type Cards } from './cards.js'
+import { generationInputs, videoRequest } from './generation.js'
 import { CanvasWrites } from './writes.js'
 
 export function useCanvasModels() {
@@ -58,69 +57,31 @@ export function GenerationControls({ card, cards, models }: {
   models: ReturnType<typeof useCanvasModels>
 }) {
   const { t } = useTranslation()
-  const { session, assetStore, videoGen, imageGen } = useAppRuntime()
+  const { session, assetStore, videoGen } = useAppRuntime()
   const track = useContext(CanvasWrites)
   const [submitting, setSubmitting] = useState(false)
-  const [pollError, setPollError] = useState('')
+  const pollError = useCanvasJob(card)
   const { id, jobId } = card
-  const video = card.kind === 'videoGen'
   const busy = submitting || !!jobId
   const inputs = generationInputs(card, cards)
-  const image = imageRequest(card, inputs, models.images)
   const options = videoDialogModelOptions(models.videos.providers)
   const selected = card.videoModel
     ? options.find((option) => option.value === card.videoModel)
     : defaultVideoDialogModel(models.videos.providers, models.videos.defaultProvider, options)
   const caps = selected?.capabilities
   const request = caps && videoRequest(card, inputs, caps)
-  const available = video ? !!selected : image.available
-  const supported = video ? request?.supported : image.supported
-  const issue = !available ? t('canvas.noModel') : inputs.missing ? t('canvas.missingInput')
-    : !supported ? t('canvas.unsupported') : ''
+  const issue = !selected ? t('canvas.noModel') : inputs.missing ? t('canvas.missingInput')
+    : !request?.supported ? t('canvas.unsupported') : ''
   const patch = (changes: Partial<CanvasCard>) => patchCard(session, id, changes)
 
-  useEffect(() => {
-    const client = video ? videoGen : imageGen
-    if (!jobId || !client) return
-    const { baseUrl, dramaId, fetchFn } = client
-    let active = true
-    let timer: ReturnType<typeof setTimeout>
-    async function poll() {
-      try {
-        const job = await (video ? getVideoJob : getImageJob)(baseUrl, dramaId, jobId!, fetchFn)
-        if (!active || session.getCanvasCards()[id]?.jobId !== jobId) return
-        setPollError('')
-        if (job.status === 'succeeded' || job.status === 'failed') {
-          const assetId = job.assetIds?.[0]
-          patchCard(session, id, job.status === 'succeeded' && assetId
-            ? { jobId: undefined, assetId, error: undefined }
-            : { jobId: undefined, error: job.error?.message ?? t('common.error') })
-          return
-        }
-      } catch (error) {
-        if (!active) return
-        if (error instanceof Error && 'status' in error && error.status === 404) {
-          patchCard(session, id, { jobId: undefined, error: errorText(error, t) })
-          return
-        }
-        setPollError(errorText(error, t))
-      }
-      timer = setTimeout(poll, 2000)
-    }
-    void poll()
-    return () => { active = false; clearTimeout(timer) }
-  }, [id, jobId, session, video, videoGen, imageGen, t])
-
   async function generate() {
-    if (busy || issue || !inputs.prompt) return
+    if (busy || issue || !inputs.prompt || !videoGen || !selected || !request) return
     setSubmitting(true)
     try {
-      const job = video && videoGen && selected && request
-        ? await createVideoJob(videoGen.baseUrl, videoGen.dramaId, {
-          ...request.body, provider: selected.provider.id, ...(selected.model && { model: selected.model }),
-        }, videoGen.fetchFn)
-        : !video && imageGen ? await createImageJob(imageGen.baseUrl, imageGen.dramaId, image.body, imageGen.fetchFn) : null
-      if (job) patch({ jobId: job.id, error: undefined })
+      const job = await createVideoJob(videoGen.baseUrl, videoGen.dramaId, {
+        ...request.body, provider: selected.provider.id, ...(selected.model && { model: selected.model }),
+      }, videoGen.fetchFn)
+      patch({ jobId: job.id, error: undefined })
     } catch (error) {
       patch({ error: errorText(error, t) })
     } finally {
@@ -139,7 +100,7 @@ export function GenerationControls({ card, cards, models }: {
           {sources.map((source) => {
             const asset = cardAsset(source, cards)
             const index = frames.indexOf(source)
-            const label = video && request?.frames && index >= 0
+            const label = request?.frames && index >= 0
               ? t(index === 0 ? 'canvas.firstFrame' : 'canvas.lastFrame')
               : source.name || source.text || t(`canvas.${source.kind}`)
             return (
@@ -152,7 +113,7 @@ export function GenerationControls({ card, cards, models }: {
               </button>
             )
           })}
-          {video && request?.frames && frames.length === 2 && (
+          {request?.frames && frames.length === 2 && (
             <IconTooltipButton label={t('canvas.swapFrames')} onClick={() => {
               const reversed = [...frames].reverse()
               patch({ inputs: sources.map((source) => reversed[frames.indexOf(source)]?.id ?? source.id) })
@@ -163,27 +124,22 @@ export function GenerationControls({ card, cards, models }: {
       <textarea aria-label={t('media.videoGen.promptLabel')} placeholder={t('canvas.prompt')} rows={3}
         className="block w-full resize-none bg-transparent px-1 text-sm leading-5 outline-none placeholder:text-muted-foreground"
         value={card.text ?? ''} onChange={(event) => patch({ text: event.target.value })} />
-      {video && !!options.length && (
+      {!!options.length && (
         <OptionPicker label={t('production.shootSettings.modelHeading')} value={selected?.value ?? ''}
           options={options.map((option) => ({
             value: option.value, label: [...new Set([option.provider.label ?? option.provider.id, option.label].filter(Boolean))].join(' · '),
           }))} change={(videoModel) => patch({ videoModel })} />
       )}
       <div className="flex min-w-0 items-center gap-1.5">
-        {!video && (
-          <ImageModelControl providers={models.images.providers} defaultProvider={models.images.defaultProvider}
-            selection={image.selection} showModelName searchable className="min-w-0 max-w-48"
-            onChange={(imageModel) => patch({ imageModel })} />
+        {caps && request?.aspectRatio && (
+          <OptionPicker label={t('media.videoGen.aspectRatio')} value={request.aspectRatio}
+            options={stringOptions(caps.aspectRatios)} change={(aspectRatio) => patch({ aspectRatio })} />
         )}
-        {(!video || request?.aspectRatio) && (
-          <OptionPicker label={t('media.videoGen.aspectRatio')} value={video ? request!.aspectRatio! : image.ratio}
-            options={stringOptions(video ? caps!.aspectRatios : ratios)} change={(aspectRatio) => patch({ aspectRatio })} />
-        )}
-        {video && caps && request?.resolution && (
+        {caps && request?.resolution && (
           <OptionPicker label={t('media.videoGen.resolution')} value={request.resolution}
             options={stringOptions(caps.resolutions)} change={(resolution) => patch({ resolution })} />
         )}
-        {video && request && durations && (
+        {request && durations && (
           <OptionPicker label={t('media.videoGen.duration')} value={String(request.durationSec)}
             options={durations.map((duration) => ({ value: String(duration), label: `${duration}s` }))}
             change={(value) => patch({ durationSec: Number(value) })} />
@@ -196,4 +152,44 @@ export function GenerationControls({ card, cards, models }: {
       )}
     </div>
   )
+}
+
+export function useCanvasJob({ id, jobId, kind }: CanvasCard) {
+  const { session, videoGen, imageGen } = useAppRuntime()
+  const { t } = useTranslation()
+  const [pollError, setPollError] = useState('')
+  const video = kind === 'videoGen'
+  useEffect(() => {
+    const client = video ? videoGen : imageGen
+    if (!jobId || !client) return
+    const { baseUrl, dramaId, fetchFn } = client
+    let active = true
+    let timer: ReturnType<typeof setTimeout>
+    async function poll() {
+      try {
+        const job = await (video ? getVideoJob : getImageJob)(baseUrl, dramaId, jobId!, fetchFn)
+        const current = session.getCanvasCards()[id]
+        if (!active || !current || current.jobId !== jobId) return
+        setPollError('')
+        if (job.status === 'succeeded' || job.status === 'failed') {
+          const assetId = job.assetIds?.[0]
+          patchCard(session, id, job.status === 'succeeded' && assetId
+            ? { jobId: undefined, error: undefined, ...(video ? { assetId } : imageAssetPatch(current, assetId)) }
+            : { jobId: undefined, error: job.error?.message ?? t('common.error') })
+          return
+        }
+      } catch (error) {
+        if (!active || session.getCanvasCards()[id]?.jobId !== jobId) return
+        if (error instanceof Error && 'status' in error && error.status === 404) {
+          patchCard(session, id, { jobId: undefined, error: errorText(error, t) })
+          return
+        }
+        setPollError(errorText(error, t))
+      }
+      timer = setTimeout(poll, 2000)
+    }
+    void poll()
+    return () => { active = false; clearTimeout(timer) }
+  }, [id, jobId, session, video, videoGen, imageGen, t])
+  return jobId ? pollError : ''
 }

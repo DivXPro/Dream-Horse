@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { DramaNotFoundError, DramaSnapshotInvalidError } from '@dreamloom/script-core'
+import { DramaNotFoundError, DramaSnapshotInvalidError, isCanvasWorkspaceId } from '@dreamloom/script-core'
 import { bootApp } from './boot.js'
 import type { AppBoot } from './boot.js'
 import { appConfig } from './config.js'
 import { AppRuntimeContext } from './runtime.js'
-import { dramaIdFromHash, isCanvasRoute, parseHash } from './router.js'
+import { dramaIdFromHash, parseHash } from './router.js'
 import { AppShell } from './components/AppShell.js'
 import { PropMentionBridge } from './components/PropMentionBridge.js'
 import { WorkspaceLoading } from './components/WorkspaceLoading.js'
@@ -48,8 +48,14 @@ export function App() {
   // 递增即重新 boot:开发时 web 常比 server 先就绪,首屏必然连不上,
   // 用户不必手动刷新页面。
   const [bootAttempt, setBootAttempt] = useState(0)
-  const [dramaId, setDramaId] = useState<string | null>(() => dramaIdFromHash())
-  const [canvas, setCanvas] = useState(() => isCanvasRoute(parseHash()))
+  const [dramaId, setDramaId] = useState<string | null>(() => {
+    const route = parseHash()
+    return 'canvasId' in route && route.canvasId ? route.canvasId : dramaIdFromHash()
+  })
+  const [canvas, setCanvas] = useState(() => {
+    const route = parseHash()
+    return route.name === 'canvas' ? !!route.canvasId : route.name === 'stageEditor' && !!route.canvasOrigin
+  })
   const [stageSceneId, setStageSceneId] = useState<string | null>(() => {
     const match = /^#\/stage\/([^/]+)$/.exec(location.hash.split('?')[0] ?? '')
     return match?.[1] ? decodeURIComponent(match[1]) : null
@@ -76,12 +82,13 @@ export function App() {
     const onHashChange = () => {
       const path = location.hash.split('?')[0] ?? ''
       const route = parseHash(path)
-      setCanvas(isCanvasRoute(route))
-      if (isCanvasRoute(route)) {
-        setDramaId(null)
+      if (route.name === 'canvas' || (route.name === 'stageEditor' && route.canvasOrigin)) {
+        setCanvas(route.name === 'stageEditor' || !!route.canvasId)
+        setDramaId(route.canvasId ?? null)
         setStageSceneId(null)
         return
       }
+      setCanvas(false)
       if (path === '#/3d') {
         location.hash = '#/stage'
         setDramaId(null)
@@ -90,7 +97,7 @@ export function App() {
       }
       const nextDramaId = dramaIdFromHash()
       // A globally addressed stage already resolved this drama. Keep its chat and document mounted.
-      if (nextDramaId && nextDramaId === loadedDrama.current) return
+      if (nextDramaId && !isCanvasWorkspaceId(nextDramaId) && nextDramaId === loadedDrama.current) return
       const stageMatch = /^#\/stage\/([^/]+)$/.exec(path)
       const routeName = route.name
       const isDramaFreeRoute =
@@ -126,7 +133,7 @@ export function App() {
     setBootError(null)
     if (!dramaId && !stageSceneId && !canvas) return () => { disposed = true }
     void (async () => {
-      if (canvas) {
+      if (canvas && !dramaId) {
         const response = await fetch(`${appConfig.apiBase}/canvas/workspace`, { method: 'POST' })
         if (!response.ok) throw new Error('Canvas workspace unavailable')
         const workspace = await response.json() as { dramaId: string }
@@ -204,11 +211,11 @@ export function App() {
             type="button"
             className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
             onClick={() => {
-              location.hash = '#/dramas'
+              location.hash = canvas ? '#/canvas' : '#/dramas'
               setDramaId(null)
             }}
           >
-            {t('shell.nav.backToDramas')}
+            {t(canvas ? 'canvas.backToList' : 'shell.nav.backToDramas')}
           </button>
         </div>
       </div>

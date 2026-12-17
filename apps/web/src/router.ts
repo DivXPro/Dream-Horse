@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { NodeRef } from '@dreamloom/script-core'
+import { isCanvasWorkspaceId, type NodeRef } from '@dreamloom/script-core'
 
 import { hasDesktopStageGuard } from './stage/desktopNavigation.js'
 
@@ -12,11 +12,11 @@ export type AppRoute =
   | { name: 'home' }
   | { name: 'dramas' }
   | { name: 'media' }
-  | { name: 'canvas' }
+  | { name: 'canvas'; canvasId?: string }
   | { name: 'interactionWorkshop'; component?: { id: string; version: string } }
   | { name: 'stageGlobal'; fromDramaId?: string }
   | { name: 'stageDrama'; dramaId?: string }
-  | { name: 'stageEditor'; sceneId: string; dramaId?: string; productionOrigin?: StageProductionOrigin; canvasOrigin?: true }
+  | { name: 'stageEditor'; sceneId: string; dramaId?: string; productionOrigin?: StageProductionOrigin; canvasOrigin?: true; canvasId?: string }
   | { name: 'settings' }
   | { name: 'customize'; section: ExtensionsSection; extensionId?: string }
   | { name: 'start'; dramaId?: string }
@@ -97,6 +97,13 @@ export function parseHash(hash = resolveHash()): AppRoute {
   if (path === '#/canvas') return { name: 'canvas' }
   const canvasStage = /^#\/canvas\/stage\/([^/]+)$/.exec(path)
   if (canvasStage?.[1]) return { name: 'stageEditor', sceneId: decodeURIComponent(canvasStage[1]), canvasOrigin: true }
+  const canvas = /^#\/canvas\/([^/]+)(?:\/stage\/([^/]+))?$/.exec(path)
+  if (canvas?.[1] && isCanvasWorkspaceId(canvas[1])) {
+    const canvasId = canvas[1]
+    return canvas[2]
+      ? { name: 'stageEditor', sceneId: decodeURIComponent(canvas[2]), canvasOrigin: true, canvasId }
+      : { name: 'canvas', canvasId }
+  }
   if (path === '#/interaction-workshop') return { name: 'interactionWorkshop' }
   const component = /^#\/interaction-workshop\/([a-z][a-z0-9-]*)\/(\d+\.\d+\.\d+)$/.exec(path)
   if (component?.[1] && component[2]) {
@@ -206,7 +213,7 @@ export function buildHash(route: AppRoute): string {
   if (route.name === 'home') return '#/'
   if (route.name === 'dramas') return '#/dramas'
   if (route.name === 'media') return '#/media'
-  if (route.name === 'canvas') return '#/canvas'
+  if (route.name === 'canvas') return route.canvasId ? `#/canvas/${encodeURIComponent(route.canvasId)}` : '#/canvas'
   if (route.name === 'interactionWorkshop') {
     const component = route.component
     return component ? `#/interaction-workshop/${component.id}/${component.version}` : '#/interaction-workshop'
@@ -220,7 +227,7 @@ export function buildHash(route: AppRoute): string {
     return route.section === 'plugins' ? '#/customize' : `#/customize/${route.section}`
   }
   if (route.name === 'stageEditor') {
-    if (route.canvasOrigin) return `#/canvas/stage/${encodeURIComponent(route.sceneId)}`
+    if (route.canvasOrigin) return `${buildHash({ name: 'canvas', ...(route.canvasId && { canvasId: route.canvasId }) })}/stage/${encodeURIComponent(route.sceneId)}`
     const prefix = route.dramaId ? `#/dramas/${encodeURIComponent(route.dramaId)}` : '#'
     const origin = route.dramaId ? route.productionOrigin : undefined
     const query = origin

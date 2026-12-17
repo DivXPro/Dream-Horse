@@ -1916,6 +1916,11 @@ export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = 
   },
   canvas: {
     title: 'Infinite Canvas',
+    create: 'New canvas',
+    name: 'Canvas name',
+    rename: 'Rename canvas',
+    listEmpty: 'No canvases yet',
+    backToList: 'Back to canvases',
     stage: '3D Stage',
     image: 'Image',
     video: 'Video',

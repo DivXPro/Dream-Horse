@@ -1914,6 +1914,11 @@ export const es: typeof zhCN = {
   },
   canvas: {
     title: 'Lienzo infinito',
+    create: 'Nuevo lienzo',
+    name: 'Nombre del lienzo',
+    rename: 'Cambiar nombre del lienzo',
+    listEmpty: 'Aún no hay lienzos',
+    backToList: 'Volver a los lienzos',
     stage: 'Escenario 3D',
     image: 'Imagen',
     video: 'Video',

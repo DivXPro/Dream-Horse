@@ -6,10 +6,11 @@ export function hasDesktopStageGuard(): boolean {
   return activeGuard !== undefined
 }
 
-export function guardDesktopStageNavigation(close: () => Promise<void>): () => void {
+export function guardDesktopStageNavigation(close: () => Promise<void>, holdUnload?: () => boolean): () => void {
   const originalHash = location.hash
   let pending = false
   const holdDocument = (event: BeforeUnloadEvent) => {
+    if (holdUnload && !holdUnload()) return
     event.preventDefault()
     event.returnValue = ''
   }

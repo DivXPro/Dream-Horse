@@ -1,10 +1,10 @@
 import type { FastifyInstance, FastifyReply } from 'fastify'
-import { createHash, randomUUID } from 'node:crypto'
-import { and, asc, desc, eq, max, notExists, sql } from 'drizzle-orm'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { and, asc, desc, eq, like, max, notExists, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import {
   BUILT_IN_ART_STYLES, bytesToBase64, createDramaSession, createInitialDramaSession, DEFAULT_INTERACTIVE_ASPECT_RATIO, DramaMediumSchema,
-  DramaSnapshotInvalidError, findArtStyle, InteractiveAspectRatioSchema, isDramaPrimaryLanguage, snapshotRowFromSession,
+  DramaSnapshotInvalidError, findArtStyle, InteractiveAspectRatioSchema, isCanvasWorkspaceId, isDramaPrimaryLanguage, snapshotRowFromSession,
 } from '@dreamloom/script-core'
 import type { DramaMedium, InteractiveAspectRatio } from '@dreamloom/script-core'
 import { listDramaArtStyles } from '../art-styles.js'
@@ -102,7 +102,8 @@ const createDramaStyle = z.object({
   initialEpisodeTitle: z.string().trim().min(1).max(120).optional(),
 })
 
-const isCanvasWorkspace = (id: string) => /^canvas-[a-f0-9]{64}$/.test(id)
+const canvasInput = z.object({ name: z.string().trim().min(1).max(120) })
+const canvasSummary = { id: dramas.id, name: dramas.name, createdAt: dramas.createdAt }
 
 const dramaSummary = {
   id: dramas.id,
@@ -157,11 +158,33 @@ export function dramaRoutes(app: FastifyInstance) {
     }
   }
 
+  async function registerCanvas(id: string, name: string, userId: string) {
+    const createdAt = Date.now()
+    const snapshot = encodeSnapshot(createDramaSession({ dramaId: id, episodes: {} }))
+    await registerDrama(db, id, name, userId, 'series', null, createdAt, snapshot)
+    return { id, name, createdAt }
+  }
+
+  app.get('/api/canvas', async (request) => {
+    const { userId } = requirePrincipal(request)
+    const rows = await db.select(canvasSummary).from(dramas)
+      .innerJoin(dramaMembers, eq(dramas.id, dramaMembers.dramaId))
+      .where(and(eq(dramaMembers.userId, userId), like(dramas.id, 'canvas-%')))
+      .orderBy(desc(dramas.createdAt), asc(dramas.id))
+    return { canvases: rows.filter(({ id }) => isCanvasWorkspaceId(id)) }
+  })
+
+  app.post('/api/canvas', async (request, reply) => {
+    const input = canvasInput.safeParse(request.body)
+    if (!input.success) return badRequest(reply, 'name must be between 1 and 120 characters')
+    const canvas = await registerCanvas(`canvas-${randomBytes(32).toString('hex')}`, input.data.name, requirePrincipal(request).userId)
+    return reply.code(201).send(canvas)
+  })
+
   app.post('/api/canvas/workspace', async (request) => {
     const { userId } = requirePrincipal(request)
     const dramaId = `canvas-${createHash('sha256').update(userId).digest('hex')}`
-    const snapshot = encodeSnapshot(createDramaSession({ dramaId, episodes: {} }))
-    await registerDrama(db, dramaId, 'Canvas', userId, 'series', null, Date.now(), snapshot)
+    await registerCanvas(dramaId, 'Canvas', userId)
     return { dramaId }
   })
 
@@ -174,7 +197,7 @@ export function dramaRoutes(app: FastifyInstance) {
       .innerJoin(dramaMembers, eq(dramas.id, dramaMembers.dramaId))
       .where(eq(dramaMembers.userId, principal.userId))
       .orderBy(desc(dramas.createdAt))
-    return { dramas: await Promise.all(rows.filter(({ id }) => !isCanvasWorkspace(id)).map(withDefaultStyle)) }
+    return { dramas: await Promise.all(rows.filter(({ id }) => !isCanvasWorkspaceId(id)).map(withDefaultStyle)) }
   })
 
   app.get('/api/dramas/:dramaId', async (request, reply) => {
@@ -311,7 +334,7 @@ export function dramaRoutes(app: FastifyInstance) {
   // because every read keys off a row).
   app.delete('/api/dramas/:dramaId', async (request, reply) => {
     const { dramaId } = requireTenant(request)
-    if (isCanvasWorkspace(dramaId)) return notFound(reply, 'drama not found')
+    if (isCanvasWorkspaceId(dramaId)) return notFound(reply, 'drama not found')
     const existing = await db
       .select({ id: dramas.id })
       .from(dramas)

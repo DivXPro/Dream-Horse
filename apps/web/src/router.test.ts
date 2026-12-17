@@ -46,6 +46,16 @@ describe('旧路径迁移', () => {
 })
 
 describe('useHashRoute', () => {
+  test('画布目录、文件与场景台路由保留各自的标识', () => {
+    const canvasId = `canvas-${'a'.repeat(64)}`
+    const sceneId = '雪山/日落'
+    expect(parseHash('#/canvas')).toEqual({ name: 'canvas' })
+    expect(parseHash(`#/canvas/${canvasId}`)).toEqual({ name: 'canvas', canvasId })
+    expect(dramaIdFromHash(`#/canvas/${canvasId}`)).toBeNull()
+    const stage = { name: 'stageEditor', canvasOrigin: true, canvasId, sceneId } as const
+    expect(parseHash(buildHash(stage))).toEqual(stage)
+    expect(parseHash('#/canvas/stage/legacy')).toEqual({ name: 'stageEditor', sceneId: 'legacy', canvasOrigin: true })
+  })
   test.each([
     { section: 'plugins', extensionId: 'sample' },
     { section: 'skills', extensionId: 'screenwriting' },

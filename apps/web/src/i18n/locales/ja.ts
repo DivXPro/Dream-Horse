@@ -1895,6 +1895,11 @@ export const ja: typeof zhCN = {
   },
   canvas: {
     title: '無限キャンバス',
+    create: 'キャンバスを作成',
+    name: 'キャンバス名',
+    rename: 'キャンバス名を変更',
+    listEmpty: 'キャンバスはまだありません',
+    backToList: 'キャンバス一覧に戻る',
     stage: '3D ステージ',
     image: '画像',
     video: '動画',

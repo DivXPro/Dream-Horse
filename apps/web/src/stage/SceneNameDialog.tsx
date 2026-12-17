@@ -8,7 +8,8 @@ import { NO_SUGGESTIONS } from '@/lib/no-suggestions'
 
 type NameDialogProps = {
   title: string
-  description: string
+  description?: string
+  nameLabel?: string
   initialName?: string
   submitLabel: string
   onClose: () => void
@@ -20,6 +21,7 @@ const sceneNameMaxLength = 120
 export function SceneNameDialog({
   title,
   description,
+  nameLabel,
   initialName = '',
   submitLabel,
   onClose,
@@ -53,17 +55,17 @@ export function SceneNameDialog({
         <form onSubmit={(event) => void submit(event)}>
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
-            <DialogDescription>{description}</DialogDescription>
+            {description && <DialogDescription>{description}</DialogDescription>}
           </DialogHeader>
           <div className="grid gap-2 py-5">
-            <label htmlFor={inputId} className="text-sm font-medium">{t('stage.views.drama.nameLabel')}</label>
+            <label htmlFor={inputId} className="text-sm font-medium">{nameLabel ?? t('stage.views.drama.nameLabel')}</label>
             <Input
               id={inputId}
               value={name}
               onChange={(event) => setName(event.target.value)}
               maxLength={sceneNameMaxLength}
               autoFocus
-              placeholder={t('stage.views.drama.namePlaceholder')}
+              placeholder={nameLabel ? undefined : t('stage.views.drama.namePlaceholder')}
               {...NO_SUGGESTIONS}
             />
             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
@@ -71,7 +73,7 @@ export function SceneNameDialog({
           <DialogFooter>
             <Button type="button" variant="outline" disabled={pending} onClick={onClose}>{t('common.cancel')}</Button>
             <Button type="submit" disabled={!trimmed || pending}>
-              {pending ? t('stage.views.drama.submitting') : submitLabel}
+              {pending ? t(nameLabel ? 'common.loading' : 'stage.views.drama.submitting') : submitLabel}
             </Button>
           </DialogFooter>
         </form>

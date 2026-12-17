@@ -1,12 +1,42 @@
 import { expect, test } from 'vitest'
 import { createDramaSession, DramaSnapshotSchema, type CanvasCard } from '@dreamloom/script-core'
 import { createSeedanceVideoProvider } from '../../../server/src/videogen/providers/seedance.js'
-import { addStageExport, canConnect, cardAsset, patchCard, removeCards } from './cards.js'
+import { addStageExport, canConnect, canvasNodes, cardAsset, patchCard, patchImage, removeCards } from './cards.js'
 import { generationInputs, videoRequest } from './generation.js'
 
 function card(id: string, kind: CanvasCard['kind'], inputs: string[]): CanvasCard {
   return { id, kind, inputs, position: { x: 0, y: 0 } }
 }
+
+test('独立画布复用图片版本和文本格式，并保留连线类型和异步写入顺序', () => {
+  const session = createDramaSession()
+  session.addCanvasCard({ ...card('photo', 'image', []), assetId: 'first' })
+  session.addCanvasCard({ ...card('description', 'text', ['photo']), text: '**雪山**', format: 'markdown' })
+  session.addCanvasCard(card('output', 'imageGen', ['photo', 'description']))
+  const firstUpload = patchImage(session, 'photo', {}, undefined, true)!
+  const secondUpload = patchImage(session, 'photo', {}, undefined, true)!
+  patchImage(session, 'photo', { name: '雪峰' })
+  expect(patchImage(session, 'photo', { imageAssetId: 'stale' }, firstUpload.operationId)).toBeUndefined()
+  patchImage(session, 'photo', { imageAssetId: 'second' }, secondUpload.operationId)
+  patchImage(session, 'photo', { imageAssetId: 'first' })
+  patchImage(session, 'output', { prompt: '日落', aspectRatio: '3:4', modelSelection: { provider: 'local', model: 'image' } })
+  const reloaded = createDramaSession(DramaSnapshotSchema.parse(session.exportSnapshot()))
+  const cards = reloaded.getCanvasCards()
+  const { images, texts } = canvasNodes(cards)
+  expect(images.find((item) => item.id === 'photo')).toMatchObject({
+    name: '雪峰', kind: 'upload', imageAssetId: 'first', imageVersionAssetIds: ['first', 'second'],
+  })
+  expect(images.find((item) => item.id === 'output')).toMatchObject({
+    kind: 'generate', prompt: '日落', aspectRatio: '3:4', modelSelection: { provider: 'local', model: 'image' },
+    referenceNodeIds: ['image:photo', 'text:description'],
+  })
+  expect(texts[0]).toMatchObject({ text: '**雪山**', format: 'markdown', referenceNodeIds: ['image:photo'] })
+  expect(canConnect(cards, 'output', 'description', 'image')).toBe(false)
+  patchImage(reloaded, 'output', { referenceNodeIds: ['image:photo'] })
+  expect(canConnect(reloaded.getCanvasCards(), 'description', 'output', 'image')).toBe(false)
+  expect(canConnect(reloaded.getCanvasCards(), 'description', 'output', 'text')).toBe(true)
+  expect(reloaded.exportSnapshot().productionRolls).toBeUndefined()
+})
 
 test('同一卡片的移动与生成结果分别同步，撤销移动保留生成结果', () => {
   const source = createDramaSession()

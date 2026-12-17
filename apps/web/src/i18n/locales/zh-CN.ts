@@ -1828,6 +1828,11 @@ const zhCNMessages = {
   },
   canvas: {
     title: '无限画布',
+    create: '新建画布',
+    name: '画布名称',
+    rename: '重命名画布',
+    listEmpty: '还没有画布',
+    backToList: '返回画布列表',
     stage: '3D 场景台',
     image: '图片',
     video: '视频',

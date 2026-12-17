@@ -14,7 +14,12 @@ import { createId, findArtStyle } from '@dreamloom/script-core'
 import type {
   ProductionImageNode,
   ProductionImageNodeId,
+  ProductionTextNode,
+  ProductionRollId,
 } from '@dreamloom/script-core'
+import type { AgentNodeReference } from '../agent/prompt-request.js'
+import type { CreateImageJobBody, ImageGenProvidersResponse } from '../imagegen/api.js'
+import type { RefImageState } from '../imagegen/useImageGenJobs.js'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { NO_SUGGESTIONS } from '@/lib/no-suggestions'
@@ -52,7 +57,7 @@ import {
 } from '../components/ImageInpaintControls.js'
 import { prepareStyleImageJob } from './style-references.js'
 import { STAGE_EXPORT_HANDLE } from './flow-model.js'
-import { useProductionFlow } from './flow-context.js'
+import { useProductionFlow, type ProductionFlowContextValue } from './flow-context.js'
 import { FlowNodeFrame, titleTextUnits } from './FlowNodeFrame.js'
 import { FlowSourceHandle, ReferenceInputPorts, referenceInputTypes } from './NodePorts.js'
 import { imageNodeDisplayName, resolveNodeReferences } from './node-references.js'
@@ -141,6 +146,87 @@ export function ImageFlowNode({
       ),
     [currentRoll.roll.textNodes],
   )
+  const { aspectRatio, artStyle } = rollShootSettings(currentRoll.roll, settings)
+  const rollId = currentRoll.roll.id
+  const getNode = () => session.getProductionRoll(rollId)?.imageNodes?.find((item) => item.id === data.nodeId)
+  const styleReference = findArtStyle(flow.artStyles, artStyle)?.referenceImage
+  return <ImageCard data={data} selected={selected} imageNodes={imageNodes} textNodes={textNodes}
+    flow={flow} entityStore={entityStore} assetStore={assetStore} imageGen={imageGen}
+    imageState={imageGen?.stateForRef(data.nodeId)} fixedAspectRatio={fixedAspectRatio}
+    fallbackAspectRatio={aspectRatio && aspectRatio !== 'adaptive' ? aspectRatio : '1:1'}
+    rollId={rollId} hasStyleReference={!!styleReference} getNode={getNode}
+    agentReference={{
+      type: 'production-node', nodeType: 'image', label: t('production.nodes.imageNode'), entityId: data.nodeId,
+      episodeId: currentRoll.roll.episodeId, sceneId: scene.sceneId, rollId,
+    }}
+    onRemove={() => removeNode(`image:${data.nodeId}`)}
+    applyPatch={(patch, expected) => {
+      const latest = session.getProductionRoll(rollId)
+      if (!latest) return
+      const next = patchProductionImageNode(latest, data.nodeId, patch, expected)
+      if (next) session.upsertProductionRoll(next)
+      return next?.imageNodes?.find((item) => item.id === data.nodeId)
+    }}
+    onSubmit={async (body, expectedOperationId, result) => {
+      const latest = session.getProductionRoll(rollId)
+      if (!latest || !imageGen) return
+      const entityId = result?.id ?? data.nodeId
+      if (result) session.upsertProductionRoll({ ...latest, imageNodes: [...(latest.imageNodes ?? []), result] })
+      try {
+        const job = await imageGen.createJob({
+          ...body,
+          ...(!result && artStyle !== undefined ? { brief: { artStyle } } : {}),
+          binding: { entity: 'productionImage', entityId, rollId, sceneId: scene.sceneId, expectedOperationId },
+        }, {
+          agent: false,
+          prepareBody: result ? undefined : prepareStyleImageJob(assetStore,
+            imageModelMaxReferences(resolveImageModel(imageGen.providers, imageGen.defaultProvider, getNode()?.modelSelection)) > 0
+              ? styleReference : undefined, session.getContentLanguage()),
+        })
+        const assetId = job.assetIds?.[0]
+        if (job.status === 'failed' && !result) throw new Error(job.error?.message ?? t('script.mentionCard.retryLater'))
+        const current = session.getProductionRoll(rollId)
+        if (!current || job.status !== 'succeeded' || !assetId) return
+        const next = patchProductionImageNode(current, entityId, { imageAssetId: assetId }, expectedOperationId)
+        if (next) session.upsertProductionRoll(next)
+      } catch (error) {
+        const current = session.getProductionRoll(rollId)
+        if (current && result) session.upsertProductionRoll({
+          ...current, imageNodes: (current.imageNodes ?? []).filter((item) => item.id !== entityId),
+        })
+        throw error
+      }
+    }} />
+}
+
+export function ImageCard({
+  data, selected, flow, entityStore, assetStore, imageNodes, textNodes, imageGen, imageState,
+  fixedAspectRatio, fallbackAspectRatio, rollId, hasStyleReference, agentReference, onRemove,
+  getNode, applyPatch, onSubmit, track, pending, failure, dismissFailure, onDraftChange, allowPaste,
+}: Pick<ProductionFlowContextValue, 'assetStore' | 'entityStore' | 'fixedAspectRatio'> & {
+  data: { nodeId: ProductionImageNodeId }
+  selected?: boolean | undefined
+  flow: Pick<ProductionFlowContextValue, 'inpaintNodeId' | 'openInpaint' | 'closeInpaint' | 'openImageEditor' | 'canvasElement'>
+  imageNodes: ProductionImageNode[]
+  textNodes: ProductionTextNode[]
+  imageGen: ImageGenProvidersResponse | undefined
+  imageState?: RefImageState | undefined
+  fallbackAspectRatio: ImageAspectRatio
+  rollId?: ProductionRollId
+  hasStyleReference?: boolean
+  agentReference?: AgentNodeReference
+  pending?: boolean
+  allowPaste?: boolean
+  failure?: string | undefined
+  dismissFailure?(): void
+  onDraftChange?(prompt: string): void
+  track?(operation: Promise<void>): Promise<void>
+  onRemove(): void
+  getNode(): ProductionImageNode | undefined
+  applyPatch(patch: Parameters<typeof patchProductionImageNode>[2], expected?: string, beginOperation?: boolean): ProductionImageNode | undefined
+  onSubmit(body: CreateImageJobBody, expectedOperationId: string, result?: ProductionImageNode): Promise<void>
+}) {
+  const { t } = useTranslation()
   const node = imageNodes.find((item) => item.id === data.nodeId)
   const isUploadNode = node?.kind === 'upload'
   const isCompositeNode = node?.kind === 'composite'
@@ -163,19 +249,19 @@ export function ImageFlowNode({
   const inpaint = useImageInpaint(inpaintOpen)
   const [imageCardRatio, setImageCardRatio] = useState<string | null>(null)
   const imagePreviewRef = useRef<React.ComponentRef<typeof ImageArea>>(null)
-  const imageState = imageGen?.stateForRef(data.nodeId)
   const imageJob = imageState?.activeJob
-  const busy = uploading || inpaint.submitting || imageJob != null
+  const [submitting, setSubmitting] = useState(false)
+  const busy = uploading || submitting || !!pending || inpaint.submitting || imageJob != null
   const [submissionError, setSubmissionError] = useState<string | null>(null)
   const resolvedModel = resolveImageModel(
     imageGen?.providers ?? [],
     imageGen?.defaultProvider ?? null,
-    node?.modelSelection,
+    node?.modelSelection ?? imageGen?.modelDefaults?.generation,
   )
   const inpaintReferences = useImageEditReferences(
-    inpaintOpen && node?.imageAssetId ? {
-      kind: 'production', rollId: currentRoll.roll.id, nodeId: node.id, assetId: node.imageAssetId,
-    } : null,
+    inpaintOpen && node?.imageAssetId ? rollId
+      ? { kind: 'production', rollId, nodeId: node.id, assetId: node.imageAssetId }
+      : { kind: 'canvas', assetId: node.imageAssetId } : null,
     imageModelMaxReferences(resolvedModel),
     busy,
   )
@@ -190,17 +276,23 @@ export function ImageFlowNode({
   const sourceIds = node?.referenceNodeIds ?? []
   const sources = resolveNodeReferences(sourceIds, imageNodes, textNodes, entityStore, t)
   const connectedAssetIds = new Set(sources.flatMap((source) => source.assetIds))
+  const referenceCount = new Set([...connectedAssetIds, ...referenceAssetIds]).size
+  const missingInput = sources.length !== sourceIds.length || sources.some((source) =>
+    source.kind === 'text' ? !source.text?.trim() : !source.assetIds.length)
+  const inputIssue = rollId || !isGenerationNode ? null
+    : missingInput ? t('canvas.missingInput')
+    : !modelReady ? t('canvas.noModel')
+    : referenceCount > maxReferences ? t('production.nodes.referenceLimit', { count: maxReferences })
+    : !referenceCount && !resolvedModel.capabilities?.modes.includes('text_to_image') ? t('canvas.unsupported')
+    : null
   const effectivePrompt = [draft.trim(), ...sources.map((source) => source.text?.trim())]
     .filter(Boolean)
     .join('\n\n')
   const removeReferenceNode = (sourceId: string) => {
     if (!node) return
-    const latest = session.getProductionRoll(currentRoll.roll.id)
-    if (!latest) return
-    const next = patchProductionImageNode(latest, node.id, {
-      referenceNodeIds: (node.referenceNodeIds ?? []).filter((id) => id !== sourceId),
+    applyPatch({
+      referenceNodeIds: (getNode()?.referenceNodeIds ?? []).filter((id) => id !== sourceId),
     })
-    if (next) session.upsertProductionRoll(next)
   }
   const manualReferences = referenceAssetIds
     .filter((assetId) => !connectedAssetIds.has(assetId))
@@ -252,7 +344,7 @@ export function ImageFlowNode({
   }, [node?.imageAssetId])
 
   useEffect(() => {
-    if (!isUploadNode || selected !== true) return
+    if (!isUploadNode || selected !== true || allowPaste === false) return
     const handlePaste = (event: ClipboardEvent) => {
       const target = event.target
       if (
@@ -276,48 +368,29 @@ export function ImageFlowNode({
     }
     window.addEventListener('paste', handlePaste)
     return () => window.removeEventListener('paste', handlePaste)
-  }, [isUploadNode, selected])
+  }, [isUploadNode, selected, allowPaste])
 
   if (!node) return null
 
   const versions = productionImageVersions(node)
-  const rollAspectRatio = rollShootSettings(currentRoll.roll, settings).aspectRatio
-  const fallbackAspectRatio: ImageAspectRatio =
-    rollAspectRatio !== undefined && rollAspectRatio !== 'adaptive'
-      ? rollAspectRatio
-      : '1:1'
   const aspectRatio = fixedAspectRatio ?? node.aspectRatio ?? fallbackAspectRatio
   const currentVersionIndex = Math.max(
     0,
     node.imageAssetId ? versions.indexOf(node.imageAssetId) : 0,
   )
 
-  const applyPatch = (
-    patch: Parameters<typeof patchProductionImageNode>[2],
-    expectedOperationId?: string,
-  ) => {
-    const latest = session.getProductionRoll(currentRoll.roll.id)
-    if (!latest) return null
-    const next = patchProductionImageNode(latest, node.id, patch, expectedOperationId)
-    if (next) session.upsertProductionRoll(next)
-    return next
-  }
+  const run = (operation: Promise<void>) => track ? track(operation) : operation
 
   const commitName = () => {
-    const latest = session.getProductionRoll(currentRoll.roll.id)
-    const current = latest?.imageNodes?.find((item) => item.id === node.id)
-    if (!latest || !current) return
+    const current = getNode()
+    if (!current) return
     const name = nameDraft.trim()
     if ((current.name ?? '') === name) {
       nameDirty.current = false
       setNameDraft(name || defaultName)
       return
     }
-    const next = patchProductionImageNode(latest, node.id, { name })
-    if (next) {
-      nameDirty.current = false
-      session.upsertProductionRoll(next)
-    }
+    if (applyPatch({ name })) nameDirty.current = false
   }
 
   const cancelNameEditing = () => {
@@ -327,25 +400,25 @@ export function ImageFlowNode({
     setEditingName(false)
   }
 
+  const updateDraft = (prompt: string) => {
+    draftDirty.current = true
+    setDraft(prompt)
+    onDraftChange?.(prompt)
+  }
+
   const commitPrompt = () => {
-    const latest = session.getProductionRoll(currentRoll.roll.id)
-    const current = latest?.imageNodes?.find((item) => item.id === node.id)
-    if (!latest || !current) return
+    const current = getNode()
+    if (!current) return
     if (current.prompt === draft) {
       draftDirty.current = false
       return
     }
-    const next = patchProductionImageNode(latest, node.id, { prompt: draft })
-    if (next) {
-      draftDirty.current = false
-      session.upsertProductionRoll(next)
-    }
+    if (applyPatch({ prompt: draft })) draftDirty.current = false
   }
 
   const toggleReference = (assetId: string) => {
-    const latest = session.getProductionRoll(currentRoll.roll.id)
-    const current = latest?.imageNodes?.find((item) => item.id === node.id)
-    if (!latest || !current) return
+    const current = getNode()
+    if (!current) return
     const selected = current.referenceAssetIds ?? []
     const isSelected = selected.includes(assetId)
     if (!isSelected && selected.length >= maxReferences) {
@@ -355,8 +428,7 @@ export function ImageFlowNode({
     const referenceAssetIds = isSelected
       ? selected.filter((id) => id !== assetId)
       : [...selected, assetId]
-    const next = patchProductionImageNode(latest, node.id, { referenceAssetIds })
-    if (next) session.upsertProductionRoll(next)
+    applyPatch({ referenceAssetIds })
   }
 
   const selectVersion = (assetId: string) => {
@@ -370,100 +442,54 @@ export function ImageFlowNode({
   }
 
   const upload = async (file: File) => {
-    const latest = session.getProductionRoll(currentRoll.roll.id)
-    if (!latest || busy) return
-    const touched = patchProductionImageNode(latest, node.id, {})
-    if (!touched) return
-    const expectedOperationId = touched.imageNodes?.find((item) => item.id === node.id)?.operationId
+    if (busy) return
+    const expectedOperationId = applyPatch({}, undefined, true)?.operationId
     if (expectedOperationId === undefined) return
-    session.upsertProductionRoll(touched)
     setUploading(true)
     try {
       const { assetId } = await assetStore.upload(file, 'production_image')
-      const current = session.getProductionRoll(currentRoll.roll.id)
-      if (!current) return
-      const next = patchProductionImageNode(current, node.id, { imageAssetId: assetId }, expectedOperationId)
-      if (next) session.upsertProductionRoll(next)
+      applyPatch({ imageAssetId: assetId }, expectedOperationId)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t('production.nodes.imageUploadFailed'))
     } finally {
       setUploading(false)
     }
   }
-  uploadRef.current = (file) => void upload(file)
+  uploadRef.current = (file) => void run(upload(file))
 
-  const commitGeneratedAsset = (
-    targetNodeId: ProductionImageNodeId,
-    assetId: string,
-    expectedOperationId: string,
-  ) => {
-    const current = session.getProductionRoll(currentRoll.roll.id)
-    if (!current) return
-    const next = patchProductionImageNode(
-      current,
-      targetNodeId,
-      { imageAssetId: assetId },
-      expectedOperationId,
-    )
-    if (next) session.upsertProductionRoll(next)
-  }
-
-  const generate = async () => {
+  const generate = () => run(submitGeneration())
+  async function submitGeneration() {
     const prompt = effectivePrompt
-    if (!isGenerationNode || !prompt || busy || !imageGen) return
-    const latest = session.getProductionRoll(currentRoll.roll.id)
-    if (!latest) return
-    const touched = patchProductionImageNode(latest, node.id, { prompt: draft })
-    if (!touched) return
-    const touchedNode = touched.imageNodes?.find((item) => item.id === node.id)
+    if (!node || !isGenerationNode || !prompt || busy || !imageGen || inputIssue) return
+    const touchedNode = applyPatch({ prompt: draft }, undefined, true)
     if (!touchedNode || touchedNode.operationId === undefined) return
     const expectedOperationId = touchedNode.operationId
-    const model = resolveImageModel(imageGen.providers, imageGen.defaultProvider, touchedNode.modelSelection)
+    const model = resolveImageModel(imageGen.providers, imageGen.defaultProvider, touchedNode.modelSelection ?? imageGen.modelDefaults?.generation)
     if (!imageModelCanGenerate(model)) return
     const referenceLimit = imageModelMaxReferences(model)
-    const { artStyle } = rollShootSettings(latest, settings)
-    const styleReference = referenceLimit > 0
-      ? findArtStyle(flow.artStyles, artStyle)?.referenceImage
-      : undefined
     const explicitReferenceAssetIds = [
       ...new Set([
         ...connectedAssetIds,
         ...(touchedNode.referenceAssetIds ?? []),
       ]),
-    ].slice(0, referenceLimit - (styleReference ? 1 : 0))
-    session.upsertProductionRoll(touched)
+    ].slice(0, Math.max(0, referenceLimit - (hasStyleReference ? 1 : 0)))
     draftDirty.current = false
+    setSubmitting(true)
     try {
-      const job = await imageGen.createJob({
+      await onSubmit({
         ...imageModelRequest(model),
         prompt,
         ...(explicitReferenceAssetIds.length > 0
           ? { mode: 'image_to_image' as const, referenceAssetIds: explicitReferenceAssetIds }
           : { mode: 'text_to_image' as const }),
-        ...(artStyle !== undefined ? { brief: { artStyle } } : {}),
         size: imageSizeForAspectRatio(aspectRatio),
         targetAssetType: 'production_image',
         refId: node.id,
-        binding: {
-          entity: 'productionImage',
-          entityId: node.id,
-          rollId: currentRoll.roll.id,
-          sceneId: scene.sceneId,
-          expectedOperationId,
-        },
-      }, {
-        agent: false,
-        prepareBody: prepareStyleImageJob(assetStore, styleReference, session.getContentLanguage()),
-      })
-      const assetId = job.assetIds?.[0]
-      if (job.status === 'failed') {
-        setSubmissionError(job.error?.message ?? t('script.mentionCard.retryLater'))
-        return
-      }
-      if (job.status !== 'succeeded' || assetId === undefined) return
-      commitGeneratedAsset(node.id, assetId, expectedOperationId)
+      }, expectedOperationId)
     } catch (error) {
       setSubmissionError(errorText(error, t))
+    } finally {
+      setSubmitting(false)
     }
   }
 
@@ -474,8 +500,7 @@ export function ImageFlowNode({
     if (!supportsInpaint || !sourceAssetId || !imageGen) return
     const referenceAssetIds = [sourceAssetId, ...await inpaintReferences.prepare()]
     const maskAssetId = mask ? (await assetStore.upload(mask.blob, 'production_image')).assetId : undefined
-    const latest = session.getProductionRoll(currentRoll.roll.id)
-    if (!latest) return
+    if (!getNode()) return
 
     const resultNodeId = createId('pimage') as ProductionImageNodeId
     const expectedOperationId = createId('pimageop')
@@ -483,7 +508,7 @@ export function ImageFlowNode({
     const resultNode: ProductionImageNode = {
       id: resultNodeId,
       name: t('production.nodes.inpaintResultName', {
-        index: (latest.imageNodes?.length ?? 0) + 1,
+        index: imageNodes.length + 1,
       }),
       kind: 'generate',
       prompt,
@@ -495,13 +520,7 @@ export function ImageFlowNode({
       updatedAt: now,
       operationId: expectedOperationId,
     }
-    session.upsertProductionRoll({
-      ...latest,
-      imageNodes: [...(latest.imageNodes ?? []), resultNode],
-    })
-
-    try {
-      const job = await imageGen.createJob({
+    await onSubmit({
         ...imageModelRequest(resolvedModel),
         prompt,
         mode: 'edit',
@@ -510,29 +529,8 @@ export function ImageFlowNode({
         size: mask ? { width: mask.width, height: mask.height } : imageSizeForAspectRatio(aspectRatio),
         targetAssetType: 'production_image',
         refId: resultNodeId,
-        binding: {
-          entity: 'productionImage',
-          entityId: resultNodeId,
-          rollId: latest.id,
-          sceneId: scene.sceneId,
-          expectedOperationId,
-        },
-      }, { agent: false })
-      const assetId = job.assetIds?.[0]
-      if (job.status === 'succeeded' && assetId !== undefined) {
-        commitGeneratedAsset(resultNodeId, assetId, expectedOperationId)
-      }
-      exitInpaint()
-    } catch (error) {
-      const current = session.getProductionRoll(currentRoll.roll.id)
-      if (current) {
-        session.upsertProductionRoll({
-          ...current,
-          imageNodes: (current.imageNodes ?? []).filter((item) => item.id !== resultNodeId),
-        })
-      }
-      throw error
-    }
+    }, expectedOperationId, resultNode)
+    exitInpaint()
   }
 
   const renderReferenceChips = (glass: boolean) =>
@@ -607,7 +605,7 @@ export function ImageFlowNode({
           <ImageModelControl
             providers={imageGen?.providers ?? []}
             defaultProvider={imageGen?.defaultProvider ?? null}
-            selection={node.modelSelection}
+            selection={node.modelSelection ?? imageGen?.modelDefaults?.generation}
             onChange={(modelSelection) => applyPatch({ modelSelection })}
             disabled={busy}
             collisionBoundary={flow.canvasElement}
@@ -684,11 +682,12 @@ export function ImageFlowNode({
     : t('production.nodes.generateImage')
   const renderGenerateControls = (glass: boolean) => (
     <div className="mt-0.5 flex min-h-9 min-w-0 items-center justify-end gap-1 px-0.5">
+      {inputIssue && <span role="status" className="min-w-0 px-1 text-xs opacity-80">{inputIssue}</span>}
       <GenerateNodeButton
         label={generateLabel}
-        title={generateLabel}
+        title={inputIssue ?? generateLabel}
         busy={busy}
-        disabled={busy || !modelReady || !effectivePrompt}
+        disabled={busy || !modelReady || !effectivePrompt || !!inputIssue}
         glass={glass}
         onClick={() => void generate()}
       />
@@ -710,7 +709,7 @@ export function ImageFlowNode({
       editor={inpaint}
       disabled={busy}
       onCancel={exitInpaint}
-      onApply={applyInpaint}
+      onApply={(submission) => run(applyInpaint(submission))}
       leadingAction={inpaintReferences.action}
       attachments={inpaintReferences.attachments}
     />
@@ -720,13 +719,11 @@ export function ImageFlowNode({
     <FlowNodeFrame
       testId={`flow-image-node-${node.id}`}
       selected={selected}
-      onRemove={() => removeNode(`image:${node.id}`)}
+      onRemove={onRemove}
+      {...(!agentReference && { removeLabel: t('common.delete') })}
       toolbarActions={toolbarActions}
       floatingBelow={inpaintPanel}
-      agentReference={{
-        type: 'production-node', nodeType: 'image', label: t('production.nodes.imageNode'), entityId: node.id,
-        episodeId: currentRoll.roll.episodeId, sceneId: scene.sceneId, rollId: currentRoll.roll.id,
-      }}
+      agentReference={agentReference}
       title={
         editingName ? (
           <Input
@@ -783,9 +780,9 @@ export function ImageFlowNode({
           state={imageState}
           title={t('production.nodes.genFailed')}
           fallback={t('script.mentionCard.retryLater')}
-          submissionError={submissionError}
-          onDismissSubmissionError={() => setSubmissionError(null)}
-          onRetry={isGenerationNode && !busy && modelReady && effectivePrompt ? () => void generate() : undefined}
+          submissionError={submissionError ?? failure ?? null}
+          onDismissSubmissionError={() => { setSubmissionError(null); dismissFailure?.() }}
+          onRetry={isGenerationNode && !busy && modelReady && effectivePrompt && !inputIssue ? () => void generate() : undefined}
         />
       )}
       titleIcon={
@@ -814,6 +811,7 @@ export function ImageFlowNode({
       {!isUploadNode && (
         <ReferenceInputPorts
           nodeType="image"
+          kinds={rollId ? undefined : isCompositeNode ? ['image'] : ['text', 'image']}
           nodeId={node.id}
           sourceIds={sourceIds}
           textCount={textNodes.length}
@@ -825,6 +823,17 @@ export function ImageFlowNode({
           data-testid={`image-card-frame-${node.id}`}
           className="relative w-full rounded-[calc(1.5rem-1px)]"
           style={{ aspectRatio: imageCardRatio ?? '1 / 1' }}
+          onDragOver={(event) => {
+            if (isUploadNode || (isCompositeNode && !node.imageAssetId)) event.preventDefault()
+          }}
+          onDrop={(event) => {
+            if (!isUploadNode && !(isCompositeNode && !node.imageAssetId)) return
+            const file = event.dataTransfer.files[0]
+            if (!file?.type.startsWith('image/') || event.dataTransfer.files.length !== 1) return
+            event.preventDefault()
+            event.stopPropagation()
+            uploadRef.current(file)
+          }}
         >
           {node.imageAssetId ? (
             <>
@@ -880,10 +889,7 @@ export function ImageFlowNode({
                         className="nodrag nowheel max-h-20 min-h-8 resize-none overflow-y-auto border-0 bg-transparent! px-2.5 py-1.5 text-[13px] leading-5 text-white shadow-none placeholder:text-white/45 focus-visible:border-0 focus-visible:ring-0 disabled:opacity-70"
                         rows={1}
                         onWheelCapture={(event) => syncCanvasWheelScroll(event.currentTarget)}
-                        onChange={(event) => {
-                          draftDirty.current = true
-                          setDraft(event.target.value)
-                        }}
+                        onChange={(event) => updateDraft(event.target.value)}
                         onBlur={commitPrompt}
                         onKeyDown={(event) => {
                           if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
@@ -976,10 +982,7 @@ export function ImageFlowNode({
                       aria-label={t('production.nodes.imagePrompt')}
                       placeholder={t('production.nodes.imagePromptPlaceholder')}
                       className="min-h-24 flex-1 resize-none rounded-none border-0 bg-transparent! px-3 pt-3 pb-4 text-sm leading-6 shadow-none placeholder:text-muted-foreground/55 focus-visible:border-0 focus-visible:ring-0"
-                      onChange={(event) => {
-                        draftDirty.current = true
-                        setDraft(event.target.value)
-                      }}
+                      onChange={(event) => updateDraft(event.target.value)}
                       onBlur={commitPrompt}
                       onKeyDown={(event) => {
                         if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
@@ -1004,7 +1007,7 @@ export function ImageFlowNode({
                       </div>
                     </div>
                   </>
-                ) : isUploadNode && (
+                ) : (isUploadNode || !rollId) && (
                   <>
                     <div className="flex min-h-24 flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
                       <span className="flex size-10 items-center justify-center rounded-full border border-border/60 bg-muted/45 text-muted-foreground">
@@ -1041,7 +1044,7 @@ export function ImageFlowNode({
               </div>
             </div>
           )}
-          {isUploadNode && (
+          {(isUploadNode || (isCompositeNode && !rollId && !node.imageAssetId)) && (
             <input
               ref={uploadInput}
               type="file"
@@ -1052,15 +1055,17 @@ export function ImageFlowNode({
               onChange={(event) => {
                 const file = event.target.files?.[0]
                 event.target.value = ''
-                if (file) void upload(file)
+                if (file) uploadRef.current(file)
               }}
             />
           )}
-          <ImageGenerationOverlay
-            busy={imageJob != null}
-            status={imageJob ? t(`generationQueue.status.${imageJob.status}`) : undefined}
-            className="z-10"
-          />
+          <div className="pointer-events-none absolute inset-0 z-10 rounded-[inherit]">
+            <ImageGenerationOverlay
+              busy={imageJob != null || !!pending || submitting}
+              status={imageJob ? t(`generationQueue.status.${imageJob.status}`) :
+                pending || submitting ? t('production.nodes.generating') : undefined}
+            />
+          </div>
         </div>
       </div>
       <FlowSourceHandle />

@@ -1914,6 +1914,11 @@ export const ko: typeof zhCN = {
   },
   canvas: {
     title: '무한 캔버스',
+    create: '새 캔버스',
+    name: '캔버스 이름',
+    rename: '캔버스 이름 변경',
+    listEmpty: '아직 캔버스가 없습니다',
+    backToList: '캔버스 목록으로 돌아가기',
     stage: '3D 스테이지',
     image: '이미지',
     video: '동영상',

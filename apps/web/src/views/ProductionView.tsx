@@ -16,8 +16,8 @@ import {
   useInternalNode,
   useReactFlow,
   useViewport,
-  ViewportPortal,
 } from '@xyflow/react'
+import { InpaintBackdrop } from '../production/InpaintBackdrop.js'
 import '@xyflow/react/dist/style.css'
 import {
   ArrowsOut,
@@ -128,20 +128,6 @@ type EntityPickerState = {
   y: number
   flowX: number
   flowY: number
-}
-
-function InpaintBackdrop() {
-  const { x, y, zoom } = useViewport()
-  return (
-    <ViewportPortal>
-      <div
-        aria-hidden="true"
-        data-testid="production-inpaint-backdrop"
-        className="nodrag nopan pointer-events-auto absolute inset-0 z-[1500] origin-top-left cursor-default bg-black/55"
-        style={{ transform: `translate(${-x / zoom}px, ${-y / zoom}px) scale(${1 / zoom})` }}
-      />
-    </ViewportPortal>
-  )
 }
 
 function ProductionCanvasZoomControl() {
@@ -723,24 +709,6 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
   }, [inpaintNodeId, rfNodes])
 
   const flowInstanceRef = useRef<ReactFlowInstance | null>(null)
-  useEffect(() => {
-    if (inpaintNodeId === null) return
-    let secondFrame = 0
-    const firstFrame = window.requestAnimationFrame(() => {
-      secondFrame = window.requestAnimationFrame(() => {
-        flowInstanceRef.current?.fitView({
-          nodes: [{ id: `image:${inpaintNodeId}` }],
-          padding: 0.28,
-          maxZoom: 1,
-          duration: 180,
-        })
-      })
-    })
-    return () => {
-      window.cancelAnimationFrame(firstFrame)
-      window.cancelAnimationFrame(secondFrame)
-    }
-  }, [inpaintNodeId])
   const nearbyFrame = useRef<number | null>(null)
   const nearbyPointer = useRef({ x: 0, y: 0 })
   const flowContainerRef = useRef<HTMLDivElement | null>(null)
@@ -1347,37 +1315,6 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
     })
   }, [])
 
-  useEffect(() => {
-    if (inpaintNodeId === null) return
-    const hasImagePicker = () => document.querySelector('[data-dl-reference-picker], [data-dl-image-source-menu][data-open]')
-    const onOutsideInteraction = (event: MouseEvent) => {
-      if (hasImagePicker()) return
-      const target = event.target
-      if (
-        target instanceof Element &&
-        target.closest('.react-flow__node')?.getAttribute('data-id') === `image:${inpaintNodeId}`
-      ) return
-      event.preventDefault()
-      event.stopPropagation()
-      if (event.type === 'click') closeInpaint(inpaintNodeId)
-    }
-    const onEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.isComposing || hasImagePicker()) return
-      event.preventDefault()
-      event.stopPropagation()
-      closeInpaint(inpaintNodeId)
-    }
-    window.addEventListener('click', onOutsideInteraction, true)
-    window.addEventListener('pointerdown', onOutsideInteraction, true)
-    window.addEventListener('contextmenu', onOutsideInteraction, true)
-    window.addEventListener('keydown', onEscape, true)
-    return () => {
-      window.removeEventListener('click', onOutsideInteraction, true)
-      window.removeEventListener('pointerdown', onOutsideInteraction, true)
-      window.removeEventListener('contextmenu', onOutsideInteraction, true)
-      window.removeEventListener('keydown', onEscape, true)
-    }
-  }, [closeInpaint, inpaintNodeId])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -1869,7 +1806,9 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
                       color="var(--canvas-grid-dot)"
                       bgColor="transparent"
                     />
-                    {inpaintNodeId === null ? <ProductionCanvasZoomControl /> : <InpaintBackdrop />}
+                    {inpaintNodeId === null ? <ProductionCanvasZoomControl /> : (
+                      <InpaintBackdrop nodeId={`image:${inpaintNodeId}`} onClose={() => closeInpaint(inpaintNodeId)} />
+                    )}
                     {nodeReveal && nodeReveal.rollId === activeRollId && (
                       <RevealCanvasCard nodeId={nodeReveal.nodeId} force={nodeReveal.force} onRevealed={clearNodeReveal} />
                     )}

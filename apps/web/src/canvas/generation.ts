@@ -1,11 +1,6 @@
 import type { CanvasCard } from '@dreamloom/script-core'
-import { imageModelMaxReferences, imageModelRequest, resolveImageModel } from '../imagegen/model-selection.js'
-import type { CreateImageJobBody, ImageGenProvidersResponse } from '../imagegen/api.js'
-import { imageSizeForAspectRatio } from '../production/reference-config.js'
 import { videoDuration, type CreateVideoJobBody, type VideoGenCapabilitiesDto } from '../videogen/api.js'
 import { cardAsset, outputKind, type Cards } from './cards.js'
-
-export const ratios = ['16:9', '9:16', '1:1', '4:3', '3:4'] as const
 
 export function generationInputs(card: CanvasCard, cards: Cards) {
   const prompts: string[] = []
@@ -29,21 +24,6 @@ export function generationInputs(card: CanvasCard, cards: Cards) {
 }
 
 type Inputs = ReturnType<typeof generationInputs>
-
-export function imageRequest(card: CanvasCard, inputs: Inputs, config: ImageGenProvidersResponse) {
-  const selection = card.imageModel ?? config.modelDefaults?.generation
-  const model = resolveImageModel(config.providers, config.defaultProvider, selection)
-  const ratio = ratios.find((item) => item === card.aspectRatio) ?? '1:1'
-  const supported = inputs.image.length
-    ? inputs.image.length <= imageModelMaxReferences(model)
-    : model.capabilities?.modes.includes('text_to_image')
-  const body: CreateImageJobBody = {
-    ...imageModelRequest(model), prompt: inputs.prompt, size: imageSizeForAspectRatio(ratio),
-    targetAssetType: 'production_image', refId: card.id,
-    ...(inputs.image.length ? { mode: 'image_to_image', referenceAssetIds: inputs.image } : { mode: 'text_to_image' }),
-  }
-  return { body, selection, ratio, available: model.available, supported }
-}
 
 export function videoRequest(card: CanvasCard, inputs: Inputs, caps: VideoGenCapabilitiesDto) {
   const { image, video, audio, prompt } = inputs

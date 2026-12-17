@@ -4,27 +4,31 @@ import {
   useEdgesState, useNodesState, useReactFlow, useViewport, type Edge, type Viewport,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { ArrowArcLeft, ArrowArcRight, FolderOpen, Infinity as InfinityIcon, Trash } from '@phosphor-icons/react'
-import { createId, type CanvasCard, type StageSceneSummary } from '@dreamloom/script-core'
+import { ArrowArcLeft, ArrowArcRight, ArrowLeft, FolderOpen, Infinity as InfinityIcon, Trash } from '@phosphor-icons/react'
+import { createId, type CanvasCard, type ProductionImageNodeId, type StageSceneSummary } from '@dreamloom/script-core'
 import { useTheme } from 'next-themes'
 import { toast } from 'sonner'
 import { IconTooltipButton } from '@/components/ui/icon-tooltip'
 import { useTranslation } from '@/i18n'
-import { errorText } from '@/i18n/ui-error'
+import { errorText, UiError } from '@/i18n/ui-error'
 import { importMediaMember } from '@/media-library/api'
 import { CardNode, cardIcons, cardKinds, type FlowCard } from '../canvas/CardNode.js'
 import { useCanvasModels } from '../canvas/GenerationControls.js'
 import { CanvasWrites, useCanvasWrites } from '../canvas/writes.js'
 import {
-  canConnect, cardSize, editorImage, mediaKind, outputKind, patchCard, placeCard, removeCards, uploadTypes,
+  canConnect, canvasNodes, cardSize, editorImage, mediaKind, outputKind, patchCard, placeCard, removeCards, uploadTypes,
   type CardKind,
 } from '../canvas/cards.js'
 import { appConfig } from '../config.js'
 import { CanvasContextMenu, type CanvasMenuEntry } from '../production/CanvasContextMenu.js'
 import { CanvasZoomControl } from '../production/CanvasZoomControl.js'
+import { FlowCardInteractionContext } from '../production/flow-context.js'
+import { STAGE_EXPORT_HANDLE } from '../production/flow-model.js'
+import { InpaintBackdrop } from '../production/InpaintBackdrop.js'
 import type { CanvasPoint } from '../production/card-placement.js'
 import { CanvasImageEditor } from '../production/ProductionImageEditor.js'
 import { ProductionMediaPicker } from '../production/ProductionMediaPicker.js'
+import { useHashRoute } from '../router.js'
 import { useAppRuntime } from '../runtime.js'
 import { createStageScene } from '../stage/api.js'
 import { SceneNameDialog } from '../stage/SceneNameDialog.js'
@@ -56,7 +60,8 @@ function ZoomControls() {
 
 function CanvasWorkspace() {
   const { t } = useTranslation()
-  const { dramaId, session, assetStore } = useAppRuntime()
+  const { dramaId, dramaName, session, assetStore } = useAppRuntime()
+  const { navigate } = useHashRoute()
   const { resolvedTheme } = useTheme()
   const flow = useReactFlow<FlowCard>()
   const container = useRef<HTMLElement>(null)
@@ -67,8 +72,18 @@ function CanvasWorkspace() {
   const [menu, setMenu] = useState<Menu | null>(null)
   const [picker, setPicker] = useState<'stage' | 'newStage' | 'library' | null>(null)
   const [editorId, setEditorId] = useState<string>()
+  const editTarget = useRef<string | undefined>(undefined)
+  const [inpaint, setInpaint] = useState<{ id: ProductionImageNodeId; assetId: string } | null>(null)
+  const inpaintNodeId = inpaint && cards[inpaint.id]?.assetId === inpaint.assetId ? inpaint.id : null
+  const [nearNodeId, setNearNodeId] = useState<string | null>(null)
+  const [connecting, setConnecting] = useState(false)
+  const interaction = useMemo(() => ({ nearNodeId, connecting, inpaintNodeId }), [nearNodeId, connecting, inpaintNodeId])
+  const shared = useMemo(() => canvasNodes(cards), [cards])
+  const visibleNodes = useMemo(() => inpaintNodeId === null ? nodes : nodes.map((node) =>
+    node.id === inpaintNodeId ? { ...node, zIndex: 2000 } : { ...node, domAttributes: { inert: true } }
+  ), [nodes, inpaintNodeId])
   const editor = editorId && cards[editorId]
-  const { track, saveEditor } = useCanvasWrites(!!editor)
+  const { track, saveEditor } = useCanvasWrites()
   const insertAt = useRef<CanvasPoint | undefined>(undefined)
   const models = useCanvasModels()
   const stageOptions = useStageSceneOptions(picker === 'stage')
@@ -76,6 +91,9 @@ function CanvasWorkspace() {
   const initialViewport = useMemo(() => readViewport(viewportKey), [viewportKey])
 
   useLayoutEffect(() => session.subscribe(() => setCards(session.getCanvasCards())), [session])
+  useEffect(() => {
+    if (inpaint && !inpaintNodeId) setInpaint(null)
+  }, [inpaint, inpaintNodeId])
 
   const add = useCallback((kind: CardKind, point: CanvasPoint | undefined, fields: Partial<CanvasCard>) => {
     const rect = container.current?.getBoundingClientRect()
@@ -89,8 +107,8 @@ function CanvasWorkspace() {
     const center = point ?? flow.screenToFlowPosition({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
     const preferred = { x: center.x - size.width / 2, y: center.y - size.height / 2 }
     const position = placeCard(session.getCanvasCards(), kind, preferred, viewport)
-    const id = createId('card')
-    session.addCanvasCard({ id, kind, position, inputs: [], ...fields })
+    const id = fields.id ?? createId('card')
+    session.addCanvasCard({ id, kind, position, createdAt: Date.now(), inputs: [], ...fields })
     if (position.x < viewport.x || position.y < viewport.y ||
       position.x + size.width > viewport.x + viewport.width || position.y + size.height > viewport.y + viewport.height) {
       void flow.setCenter(position.x + size.width / 2, position.y + size.height / 2, { zoom, duration: 180 })
@@ -99,8 +117,12 @@ function CanvasWorkspace() {
   }, [session, flow])
 
   const edit = useCallback((card: CanvasCard) => {
-    if (card.kind === 'imageEdit') setEditorId(card.id)
-    else setEditorId(add('imageEdit', { x: card.position.x + 560, y: card.position.y + 128 }, { inputs: [card.id] }))
+    editTarget.current = card.kind === 'imageEdit' ? card.id : undefined
+    setEditorId(card.id)
+  }, [])
+
+  const addImage = useCallback((fields: Partial<CanvasCard>, source: CanvasCard) => {
+    add('imageGen', { x: source.position.x + 560, y: source.position.y + 160 }, fields)
   }, [add])
 
   useLayoutEffect(() => {
@@ -110,7 +132,7 @@ function CanvasWorkspace() {
         const old = previous.get(card.id)
         return {
           ...old, id: card.id, type: 'card', position: old?.dragging ? old.position : card.position,
-          data: { card, cards, models, edit },
+          data: { card, cards, models, edit, shared, setInpaint, canvasElement: container.current, addImage },
         }
       })
     })
@@ -118,14 +140,18 @@ function CanvasWorkspace() {
       const previous = new Map(current.map((edge) => [edge.id, edge]))
       return Object.values(cards).flatMap((card) => card.inputs.filter((id) => cards[id]).map((source) => {
         const id = `${source}:${card.id}`
-        return previous.get(id) ?? { id, source, target: card.id, style: { strokeWidth: 2 } }
+        const kind = outputKind(cards[source]!.kind)
+        const handles = kind === 'stage'
+          ? { sourceHandle: STAGE_EXPORT_HANDLE, targetHandle: STAGE_EXPORT_HANDLE }
+          : card.kind === 'videoGen' ? {} : { targetHandle: kind }
+        return previous.get(id) ?? { id, source, target: card.id, ...handles, style: { strokeWidth: 2 } }
       }))
     })
-  }, [cards, models, edit, setNodes, setEdges])
+  }, [cards, models, edit, shared, addImage, setNodes, setEdges])
 
   useEffect(() => {
     function keyDown(event: KeyboardEvent) {
-      if (picker || editor || menu || event.target instanceof HTMLElement &&
+      if (picker || editor || menu || inpaintNodeId || event.target instanceof HTMLElement &&
         event.target.closest('input, textarea, [contenteditable], [role=dialog], [role=listbox]')) return
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
         event.preventDefault()
@@ -136,7 +162,7 @@ function CanvasWorkspace() {
     }
     window.addEventListener('keydown', keyDown)
     return () => window.removeEventListener('keydown', keyDown)
-  }, [session, flow, picker, editor, menu])
+  }, [session, flow, picker, editor, menu, inpaintNodeId])
 
   function choose(kind: CardKind, point?: CanvasPoint) {
     if (kind !== 'stage') return add(kind, point, {})
@@ -175,6 +201,26 @@ function CanvasWorkspace() {
   return (
     <main ref={container} data-testid="infinite-canvas" aria-label={t('canvas.title')}
       className="production-flow relative isolate min-h-0 flex-1 overflow-hidden bg-background"
+      onPointerMove={(event) => {
+        if (connecting || inpaintNodeId || editor) return
+        const point = flow.screenToFlowPosition({ x: event.clientX, y: event.clientY })
+        const zoom = flow.getZoom()
+        let nearest: string | null = null
+        let distance = Infinity
+        for (const node of nodes) {
+          if (node.data.card.kind === 'stage') continue
+          const dx = point.x - node.position.x
+          const dy = point.y - node.position.y
+          const gap = Math.hypot(Math.max(-dx, dx - (node.measured?.width ?? 0), 0),
+            Math.max(-dy, dy - (node.measured?.height ?? 0), 0)) * zoom
+          if (gap < distance && gap <= (node.id === nearNodeId ? 44 : 28)) {
+            distance = gap
+            nearest = node.id
+          }
+        }
+        if (nearNodeId !== nearest) setNearNodeId(nearest)
+      }}
+      onPointerLeave={() => setNearNodeId(null)}
       onDragOver={(event) => event.preventDefault()}
       onDrop={(event) => {
         event.preventDefault()
@@ -186,8 +232,9 @@ function CanvasWorkspace() {
         }
       }}>
       <CanvasWrites.Provider value={track}>
+      <FlowCardInteractionContext.Provider value={interaction}>
         <ReactFlow<FlowCard>
-          nodeTypes={nodeTypes} nodes={nodes} edges={edges}
+          nodeTypes={nodeTypes} nodes={visibleNodes} edges={edges}
           onEdgesChange={onEdgesChange}
           onNodesChange={(changes) => {
             onNodesChange(changes)
@@ -196,11 +243,13 @@ function CanvasWorkspace() {
             if (moved.length) session.updateCanvasCards(moved, [], 'local')
           }}
           onDelete={({ nodes, edges }) => removeCards(session, nodes.map((node) => node.id), edges)}
-          isValidConnection={({ source, target }) => canConnect(cards, source, target)}
-          onConnect={({ source, target }) => {
+          onConnectStart={() => { setConnecting(true); setNearNodeId(null) }}
+          onConnectEnd={() => setConnecting(false)}
+          isValidConnection={({ source, target, targetHandle }) => canConnect(cards, source, target, targetHandle)}
+          onConnect={({ source, target, targetHandle }) => {
             const latest = session.getCanvasCards()
             const card = latest[target]
-            if (card && canConnect(latest, source, target)) patchCard(session, target, { inputs: [...card.inputs, source] })
+            if (card && canConnect(latest, source, target, targetHandle)) patchCard(session, target, { inputs: [...card.inputs, source] })
           }}
           onPaneContextMenu={(event) => {
             event.preventDefault()
@@ -214,9 +263,10 @@ function CanvasWorkspace() {
             event.preventDefault()
             setMenu({ anchor: { x: event.clientX, y: event.clientY }, edge })
           }}
-          selectionOnDrag selectionMode={SelectionMode.Partial} panOnDrag={[1]} panOnScroll
-          panActivationKeyCode="Space" zoomOnPinch zoomOnScroll zoomOnDoubleClick={false}
-          deleteKeyCode={editor || picker ? null : ['Backspace', 'Delete']}
+          selectionOnDrag={!inpaintNodeId} selectionMode={SelectionMode.Partial} panOnDrag={inpaintNodeId ? false : [1]} panOnScroll={!inpaintNodeId}
+          panActivationKeyCode={inpaintNodeId ? null : 'Space'} zoomOnPinch={!inpaintNodeId} zoomOnScroll={!inpaintNodeId} zoomOnDoubleClick={false}
+          nodesConnectable={!inpaintNodeId} nodesDraggable={!inpaintNodeId}
+          deleteKeyCode={editor || picker || inpaintNodeId ? null : ['Backspace', 'Delete']}
           minZoom={0.1} maxZoom={3} proOptions={{ hideAttribution: true }}
           colorMode={resolvedTheme === 'dark' ? 'dark' : 'light'}
           {...(initialViewport && { defaultViewport: initialViewport })}
@@ -224,10 +274,14 @@ function CanvasWorkspace() {
             try { localStorage.setItem(viewportKey, JSON.stringify(view)) } catch { return }
           }}>
           <Background variant={BackgroundVariant.Dots} gap={24} size={1.5} color="var(--canvas-grid-dot)" bgColor="transparent" />
+          {inpaintNodeId && <InpaintBackdrop nodeId={inpaintNodeId} onClose={() => setInpaint(null)} />}
         </ReactFlow>
+      </FlowCardInteractionContext.Provider>
       </CanvasWrites.Provider>
       <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex h-14 items-center gap-2 px-5" data-window-drag-header>
-        <h1 className="text-sm font-medium">{t('canvas.title')}</h1>
+        <IconTooltipButton className="pointer-events-auto" label={t('canvas.backToList')}
+          onClick={() => navigate({ name: 'canvas' })}><ArrowLeft /></IconTooltipButton>
+        <h1 className="max-w-[50%] truncate text-sm font-medium" title={dramaName}>{dramaName}</h1>
         <div className="pointer-events-auto flex items-center gap-1">
           <IconTooltipButton side="bottom" disabled={!session.canUndo()} label={t('production.editor.undo')} onClick={() => session.undo()}><ArrowArcLeft /></IconTooltipButton>
           <IconTooltipButton side="bottom" disabled={!session.canRedo()} label={t('production.editor.redo')} onClick={() => session.redo()}><ArrowArcRight /></IconTooltipButton>
@@ -240,8 +294,8 @@ function CanvasWorkspace() {
           <p className="text-xs">{t('canvas.connect')}</p>
         </div>
       )}
-      <ZoomControls />
-      <div role="toolbar" aria-label={t('production.toolbar.addNodes')}
+      {!inpaintNodeId && <ZoomControls />}
+      {!inpaintNodeId && <div role="toolbar" aria-label={t('production.toolbar.addNodes')}
         className={`${panelClass} absolute bottom-4 left-1/2 z-10 max-w-[96%] -translate-x-1/2 overflow-x-auto`}>
         {cardKinds.map((kind) => {
           const Icon = cardIcons[kind]
@@ -255,7 +309,7 @@ function CanvasWorkspace() {
         <span className="mx-1 h-5 w-px shrink-0 bg-border" />
         <IconTooltipButton ref={libraryButton} size="icon" label={t('production.media.importLibrary')}
           className="rounded-full" onClick={() => setPicker('library')}><FolderOpen className="size-5" /></IconTooltipButton>
-      </div>
+      </div>}
       <CanvasContextMenu testIdPrefix="canvas" open={!!menu} anchor={menu?.anchor ?? null}
         label={t('canvas.title')} entries={entries} onOpenChange={(open) => { if (!open) setMenu(null) }} />
       {picker === 'library' && <ProductionMediaPicker trigger={libraryButton} onClose={() => setPicker(null)}
@@ -269,8 +323,18 @@ function CanvasWorkspace() {
         submitLabel={t('stage.views.drama.createSubmit')} onClose={() => setPicker(null)}
         onSubmit={(name) => track(createStageScene({ dramaId, baseUrl: appConfig.apiBase.replace(/\/api\/?$/, '') }, name).then(selectStage))} />}
       {editor && <CanvasImageEditor saveRef={saveEditor} source={editorImage(editor, cards)} assetStore={assetStore}
-        images={Object.values(cards).filter((card) => outputKind(card.kind) === 'image').map((card) => editorImage(card, cards))}
-        onSave={(assetId, document) => patchCard(session, editor.id, { assetId, editor: document })}
+        images={shared.images}
+        onSave={(assetId, document) => {
+          if (editTarget.current) {
+            if (!session.getCanvasCards()[editTarget.current]) throw new UiError('canvas.saveFailed')
+            patchCard(session, editTarget.current, { assetId, editor: document })
+            return
+          }
+          editTarget.current = add('imageEdit', { x: editor.position.x + 560, y: editor.position.y + 160 }, {
+            inputs: [editor.id], text: editor.text, aspectRatio: editor.aspectRatio, assetId, editor: document,
+          })
+          if (!editTarget.current) throw new UiError('canvas.saveFailed')
+        }}
         onClose={() => setEditorId(undefined)} />}
     </main>
   )

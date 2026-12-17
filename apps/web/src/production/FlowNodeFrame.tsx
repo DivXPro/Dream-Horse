@@ -13,7 +13,7 @@ import { useTranslation } from '@/i18n'
 import { Button, destructiveActionClassName } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { useProductionFlow } from './flow-context.js'
+import { useFlowCardInteraction } from './flow-context.js'
 import { requestAgentPrompt } from '../agent/prompt-request.js'
 import type { AgentNodeReference } from '../agent/prompt-request.js'
 
@@ -25,6 +25,7 @@ export function FlowNodeFrame({
   selected = false,
   agentReference,
   onRemove,
+  removeLabel,
   title,
   titleIcon,
   titleMeta,
@@ -38,8 +39,9 @@ export function FlowNodeFrame({
   style?: CSSProperties | undefined
   children: React.ReactNode
   selected?: boolean | undefined
-  agentReference: AgentNodeReference
+  agentReference?: AgentNodeReference | undefined
   onRemove?: () => void
+  removeLabel?: string
   title: React.ReactNode
   titleIcon?: React.ReactNode
   titleMeta?: string | undefined
@@ -61,7 +63,7 @@ export function FlowNodeFrame({
   const boundsSyncFrame = useRef<number | null>(null)
   const expanded = hovered || toolbarHovered || selected || chatOpen
   const toolbarVisible = hovered || toolbarHovered || selected || chatOpen
-  const { nearNodeId, connecting, inpaintNodeId } = useProductionFlow()
+  const { nearNodeId, connecting, inpaintNodeId } = useFlowCardInteraction()
   const toolbarMounted = inpaintNodeId == null && (toolbarVisible || toolbarPersistent)
   const near = connecting || (nodeId !== null && nearNodeId === nodeId)
   const portsExpanded = hovered || toolbarHovered || chatOpen || near
@@ -188,7 +190,7 @@ export function FlowNodeFrame({
 
   const sendToAgent = () => {
     const message = draft.trim()
-    if (!message) return
+    if (!message || !agentReference) return
     requestAgentPrompt({ text: message, references: [agentReference] })
     setDraft('')
     setChatOpen(false)
@@ -259,7 +261,7 @@ export function FlowNodeFrame({
             )}
           >
             {toolbarActions}
-            <Tooltip delay={150}>
+            {agentReference && <Tooltip delay={150}>
               <TooltipTrigger
                 render={
                   <Button
@@ -279,7 +281,7 @@ export function FlowNodeFrame({
                 }
               />
               <TooltipContent>{t('production.nodes.discuss')}</TooltipContent>
-            </Tooltip>
+            </Tooltip>}
             {onRemove && (
               <Tooltip delay={150}>
                 <TooltipTrigger
@@ -288,7 +290,7 @@ export function FlowNodeFrame({
                       type="button"
                       variant="ghost"
                       size="icon-sm"
-                      aria-label={t('production.nodes.removeFromRoll')}
+                      aria-label={removeLabel ?? t('production.nodes.removeFromRoll')}
                       className={`size-7 rounded-full [&_svg]:size-[18px] ${destructiveActionClassName}`}
                       onClick={(event) => {
                         event.stopPropagation()
@@ -299,7 +301,7 @@ export function FlowNodeFrame({
                     </Button>
                   }
                 />
-                <TooltipContent>{t('production.nodes.removeFromRoll')}</TooltipContent>
+                <TooltipContent>{removeLabel ?? t('production.nodes.removeFromRoll')}</TooltipContent>
               </Tooltip>
             )}
           </div>

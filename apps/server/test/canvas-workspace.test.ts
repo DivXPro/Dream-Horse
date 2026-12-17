@@ -35,6 +35,78 @@ afterEach(async () => {
   }
 })
 
+test('画布目录支持并发创建、重命名和旧工作区，普通剧目保持独立', async () => {
+  const server = app = await buildServer({ dbPath: ':memory:', assetStorage: createLocalObjectStorage(directory) })
+  expect((await server.inject('/api/canvas')).json()).toEqual({ canvases: [] })
+  for (const name of ['', '   ', 'a'.repeat(121)]) {
+    expect((await server.inject({ method: 'POST', url: '/api/canvas', payload: { name } })).statusCode).toBe(400)
+  }
+  expect((await server.inject('/api/canvas')).json()).toEqual({ canvases: [] })
+
+  const responses = await Promise.all([' 第一张 ', '第二张', '第三张'].map((name) =>
+    server.inject({ method: 'POST', url: '/api/canvas', payload: { name } }),
+  ))
+  for (const response of responses) expect(response.statusCode, response.body).toBe(201)
+  const canvases = responses.map((response) => response.json<{ id: string; name: string; createdAt: number }>())
+  expect(canvases.map(({ name }) => name)).toEqual(['第一张', '第二张', '第三张'])
+  expect(new Set(canvases.map(({ id }) => id)).size).toBe(3)
+  for (const canvas of canvases) {
+    expect(canvas).toEqual({ id: expect.stringMatching(/^canvas-[a-f0-9]{64}$/), name: expect.any(String), createdAt: expect.any(Number) })
+    const snapshot = await server.inject(`/api/dramas/${canvas.id}/snapshot`)
+    expect(snapshot.statusCode).toBe(200)
+    const document = createDramaSession(JSON.parse(new TextDecoder().decode(base64ToBytes(snapshot.json().snapshotBytes))))
+    expect(document.getEpisodeIds()).toEqual([])
+  }
+
+  const legacy = await server.inject({ method: 'POST', url: workspaceUrl })
+  expect(legacy.statusCode).toBe(200)
+  const legacyId = legacy.json<{ dramaId: string }>().dramaId
+  const ordinary = await server.inject({ method: 'POST', url: '/api/dramas', payload: { name: 'canvas-普通剧目' } })
+  expect(ordinary.statusCode).toBe(201)
+  const renamed = await server.inject({ method: 'PATCH', url: `/api/dramas/${canvases[0]!.id}`, payload: { name: ' 新名称 ' } })
+  expect(renamed.statusCode, renamed.body).toBe(200)
+  const listed = await server.inject('/api/canvas')
+  expect(listed.statusCode).toBe(200)
+  expect(listed.json().canvases).toHaveLength(4)
+  expect(listed.json().canvases).toEqual(expect.arrayContaining([
+    { ...canvases[0], name: '新名称' }, canvases[1], canvases[2],
+    expect.objectContaining({ id: legacyId, name: 'Canvas' }),
+  ]))
+  expect((await server.inject('/api/dramas')).json()).toEqual({ dramas: [ordinary.json()] })
+  expect((await server.inject({ method: 'POST', url: workspaceUrl })).json()).toEqual({ dramaId: legacyId })
+})
+
+test('画布目录和重命名按用户隔离', async () => {
+  const server = app = await buildServer({
+    dbPath: ':memory:', assetStorage: createLocalObjectStorage(directory),
+    principalProvider: {
+      async resolve(request) {
+        const userId = request.headers.authorization === 'Bearer alice' ? 'alice'
+          : request.headers.authorization === 'Bearer bob' ? 'bob' : undefined
+        if (!userId) throw Object.assign(new Error('invalid bearer token'), { statusCode: 401 })
+        return { userId, actorType: 'user', scopes: ['drama:read', 'drama:write'] }
+      },
+    },
+  })
+  const alice = { authorization: 'Bearer alice' }
+  const bob = { authorization: 'Bearer bob' }
+  expect((await server.inject({ url: '/api/canvas' })).statusCode).toBe(401)
+  expect((await server.inject({ url: '/api/canvas', headers: bob })).json()).toEqual({ canvases: [] })
+  const [a, b] = await Promise.all([alice, bob].map((headers) =>
+    server.inject({ method: 'POST', url: '/api/canvas', headers, payload: { name: '画布', userId: 'other' } }),
+  ))
+  expect(a!.statusCode).toBe(201)
+  expect(b!.statusCode).toBe(201)
+  const aliceCanvas = a!.json<{ id: string }>()
+  expect((await server.inject({ url: '/api/canvas', headers: alice })).json()).toEqual({ canvases: [a!.json()] })
+  expect((await server.inject({ url: '/api/canvas', headers: bob })).json()).toEqual({ canvases: [b!.json()] })
+  expect((await server.inject({ method: 'PATCH', url: `/api/dramas/${aliceCanvas.id}`, headers: bob, payload: { name: '越权' } })).statusCode).toBe(404)
+  expect((await server.inject({ url: `/api/dramas/${aliceCanvas.id}/snapshot`, headers: bob })).statusCode).toBe(404)
+  expect((await server.inject({ url: '/api/canvas', headers: alice })).json()).toEqual({ canvases: [a!.json()] })
+  expect((await server.inject({ url: '/api/dramas', headers: alice })).json()).toEqual({ dramas: [] })
+  expect((await server.inject({ url: '/api/dramas', headers: bob })).json()).toEqual({ dramas: [] })
+})
+
 test('空库并发开通只创建一个工作区，剧目目录和删除操作保留普通剧目行为', async () => {
   const server = app = await buildServer({ dbPath: ':memory:', assetStorage: createLocalObjectStorage(directory) })
   expect(await server.db.select().from(dramas)).toEqual([])

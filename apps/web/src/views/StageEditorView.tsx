@@ -56,6 +56,7 @@ type LoadedSceneProps = {
 
 type EditorOutputProps = {
   returnHash?: string
+  canvasOrigin?: boolean
   onSaveExport: WorkbenchSaveExport
   exportStatus?: ReactNode
   onLoadingChange?: ((loading: boolean) => void) | undefined
@@ -98,6 +99,7 @@ function StageEditorContent({
   onReload,
   portalContainer,
   returnHash,
+  canvasOrigin,
   onSaveExport,
   exportStatus,
   onLoadingChange,
@@ -159,7 +161,7 @@ function StageEditorContent({
     storage,
     assets: { baseUrl: CAMERA_CATALOG_URL, includeBuiltinPoses: false },
     onSaveExport,
-    objectContextMenu: (object) => returnHash === '#/canvas' ? [] : stageObjectMenuItems(scene.dramaId, scene.id, i18n.t('stage.editor.referenceInChat'), object),
+    objectContextMenu: (object) => canvasOrigin ? [] : stageObjectMenuItems(scene.dramaId, scene.id, i18n.t('stage.editor.referenceInChat'), object),
     onSceneClosed: () => {
       if (location.hash === sceneHash) {
         location.hash = returnHash ?? buildHash({ name: 'stageDrama', dramaId: scene.dramaId })
@@ -460,7 +462,7 @@ export function StageEditorView({ sceneId, productionOrigin, canvasOrigin, onLoa
 
   const returnHash = productionOrigin
     ? buildHash({ name: 'production', dramaId, ...productionOrigin })
-    : canvasOrigin ? buildHash({ name: 'canvas' }) : undefined
+    : canvasOrigin ? buildHash({ name: 'canvas', canvasId: dramaId }) : undefined
   const exportStatus = savingTarget ? (
     <span role="status" className="text-muted-foreground">
       {t(savingTarget === 'canvas' && !canvasOrigin ? 'production.media.savingExport' : 'production.media.savingMedia')}
@@ -472,6 +474,7 @@ export function StageEditorView({ sceneId, productionOrigin, canvasOrigin, onLoa
     onLoadingChange,
     onSaveExport,
     exportStatus,
+    canvasOrigin: !!canvasOrigin,
     ...(returnHash ? { returnHash } : {}),
   }
   return (
@@ -547,7 +550,7 @@ function StageSceneLoader({ sceneUrl, ...output }: EditorOutputProps & { sceneUr
           <h1 className="text-xl font-semibold">{t('stage.editor.loadFailed')}</h1>
           <p className="mt-2 text-sm text-muted-foreground">{error instanceof Error ? error.message : t('stage.editor.loadFallback')}</p>
           <Button className="mt-5" variant="outline" onClick={() => { location.hash = returnHash ?? '#/stage' }}>
-            {t(returnHash === '#/canvas' ? 'canvas.back' : returnHash ? 'production.media.backToProduction' : 'stage.editor.backToLibrary')}
+            {t(output.canvasOrigin ? 'canvas.back' : returnHash ? 'production.media.backToProduction' : 'stage.editor.backToLibrary')}
           </Button>
         </div>
       </main>

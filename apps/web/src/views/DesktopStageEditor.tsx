@@ -37,6 +37,7 @@ type Props = {
   libraryBaseUrl: string
   ipc: CameraIpc
   returnHash?: string
+  canvasOrigin?: boolean
   destination?: CameraProductionDestination
   exportStatus?: ReactNode
   onSaveExport: WorkbenchSaveExport
@@ -45,7 +46,7 @@ type Props = {
 }
 type SaveStatus = 'saved' | 'saving' | 'error' | 'conflict'
 
-export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, returnHash, destination, exportStatus, onSaveExport, finishExport, onLoadingChange }: Props) {
+export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, returnHash, canvasOrigin, destination, exportStatus, onSaveExport, finishExport, onLoadingChange }: Props) {
   const { t } = useTranslation()
   const { resolvedTheme } = useTheme()
   const i18n = getI18n()
@@ -157,7 +158,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
         state: { initialState, throttleMs: 0, onStateChange: (state) => saveScene({ projectId, state }) },
         sync: false,
         onSaveExport: saveExport,
-        objectContextMenu: (object) => returnHash === '#/canvas' ? [] : stageObjectMenuItems(dramaId, sceneId, i18n.t('stage.editor.referenceInChat'), object),
+        objectContextMenu: (object) => canvasOrigin ? [] : stageObjectMenuItems(dramaId, sceneId, i18n.t('stage.editor.referenceInChat'), object),
         assets: { baseUrl: CAMERA_CATALOG_URL, includeBuiltinPoses: false },
         storage: library,
         scene: { includeDemoModel: false },
@@ -318,7 +319,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
           <Button size="sm" variant="outline" onClick={() => setOpenAttempt((attempt) => attempt + 1)}>{t('common.retry')}</Button>
           {returnHash && (
             <Button size="sm" variant="outline" onClick={() => { location.hash = returnHash }}>
-              {t(returnHash === '#/canvas' ? 'canvas.back' : 'production.media.backToProduction')}
+              {t(canvasOrigin ? 'canvas.back' : 'production.media.backToProduction')}
             </Button>
           )}
         </div>

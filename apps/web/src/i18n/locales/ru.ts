@@ -1899,6 +1899,11 @@ export const ru: typeof zhCN = {
   },
   canvas: {
     title: 'Бесконечный холст',
+    create: 'Создать холст',
+    name: 'Название холста',
+    rename: 'Переименовать холст',
+    listEmpty: 'Холстов пока нет',
+    backToList: 'Вернуться к списку холстов',
     stage: '3D-площадка',
     image: 'Изображение',
     video: 'Видео',

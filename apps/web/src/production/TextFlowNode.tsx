@@ -8,7 +8,7 @@ import {
   TextT,
   X,
 } from '@phosphor-icons/react'
-import type { ProductionTextNodeId } from '@dreamloom/script-core'
+import type { AssetStore, EntityStore, ProductionImageNode, ProductionTextNode, ProductionTextNodeId } from '@dreamloom/script-core'
 import { cn } from '@/lib/utils'
 import { NO_SUGGESTIONS } from '@/lib/no-suggestions'
 import { useTranslation } from '@/i18n'
@@ -38,84 +38,106 @@ export function TextFlowNode({
   const flow = useProductionFlow()
   const { t } = useTranslation()
   const { session, assetStore, entityStore, scene, currentRoll, removeNode } = flow
+  const getNode = () => session.getProductionRoll(currentRoll.roll.id)?.textNodes?.find((node) => node.id === data.nodeId)
+  return <TextCard nodeId={data.nodeId} selected={selected} assetStore={assetStore} entityStore={entityStore}
+    texts={currentRoll.roll.textNodes} images={currentRoll.roll.imageNodes} getNode={getNode}
+    onRemove={() => removeNode(`text:${data.nodeId}`)}
+    onPatch={(patch) => {
+      const latest = session.getProductionRoll(currentRoll.roll.id)
+      if (!latest) return
+      const next = patchProductionTextNode(latest, data.nodeId, patch)
+      if (next) session.upsertProductionRoll(next)
+    }}
+    onToggleReference={(sourceId, connected) => {
+      const latest = session.getProductionRoll(currentRoll.roll.id)
+      if (!latest) return
+      const next = setProductionTextReferenceNode(latest, data.nodeId, sourceId, connected)
+      if (next && next !== latest) session.upsertProductionRoll(next)
+    }}
+    agentReference={{
+      type: 'production-node', nodeType: 'text', label: t('production.nodes.textNode'), entityId: data.nodeId,
+      episodeId: currentRoll.roll.episodeId, sceneId: scene.sceneId, rollId: currentRoll.roll.id,
+    }} />
+}
+
+export function TextCard({
+  nodeId, selected, assetStore, entityStore, texts, images, getNode, onPatch, onDraftChange, onToggleReference, onRemove, agentReference,
+}: {
+  nodeId: ProductionTextNodeId
+  selected?: boolean | undefined
+  assetStore: AssetStore
+  entityStore: EntityStore
+  texts: readonly ProductionTextNode[] | undefined
+  images: readonly ProductionImageNode[] | undefined
+  getNode(): ProductionTextNode | undefined
+  onPatch(patch: Parameters<typeof patchProductionTextNode>[2]): void
+  onDraftChange?(text: string): void
+  onToggleReference(sourceId: string, connected: boolean): void
+  onRemove(): void
+  agentReference?: AgentNodeReference
+}) {
+  const { t } = useTranslation()
   const textNodes = useMemo(
-    () =>
-      [...(currentRoll.roll.textNodes ?? [])].sort(
-        (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id),
-      ),
-    [currentRoll.roll.textNodes],
+    () => [...(texts ?? [])].sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)),
+    [texts],
   )
   const imageNodes = useMemo(
-    () =>
-      [...(currentRoll.roll.imageNodes ?? [])].sort(
-        (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id),
-      ),
-    [currentRoll.roll.imageNodes],
+    () => [...(images ?? [])].sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)),
+    [images],
   )
-  const node = textNodes.find((item) => item.id === data.nodeId)
-  const nodeIndex = textNodes.findIndex((item) => item.id === data.nodeId)
+  const node = textNodes.find((item) => item.id === nodeId)
+  const nodeIndex = textNodes.findIndex((item) => item.id === nodeId)
   const defaultName = t('production.textDefaultName', { index: Math.max(0, nodeIndex) + 1 })
   const [nameDraft, setNameDraft] = useState(node?.name || defaultName)
   const [editingName, setEditingName] = useState(false)
   const nameDirty = useRef(false)
   const cancelNameRef = useRef(false)
-  const nameNodeId = useRef(data.nodeId)
+  const nameNodeId = useRef(nodeId)
   const [draft, setDraft] = useState(node?.text ?? '')
   const draftDirty = useRef(false)
-  const draftNodeId = useRef(data.nodeId)
+  const draftNodeId = useRef(nodeId)
   const [referencePickerOpen, setReferencePickerOpen] = useState(false)
   const [expandedEditorOpen, setExpandedEditorOpen] = useState(false)
   const expandTextRef = useRef<HTMLButtonElement>(null)
   const expandedTextRef = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
-    if (nameNodeId.current !== data.nodeId) {
-      nameNodeId.current = data.nodeId
+    if (nameNodeId.current !== nodeId) {
+      nameNodeId.current = nodeId
       nameDirty.current = false
       setEditingName(false)
     }
     if (!nameDirty.current) setNameDraft(node?.name || defaultName)
-  }, [data.nodeId, defaultName, node?.name])
+  }, [nodeId, defaultName, node?.name])
 
   useEffect(() => {
-    if (draftNodeId.current !== data.nodeId) {
-      draftNodeId.current = data.nodeId
+    if (draftNodeId.current !== nodeId) {
+      draftNodeId.current = nodeId
       draftDirty.current = false
     }
     if (!draftDirty.current) setDraft(node?.text ?? '')
-  }, [data.nodeId, node?.text])
+  }, [nodeId, node?.text])
 
   useEffect(() => {
     setReferencePickerOpen(false)
     setExpandedEditorOpen(false)
-  }, [data.nodeId])
+  }, [nodeId])
 
   if (!node) return null
 
   const format = node.format ?? 'plain'
   const sourceIds = node.referenceNodeIds ?? []
-  const applyPatch = (patch: Parameters<typeof patchProductionTextNode>[2]) => {
-    const latest = session.getProductionRoll(currentRoll.roll.id)
-    if (!latest) return null
-    const next = patchProductionTextNode(latest, node.id, patch)
-    if (next) session.upsertProductionRoll(next)
-    return next
-  }
   const commitName = () => {
-    const latest = session.getProductionRoll(currentRoll.roll.id)
-    const current = latest?.textNodes?.find((item) => item.id === node.id)
-    if (!latest || !current) return
+    const current = getNode()
+    if (!current) return
     const name = nameDraft.trim()
     if ((current.name ?? '') === name) {
       nameDirty.current = false
       setNameDraft(name || defaultName)
       return
     }
-    const next = patchProductionTextNode(latest, node.id, { name })
-    if (next) {
-      session.upsertProductionRoll(next)
-      nameDirty.current = false
-    }
+    onPatch({ name })
+    nameDirty.current = false
   }
   const cancelNameEditing = () => {
     cancelNameRef.current = true
@@ -126,32 +148,15 @@ export function TextFlowNode({
   const updateDraft = (text: string) => {
     draftDirty.current = true
     setDraft(text)
+    onDraftChange?.(text)
   }
   const commitText = () => {
-    const latest = session.getProductionRoll(currentRoll.roll.id)
-    const current = latest?.textNodes?.find((item) => item.id === node.id)
-    if (!latest || !current) return
-    if (current.text === draft) {
-      draftDirty.current = false
-      return
-    }
-    const next = patchProductionTextNode(latest, node.id, { text: draft })
-    if (next) {
-      draftDirty.current = false
-      session.upsertProductionRoll(next)
-    }
+    const current = getNode()
+    if (!current) return
+    if (current.text !== draft) onPatch({ text: draft })
+    draftDirty.current = false
   }
-  const toggleReference = (sourceId: string) => {
-    const latest = session.getProductionRoll(currentRoll.roll.id)
-    if (!latest) return
-    const next = setProductionTextReferenceNode(
-      latest,
-      node.id,
-      sourceId,
-      !sourceIds.includes(sourceId),
-    )
-    if (next && next !== latest) session.upsertProductionRoll(next)
-  }
+  const toggleReference = (sourceId: string) => onToggleReference(sourceId, !sourceIds.includes(sourceId))
   const connectedReferences = resolveNodeReferences(sourceIds, imageNodes, textNodes, entityStore, t)
     .map((source) => ({
       sourceId: source.sourceId,
@@ -180,18 +185,9 @@ export function TextFlowNode({
         imageUrl: null,
       })),
   ]
-  const agentReference: AgentNodeReference = {
-    type: 'production-node',
-    nodeType: 'text',
-    label: t('production.nodes.textNode'),
-    entityId: node.id,
-    episodeId: currentRoll.roll.episodeId,
-    sceneId: scene.sceneId,
-    rollId: currentRoll.roll.id,
-  }
   const sendToAgent = () => {
     const text = draft.trim()
-    if (!text) return
+    if (!text || !agentReference) return
     requestAgentPrompt({ text, references: [agentReference] })
   }
 
@@ -199,7 +195,8 @@ export function TextFlowNode({
     <FlowNodeFrame
       testId={`flow-text-node-${node.id}`}
       selected={selected}
-      onRemove={() => removeNode(`text:${node.id}`)}
+      onRemove={onRemove}
+      {...(!agentReference && { removeLabel: t('common.delete') })}
       toolbarActions={
         <IconTooltipButton
           ref={expandTextRef}
@@ -277,6 +274,7 @@ export function TextFlowNode({
         sourceIds={sourceIds}
         textCount={Math.max(0, textNodes.length - 1)}
         imageCount={imageNodes.length}
+        kinds={agentReference ? undefined : ['text', 'image']}
       />
       <div className="flex min-h-[17rem] flex-col" data-testid={`text-node-card-${node.id}`}>
         {connectedReferences.length > 0 && (
@@ -394,7 +392,7 @@ export function TextFlowNode({
                     ? 'bg-background text-foreground shadow-sm hover:bg-background!'
                     : 'text-muted-foreground hover:bg-background/60! hover:text-foreground!',
                 )}
-                onClick={() => applyPatch({ format: value })}
+                onClick={() => onPatch({ format: value })}
               >
                 {value === 'plain' ? 'TXT' : 'MD'}
               </Button>
@@ -403,7 +401,7 @@ export function TextFlowNode({
           <span className="px-1 text-[10px] tabular-nums text-muted-foreground/70">
             {draft.length}
           </span>
-          <Button
+          {agentReference && <Button
             type="button"
             size="icon-sm"
             aria-label={t('production.nodes.sendToAgent')}
@@ -413,7 +411,7 @@ export function TextFlowNode({
             onClick={sendToAgent}
           >
             <ArrowUp weight="bold" />
-          </Button>
+          </Button>}
         </div>
       </div>
       <FlowSourceHandle />

@@ -1914,6 +1914,11 @@ export const fr: typeof zhCN = {
   },
   canvas: {
     title: 'Canevas infini',
+    create: 'Nouveau canevas',
+    name: 'Nom du canevas',
+    rename: 'Renommer le canevas',
+    listEmpty: 'Aucun canevas pour le moment',
+    backToList: 'Revenir aux canevas',
     stage: 'Plateau 3D',
     image: 'Image',
     video: 'Vidéo',

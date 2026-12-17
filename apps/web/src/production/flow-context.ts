@@ -96,6 +96,17 @@ export type ProductionFlowContextValue = {
 
 export const ProductionFlowContext = createContext<ProductionFlowContextValue | null>(null)
 
+type FlowCardInteraction = Pick<ProductionFlowContextValue, 'nearNodeId' | 'connecting' | 'inpaintNodeId'>
+export const FlowCardInteractionContext = createContext<FlowCardInteraction>({
+  nearNodeId: null, connecting: false, inpaintNodeId: null,
+})
+
+export function useFlowCardInteraction(): FlowCardInteraction {
+  const production = useContext(ProductionFlowContext)
+  const canvas = useContext(FlowCardInteractionContext)
+  return production ?? canvas
+}
+
 export function useProductionFlow(): ProductionFlowContextValue {
   const value = useContext(ProductionFlowContext)
   if (!value) throw new Error('useProductionFlow must be used inside ProductionFlowContext')

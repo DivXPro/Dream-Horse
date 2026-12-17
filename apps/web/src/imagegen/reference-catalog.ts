@@ -28,6 +28,7 @@ export type ReferenceGroup = {
 }
 
 export type ImageReferenceTarget = { assetId: string } & (
+  | { kind: 'canvas' }
   | { kind: 'library' }
   | { kind: 'storyboard'; shotId: ShotId }
   | { kind: 'character' | 'set' | 'prop'; entityId: string }
@@ -110,7 +111,7 @@ export function buildReferenceCatalog(
       items.push(image)
       if (items.length === 3) break
     }
-    if (items.length) nearby.push({ id, title: label(id), items, ...(source ? { source } : {}), ...(path ? { path } : {}) })
+    if (items.length) nearby.push({ id, title: id === 'canvas' ? t('canvas.title') : label(id), items, ...(source ? { source } : {}), ...(path ? { path } : {}) })
   }
 
   const snapshot = session.exportSnapshot()
@@ -322,6 +323,13 @@ export function buildReferenceCatalog(
     const current = propImages.get(target.entityId)
     if (current?.assetId === target.assetId) targetImage = current
     group('propImages', [current], 'prop', [])
+  } else if (target.kind === 'canvas') {
+    const path = [{ id: dramaId, label: t('canvas.title') }]
+    const cards = Object.values(snapshot.canvasCards ?? {}).filter((card) =>
+      card.kind === 'image' || card.kind === 'imageGen' || card.kind === 'imageEdit')
+    const items = cards.map((card) => add('media', path, card.assetId, card.name || t(`canvas.${card.kind}`)))
+    targetImage = items.find((item) => item?.assetId === target.assetId)
+    group('canvas', items, 'media', path)
   } else if (target.kind === 'library') {
     targetImage = images.find(({ assetId }) => assetId === target.assetId)
   }

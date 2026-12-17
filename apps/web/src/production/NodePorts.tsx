@@ -1,9 +1,10 @@
+import { useContext } from 'react'
 import { Handle, Position, useNodeId } from '@xyflow/react'
 import { Image as ImageIcon, Package, Park, Plus, TextT, Users } from '@phosphor-icons/react'
 import { useTranslation } from '@/i18n'
 import { cn } from '@/lib/utils'
 import type { FlowInputKind } from './flow-model.js'
-import { useProductionFlow } from './flow-context.js'
+import { ProductionFlowContext, useFlowCardInteraction } from './flow-context.js'
 
 function MagneticHandleVisual({
   side,
@@ -63,7 +64,7 @@ export const referenceInputTypes = {
 const inputKinds = Object.keys(referenceInputTypes) as FlowInputKind[]
 
 export function FlowSourceHandle({ className }: { className?: string }) {
-  const { nearNodeId, connecting } = useProductionFlow()
+  const { nearNodeId, connecting } = useFlowCardInteraction()
   const nodeId = useNodeId()
   const revealed = connecting || (nodeId !== null && nearNodeId === nodeId)
   return (
@@ -162,25 +163,29 @@ export function NodeInputPort({
   )
 }
 
-export function ReferenceInputPorts({ nodeType, nodeId, sourceIds, textCount, imageCount }: {
+export function ReferenceInputPorts({ nodeType, nodeId, sourceIds, textCount, imageCount, kinds }: {
   nodeType: 'image' | 'text'
   nodeId: string
   sourceIds: readonly string[]
   textCount: number
   imageCount: number
+  kinds?: readonly FlowInputKind[] | undefined
 }) {
   const { t } = useTranslation()
-  const { nearNodeId, connecting, references } = useProductionFlow()
+  const { nearNodeId, connecting } = useFlowCardInteraction()
+  const flow = useContext(ProductionFlowContext)
+  const flowNodeId = useNodeId()
+  const ports = kinds ?? inputKinds
   const totals = {
     text: textCount,
     image: imageCount,
-    character: references.characters.length,
-    set: references.sets.length,
-    prop: references.props.length,
+    character: flow?.references.characters.length ?? 0,
+    set: flow?.references.sets.length ?? 0,
+    prop: flow?.references.props.length ?? 0,
   }
   return (
     <div className={cn(nodeInputPortRail, nodeType === 'image' ? 'gap-3' : 'gap-2.5')}>
-      {inputKinds.map((kind, index) => {
+      {ports.map((kind, index) => {
         const { labelKey, Icon } = referenceInputTypes[kind]
         const current = sourceIds.filter((sourceId) => sourceId.startsWith(`${kind}:`)).length
         return (
@@ -194,9 +199,9 @@ export function ReferenceInputPorts({ nodeType, nodeId, sourceIds, textCount, im
             current={current}
             total={totals[kind]}
             connected={current > 0}
-            revealed={connecting || nearNodeId === `${nodeType}:${nodeId}`}
+            revealed={connecting || nearNodeId === flowNodeId}
             rowIndex={index}
-            rowCount={inputKinds.length}
+            rowCount={ports.length}
             gapPx={nodeType === 'image' ? 12 : 10}
           />
         )
