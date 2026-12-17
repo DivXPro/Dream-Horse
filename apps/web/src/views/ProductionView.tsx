@@ -823,7 +823,6 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
         target: edge.target,
         ...(edge.sourceHandle !== undefined ? { sourceHandle: edge.sourceHandle } : {}),
         ...(edge.targetHandle !== undefined ? { targetHandle: edge.targetHandle } : {}),
-        type: edge.kind === 'stage-export' ? 'smoothstep' : 'default',
         selectable: edge.editable === true,
         deletable: edge.editable === true,
         style: {

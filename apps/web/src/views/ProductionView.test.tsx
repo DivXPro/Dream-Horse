@@ -182,6 +182,7 @@ vi.mock('@xyflow/react', async (importOriginal) => {
       id: string
       source: string
       target: string
+      type?: string
       selectable?: boolean
       deletable?: boolean
       targetHandle?: string
@@ -340,6 +341,7 @@ vi.mock('@xyflow/react', async (importOriginal) => {
           <div
             key={edge.id}
             data-testid={`rf-edge-${edge.id}`}
+            data-type={edge.type ?? 'default'}
             data-selectable={edge.selectable}
             data-deletable={edge.deletable}
             data-target-handle={edge.targetHandle}
@@ -1675,16 +1677,29 @@ describe('ProductionView 场次导航与泳道', () => {
 
   test('画布连线统一为 3px 实线、统一 0.45 弱化且不带箭头', async () => {
     const { session, entityStore } = makeWorld()
-    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    const roll = addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      stageNodes: [{ id: 'studio', name: '预演', createdAt: 1 }],
+      imageNodes: [{
+        id: 'pimage_studio' as ProductionImageNode['id'],
+        prompt: '',
+        imageAssetId: 'asset_studio',
+        sourceStageId: 'studio',
+        createdAt: 2,
+        updatedAt: 2,
+      }],
+    })
     upsertProductionShot(session, { rollId: roll.id })
     renderView(session, entityStore)
 
     const canvas = await screen.findByTestId('react-flow')
     const edges = within(canvas).getAllByTestId(/^rf-edge-/)
     expect(edges.length).toBeGreaterThan(1)
+    expect(within(canvas).getByTestId('rf-edge-stage:studio->image:pimage_studio')).toBeInTheDocument()
     for (const edge of edges) {
       expect(edge).toHaveAttribute('data-stroke-width', '3')
       expect(edge).toHaveAttribute('data-opacity', '0.45')
+      expect(edge).toHaveAttribute('data-type', 'default')
       expect(edge).not.toHaveAttribute('data-stroke-dasharray')
       expect(edge).not.toHaveAttribute('data-marker-start')
       expect(edge).not.toHaveAttribute('data-marker-end')
