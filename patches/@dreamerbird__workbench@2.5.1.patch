@@ -12,3 +12,15 @@ diff --git a/dist/scene/agent/runtime/poseSessionRuntime.js b/dist/scene/agent/r
      for (const [key, waiter] of waiters) {
          if (session?.key === key)
              continue;
+diff --git a/dist/scene/poseMode/PoseModeRig.js b/dist/scene/poseMode/PoseModeRig.js
+--- a/dist/scene/poseMode/PoseModeRig.js
++++ b/dist/scene/poseMode/PoseModeRig.js
+@@ -73,7 +73,7 @@
+         };
+         let applied = live ? poseState() : undefined;
+         const finishEdit = () => {
+-            if (getPoseSession() !== session || userEditing.readOnly)
++            if (getPoseSession() !== session || (userEditing.readOnly && session.target !== undefined))
+                 return;
+             if (!live)
+                 return markPoseDirty();

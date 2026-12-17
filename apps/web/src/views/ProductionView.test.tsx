@@ -914,7 +914,7 @@ test.each(['卡片按钮', '右键菜单'])('分镜卡有图时从%s重抽直接
   expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
 })
 
-test('storyboard canvas hides and restores shot text and the more menu', async () => {
+test('storyboard canvas hides and restores shot text while keeping 3D stills accessible', async () => {
   const { session, entityStore } = makeWorld()
   const shot = session.getShotsByScene('scene_001' as SceneId)[0]!
   const api = fakeImageModelApi()
@@ -936,7 +936,11 @@ test('storyboard canvas hides and restores shot text and the more menu', async (
   fireEvent.click(textSwitch)
 
   expect(within(card).queryByTestId('shot-body-container')).toBeNull()
-  expect(within(card).queryByRole('button', { name: '更多' })).toBeNull()
+  fireEvent.click(within(card).getByRole('button', { name: '更多' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: '3D 截图' }))
+  const stagePicker = await screen.findByRole('dialog', { name: '3D 截图' })
+  fireEvent.click(within(stagePicker).getByRole('button', { name: '取消' }))
+  await waitFor(() => expect(stagePicker).not.toBeVisible())
   expect(within(card).getByTestId('shot-image-gen')).toBeInTheDocument()
   expect(textSwitch).not.toBeChecked()
   fireEvent.click(textSwitch)

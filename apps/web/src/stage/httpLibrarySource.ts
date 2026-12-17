@@ -80,7 +80,11 @@ export function createHttpLibrarySource({
       const builtin = resolvableBuiltins.find((entry) => entry.id === id)
       if (builtin) return builtin
       const response = await stageFetchResponse(fetchFn, `${root}/entries/${encodeURIComponent(id)}`)
-      if (response.status === 404) return undefined
+      if (response.status === 404) {
+        if (projectOnly || !id.startsWith('seed-pose-')) return undefined
+        const { getBuiltinPose } = await import('@dreamerbird/workbench/poses')
+        return getBuiltinPose(id)
+      }
       const body = await stageFetch<{ entry: LibraryEntry }>(fetchFn, response)
       return localizeEntry(body.entry)
     },

@@ -9,6 +9,7 @@ import {
   snapshotRowFromSession, type CameraAgentResult,
 } from '@dreamloom/script-core'
 import { cameraPreviewCaptureSize } from '@dreamloom/script-core/camera-agent'
+import { femaleModel, maleModel } from './fixtures/catalog-characters.js'
 import { farmyardCatalogFiles, farmyardStage } from './fixtures/farmyard-stage.js'
 
 const answer = 'The new camera is active and the still image and video are saved.'
@@ -233,12 +234,29 @@ test('Agent can inspect modeling access and create a mesh and a native solid dur
   }
 })
 
-for (const background of [false, true]) test(`Agent adjusts a character with local and fullbody IK ${background ? 'in background' : 'in editor'}`, async () => {
+for (const character of [maleModel, femaleModel]) {
+  for (const background of [false, true]) {
+    test(`Agent adjusts ${character.name} with local and fullbody IK ${background ? 'in background' : 'in editor'}`,
+      () => verifyPoseKeyframes(character, background))
+  }
+}
+
+async function verifyPoseKeyframes(character: typeof maleModel, background: boolean) {
   const workDir = await mkdtemp(join(tmpdir(), 'dreamloom-stage-ik-e2e-'))
   let actorId = ''
   let revision = 0
   let page: Page
   let dramaId = ''
+  let sceneId = ''
+  const readPosePositions = () => page.evaluate(async ({ dramaId, sceneId, actorId }) => {
+    const response = await fetch(`/api/dramas/${dramaId}/scenes3d/${sceneId}`)
+    if (!response.ok) throw new Error(await response.text())
+    const { scene } = await response.json()
+    const tracks = scene.state?.sheetsById.Scene.sequence?.tracksByObject[actorId.slice('model:'.length)]
+    const pose = tracks?.trackData[tracks.trackIdByPropPath[JSON.stringify(['pose'])]]
+    const frames: Record<string, { position: number }> = pose?.keyframes.byId ?? {}
+    return Object.values(frames).map((frame) => frame.position).sort((left, right) => left - right)
+  }, { dramaId, sceneId, actorId })
   let resume!: () => void
   const ready = new Promise<void>((resolve) => { resume = resolve })
   const model = await startModelServer(async (last) => {
@@ -248,11 +266,11 @@ for (const background of [false, true]) test(`Agent adjusts a character with loc
     const result = parseCameraAgentResult(response)
     if (result.type === 'inspect') {
       revision = result.revision
-      return toolCall('model', 'list_camera_studio_resources', { sceneId: result.sceneId, kind: 'model', query: 'Manny' })
+      return toolCall('model', 'list_camera_studio_resources', { sceneId: result.sceneId, kind: 'model', query: character.name })
     }
     if (result.type === 'listResources' && result.kind === 'model') {
-      const entry = result.entries[0]
-      if (!entry) throw new Error('Missing Manny')
+      const entry = result.entries.find(({ id }) => id === character.id)
+      if (!entry) throw new Error(`Missing catalog character: ${character.name}`)
       return toolCall('place', 'edit_camera_studio_stage', {
         sceneId: result.sceneId, expectedRevision: revision,
         operation: { type: 'placeModel', assetId: entry.id, position: { x: 0, y: 0, z: 0 } },
@@ -266,15 +284,7 @@ for (const background of [false, true]) test(`Agent adjusts a character with loc
       }
       if (last.tool_call_id === 'fullbody') return { content: 'Both pose frames are saved.' }
       if (last.tool_call_id === 'local') {
-        const positions = await page.evaluate(async ({ dramaId, sceneId, actorId }) => {
-          const response = await fetch(`/api/dramas/${dramaId}/scenes3d/${sceneId}`)
-          const { scene } = await response.json()
-          const tracks = scene.state?.sheetsById.Scene.sequence?.tracksByObject[actorId.slice('model:'.length)]
-          const pose = tracks?.trackData[tracks.trackIdByPropPath[JSON.stringify(['pose'])]]
-          const frames: Record<string, { position: number }> = pose?.keyframes.byId ?? {}
-          return Object.values(frames).map((frame) => frame.position)
-        }, { dramaId, sceneId: result.sceneId, actorId })
-        if (!positions.includes(0)) throw new Error(`Local pose receipt missing frame 0: ${JSON.stringify({ revision, positions })}`)
+        expect(await readPosePositions()).toEqual([0])
       }
       return toolCall(last.tool_call_id === 'local' ? 'points-fullbody' : 'points-local', 'list_camera_studio_resources', {
         sceneId: result.sceneId, kind: 'poseControls', objectId: actorId,
@@ -297,30 +307,26 @@ for (const background of [false, true]) test(`Agent adjusts a character with loc
   try {
     app = await launchCameraApp(workDir, model.baseUrl)
     page = await app.firstWindow()
-    const { panel, sceneId, dramaId: openedDramaId } = await openAgentStage(page)
+    const { panel, sceneId: openedSceneId, dramaId: openedDramaId } = await openAgentStage(page)
     dramaId = openedDramaId
+    sceneId = openedSceneId
     await panel.getByRole('textbox').fill('Adjust the character pose locally and with fullbody IK.')
     await panel.getByRole('button', { name: 'Send', exact: true }).click()
-    await expect.poll(() => actorId).toBeTruthy()
+    await expect.poll(() => actorId || model.failures[0]).toBeTruthy()
+    expect(model.failures).toEqual([])
     if (background) await page.getByTestId('stage-editor').getByRole('button', { name: 'Close scene', exact: true }).click()
     resume()
-    await expect(panel.getByText('Both pose frames are saved.')).toBeVisible({ timeout: 90_000 })
-    await expect.poll(() => page.evaluate(async ({ dramaId, sceneId, actorId }) => {
-      const response = await fetch(`/api/dramas/${dramaId}/scenes3d/${sceneId}`)
-      const { scene } = await response.json()
-      const tracks = scene.state?.sheetsById.Scene.sequence?.tracksByObject[actorId.slice('model:'.length)]
-      const pose = tracks?.trackData[tracks.trackIdByPropPath[JSON.stringify(['pose'])]]
-      const frames: Record<string, { position: number }> = pose?.keyframes.byId ?? {}
-      return Object.values(frames).map((frame) => frame.position).sort()
-    }, { dramaId, sceneId, actorId })).toEqual([0, 1])
+    const completion = panel.getByText('Both pose frames are saved.')
+    await expect.poll(async () => model.failures.length > 0 || await completion.isVisible(), { timeout: 30_000 }).toBe(true)
     expect(model.failures).toEqual([])
+    expect(await readPosePositions()).toEqual([0, 1])
   } finally {
     resume()
     await app?.close()
     await model.close()
     await rm(workDir, { recursive: true, force: true })
   }
-})
+}
 
 test('switching the default provider in Settings changes the next reply in the same chat', async () => {
   const workDir = await mkdtemp(join(tmpdir(), 'dreamloom-provider-switch-e2e-'))
@@ -358,13 +364,13 @@ test('switching the default provider in Settings changes the next reply in the s
       return response.text()
     }, { session, id })
     expect(await chat('first')).toContain('Reply from the first provider')
-    await page.getByRole('button', { name: 'Providers', exact: true }).click()
-    const selector = page.getByRole('combobox', { name: 'Default provider' })
+    await page.getByRole('button', { name: 'Model Settings', exact: true }).click()
+    const selector = page.getByRole('combobox', { name: 'Default language model' })
     await expect(selector).toContainText('OpenAI')
     await selector.click()
     const [saved] = await Promise.all([
       page.waitForResponse((res) => res.url().endsWith('/api/settings/providers') && res.request().method() === 'PUT'),
-      page.getByRole('option', { name: 'DeepSeek' }).click(),
+      page.getByRole('option', { name: 'deepseek-flash', exact: true }).click(),
     ])
     expect(saved.ok()).toBe(true)
     expect(await chat('second')).toContain('Reply from the second provider')
@@ -411,7 +417,7 @@ test('PI Agent adjusts a camera and exports a still and video through desktop IP
     await page.reload()
     await page.evaluate((id) => { location.hash = `#/stage/${id}` }, sceneId)
     const stage = page.getByTestId('stage-editor')
-    await expect(stage.getByRole('button', { name: 'Add camera', exact: true })).toBeEnabled({ timeout: 25_000 })
+    await expect(stage.getByRole('button', { name: 'Add', exact: true })).toBeEnabled({ timeout: 25_000 })
     await page.getByRole('button', { name: 'DreamHorse', exact: true }).click()
     const panel = page.getByTestId('pi-panel')
     await panel.getByRole('textbox').fill('Add and activate a camera in this stage, adjust its position, and export a still and a short video.')
@@ -525,10 +531,10 @@ test('Agent keeps editing and sees the walk after the visible 3D scene closes', 
     if (result.type === 'inspect' && last.tool_call_id === 'inspect') {
       revision = result.revision
       existingCameraIds = result.cameras.map(({ objectId }) => objectId)
-      return list('find-model', 'model', 'X Bot')
+      return list('find-model', 'model', femaleModel.name)
     }
     if (result.type === 'listResources') {
-      const [entry] = result.entries
+      const entry = result.kind === 'model' ? result.entries.find(({ id }) => id === femaleModel.id) : result.entries[0]
       if (!entry) throw new Error(`Missing Camera Studio ${result.kind} resource`)
       if (result.kind === 'model') {
         rig = entry.rig
@@ -598,17 +604,17 @@ test('Agent keeps editing and sees the walk after the visible 3D scene closes', 
     await page.reload()
     await page.evaluate((id) => { location.hash = `#/stage/${id}` }, sceneId)
     const stage = page.getByTestId('stage-editor')
-    const addCamera = stage.getByRole('button', { name: 'Add camera', exact: true })
+    const addMenu = stage.getByRole('button', { name: 'Add', exact: true })
     const canvas = stage.locator('canvas').first()
     const viewportImage = () => canvas.evaluate((element) => (element as HTMLCanvasElement).toDataURL())
-    await expect(addCamera).toBeEnabled({ timeout: 25_000 })
+    await expect(addMenu).toBeEnabled({ timeout: 25_000 })
     await page.getByRole('button', { name: 'DreamHorse', exact: true }).click()
     const emptyStage = await viewportImage()
     const panel = page.getByTestId('pi-panel')
-    await panel.getByRole('textbox').fill('Place X Bot on this stage, have it walk around a circular path, and inspect the rendered motion.')
+    await panel.getByRole('textbox').fill('Place the Female character on this stage, have it walk around a circular path, and inspect the rendered motion.')
     await panel.getByRole('button', { name: 'Send', exact: true }).click()
     await expect(stage.getByText('Agent is editing. You can still explore the scene.')).toBeVisible()
-    await expect(addCamera).toBeDisabled()
+    await expect(addMenu).toBeDisabled()
     await expect.poll(() => actorId).toBeTruthy()
     await expect(stage.getByText(actorId.slice('model:'.length), { exact: true }).first()).toBeAttached()
     await expect.poll(async () => await viewportImage() !== emptyStage).toBe(true)
@@ -625,7 +631,7 @@ test('Agent keeps editing and sees the walk after the visible 3D scene closes', 
       .map((window) => ({ visible: window.isVisible(), throttled: window.webContents.getBackgroundThrottling() }))))
       .toEqual([{ visible: false, throttled: false }])
     await page.evaluate((id) => { location.hash = `#/stage/${id}` }, sceneId)
-    await expect(addCamera).toBeEnabled()
+    await expect(addMenu).toBeEnabled()
     expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1)
     expect(edits.map(({ operation }) => operation.type)).toEqual([
       'placeModel', 'applyAnimation', 'createPath', 'insertPathClip', 'seekTimeline', 'seekTimeline',
@@ -711,7 +717,7 @@ test('two chats edit separate 3D scenes after switching the editor', async ({}, 
     const panel = page.getByTestId('pi-panel')
     const openScene = async (sceneId: string) => {
       await page.evaluate((id) => { location.hash = `#/stage/${id}` }, sceneId)
-      await expect(stage.getByRole('button', { name: 'Add camera', exact: true })).toBeEnabled({ timeout: 25_000 })
+      await expect(stage.getByRole('button', { name: 'Add', exact: true })).toBeEnabled({ timeout: 25_000 })
       if (!await panel.isVisible()) await page.getByRole('button', { name: 'DreamHorse', exact: true }).click()
       await expect(panel).toBeVisible()
     }
@@ -838,7 +844,7 @@ test('Agent finds a base scene, names and opens a copy, then edits the copy in t
     await page.reload()
     await page.evaluate((id) => { location.hash = `#/stage/${id}` }, currentId)
     const stage = page.getByTestId('stage-editor')
-    await expect(stage.getByRole('button', { name: 'Add camera', exact: true })).toBeEnabled({ timeout: 25_000 })
+    await expect(stage.getByRole('button', { name: 'Add', exact: true })).toBeEnabled({ timeout: 25_000 })
     await page.getByRole('button', { name: 'DreamHorse', exact: true }).click()
     const panel = page.getByTestId('pi-panel')
     await panel.getByRole('textbox').fill(`Use ${baseName} as the base for a copy named ${copyName}. Open the copy and place a ${propName}.`)
@@ -895,11 +901,11 @@ test('Agent names placed models and primitives and preserves an instance rename 
         expect(result.objects).toContainEqual(expect.objectContaining({ objectId: `model:${actorName}`, label: renamedActor }))
         return { content: answer }
       }
-      return toolCall('find-model', 'list_camera_studio_resources', { sceneId: result.sceneId, kind: 'model', query: 'X Bot' })
+      return toolCall('find-model', 'list_camera_studio_resources', { sceneId: result.sceneId, kind: 'model', query: femaleModel.name })
     }
     if (result.type === 'listResources') {
-      const [entry] = result.entries
-      if (!entry) throw new Error('Missing X Bot model')
+      const entry = result.entries.find(({ id }) => id === femaleModel.id)
+      if (!entry) throw new Error(`Missing catalog character: ${femaleModel.name}`)
       return edit('place-actor', { type: 'placeModel', assetId: entry.id, name: actorName, position: { x: 0, y: 0, z: 0 } })
     }
     if (result.type === 'editStage') {
@@ -942,10 +948,10 @@ test('Agent names placed models and primitives and preserves an instance rename 
     await page.reload()
     await page.evaluate((id) => { location.hash = `#/stage/${id}` }, sceneId)
     const stage = page.getByTestId('stage-editor')
-    await expect(stage.getByRole('button', { name: 'Add camera', exact: true })).toBeEnabled({ timeout: 25_000 })
+    await expect(stage.getByRole('button', { name: 'Add', exact: true })).toBeEnabled({ timeout: 25_000 })
     await page.getByRole('button', { name: 'DreamHorse', exact: true }).click()
     const panel = page.getByTestId('pi-panel')
-    await panel.getByRole('textbox').fill('Place X Bot as 门口守卫 and two boxes as entrance markers, then rename the guard to 雨夜值守.')
+    await panel.getByRole('textbox').fill('Place the Female character as 门口守卫 and two boxes as entrance markers, then rename the guard to 雨夜值守.')
     await panel.getByRole('button', { name: 'Send', exact: true }).click()
     await expect(panel.getByText(answer)).toBeVisible()
     const sceneObjects = stage.getByRole('region', { name: 'Scene objects' }).getByRole('listitem')
@@ -1101,7 +1107,7 @@ test('Agent links the farmyard, opens it and returns both exports to the selecte
     const panel = page.getByTestId('pi-panel')
     await panel.getByRole('textbox').fill('Attach and open Farmhouse Yard for this roll, frame the farmhouse, farmer and garden, then save a still and a short video to this roll.')
     await panel.getByRole('button', { name: 'Send', exact: true }).click()
-    await expect(panel.getByText(answer)).toBeVisible({ timeout: 80_000 })
+    await expect.poll(async () => model.failures.length > 0 || await panel.getByText(answer).isVisible(), { timeout: 80_000 }).toBe(true)
     expect(model.failures).toEqual([])
     expect([...loadedCatalogFiles]).toEqual(expect.arrayContaining(farmyardCatalogFiles))
     const library = await page.evaluate(async (id) => {

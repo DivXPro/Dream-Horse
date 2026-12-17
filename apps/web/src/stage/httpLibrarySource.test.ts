@@ -90,6 +90,33 @@ runLibrarySourceContractTests(async () => {
   }
 })
 
+test('resolves legacy scene poses without installing them and prefers stored entries', async () => {
+  const assetsDir = mkdtempSync(join(tmpdir(), 'dreamloom-legacy-pose-'))
+  const app = await buildServer({
+    dbPath: ':memory:',
+    assetStorage: createLocalObjectStorage(assetsDir),
+    migrationsFolder: resolve(process.cwd(), '../server/drizzle'),
+  })
+  try {
+    const dramaId = 'legacy-poses'
+    await registerDrama(app.db, dramaId)
+    const options = { baseUrl: '', dramaId, fetchFn: createStageTestFetch(app) }
+    const source = createHttpLibrarySource(options)
+    const id = 'seed-pose-stand-relaxed'
+    const pose = await source.getEntry(id)
+    expect(pose).toMatchObject({ id, kind: 'pose', bones: { mixamorigHips: { rotation: expect.any(Array) } } })
+    await expect(source.listEntries('pose')).resolves.toEqual([])
+    await expect(source.getEntry('seed-pose-unknown')).resolves.toBeUndefined()
+    await expect(createHttpLibrarySource({ ...options, projectOnly: true }).getEntry(id)).resolves.toBeUndefined()
+    if (pose?.kind !== 'pose') throw new Error('Missing legacy pose')
+    await source.putEntry({ ...pose, name: 'Stored pose' })
+    await expect(source.getEntry(id)).resolves.toMatchObject({ id, name: 'Stored pose' })
+  } finally {
+    await app.close()
+    rmSync(assetsDir, { recursive: true, force: true })
+  }
+})
+
 test('persists only model and thumbnail blob references', async () => {
   const assetsDir = mkdtempSync(join(tmpdir(), 'dreamloom-http-library-refs-'))
   const app = await buildServer({

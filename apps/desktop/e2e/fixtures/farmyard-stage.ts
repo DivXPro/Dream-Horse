@@ -1,3 +1,5 @@
+import { femaleModel, maleModel } from './catalog-characters.js'
+
 type Vector = { x: number; y: number; z: number }
 type Placement = { key: string; position: Vector } & (
   { libraryEntryId: string } | { primitive: 'box' | 'sphere' }
@@ -61,10 +63,10 @@ model('Water barrel', 'seed-model-b918dfdeb22cef59', vec(-0.15, 0, 0.65))
 model('Harvest crate', 'seed-model-4e8702cf949db211', vec(2.45, 0, 0.85), 1.05, 0.25)
 model('Spare crate', 'seed-model-4e8702cf949db211', vec(3.2, 0, 0.85), 0.85, -0.22)
 
-model('Standing farmhand', 'seed-model-fc55d96ed9b27445', vec(-1.05, 0, 1.77), 1, 0.25, {
+model('Standing farmhand', maleModel.id, vec(-1.05, 0, 1.77), 1, 0.25, {
   pose: JSON.stringify({ kind: 'lib', id: 'seed-pose-stand-relaxed' }),
 })
-model('Watering farmhand', 'seed-model-a61fa9b1cc08f6d6', vec(1.45, 0, 2.35), 1, 1.05, {
+model('Watering farmhand', femaleModel.id, vec(1.45, 0, 2.35), 1, 1.05, {
   animation: 'seed-animation-79d83a56a2fc90be',
 })
 
@@ -104,7 +106,7 @@ export const farmyardCatalogFiles = [
   'MangaKa Props - PF_MedieHouses_House_01.glb',
   'MangaKa Props - N_C_Veg_PalmTree_01.glb',
   'MangaKa Props - N_C_Veg_PalmTree_03.glb',
-  'Y Bot.glb',
-  'X Bot.glb',
+  maleModel.file,
+  femaleModel.file,
   'Mixamo Farming - Watering.glb',
 ]
