@@ -151,6 +151,42 @@ test('atomically applies versioned scene patches and replays the original revisi
   expect(competing.map((response) => response.headers.etag)).toEqual(['"5"', '"5"'])
 })
 
+test('P0 | binding undo to the original receipt protects later scene edits', async () => {
+  const scene = await createScene('w1')
+  const url = `/api/dramas/w1/scenes3d/${scene.id}`
+  const move = (key: string, base: string, x: number) => app.inject({
+    method: 'PATCH', url,
+    headers: {
+      'content-type': 'application/json-patch+json',
+      'if-match': base,
+      'idempotency-key': key,
+    },
+    payload: JSON.stringify([{ op: 'replace', path: '/sofa', value: x }]),
+  })
+  const seed = await app.inject({
+    method: 'PATCH', url,
+    headers: {
+      'content-type': 'application/json-patch+json',
+      'if-match': '"1"',
+      'idempotency-key': 'seed',
+    },
+    payload: JSON.stringify([{ op: 'replace', path: '', value: { sofa: 0 } }]),
+  })
+  expect(seed.statusCode).toBe(204)
+  const first = await move('a-move', String(seed.headers.etag), 1)
+  expect(first.statusCode).toBe(204)
+  const second = await move('b-move', String(first.headers.etag), 2)
+  expect(second.statusCode).toBe(204)
+  // A retries a lost acknowledgement, then tries to undo using that exact revision.
+  const receipt = await move('a-move', String(seed.headers.etag), 1)
+  expect(receipt.statusCode).toBe(204)
+  expect(receipt.headers.etag).toBe(first.headers.etag)
+  expect((await move('a-undo', String(receipt.headers.etag), 0)).statusCode).toBe(412)
+  const read = await app.inject({ method: 'GET', url })
+  expect(read.headers.etag).toBe(second.headers.etag)
+  expect(read.json().scene.state).toEqual({ sofa: 2 })
+})
+
 test('accepts trimmed scene names at the 1 and 120 character boundaries', async () => {
   const one = await createScene('w-names', '  夜  ')
   expect(one.name).toBe('夜')
