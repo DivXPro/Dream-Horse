@@ -69,8 +69,8 @@ const DESCRIPTIONS = {
     en: 'Choose a scene camera for Agent previews and exports this turn. Use the sceneId and objectId returned by inspect_camera_studio.',
   },
   previewFrames: {
-    'zh-CN': '查看摄影棚的临时渲染帧。传入 cameraId 查看正式机位，或用 view 的 position、target 和可选 fov（度）调整 Agent 临时摄像头。两项均省略时使用本轮所选机位或临时摄像头。timesMs 使用毫秒，省略时查看 Agent 播放头。视觉上下文只保留最近一帧，检查多个时间点时逐帧取图并记录观察。',
-    en: 'View a temporary Camera Studio render. Pass cameraId for a scene camera, or set position, target, and optional fov in degrees through view for the private Agent camera. With neither, use the turn’s selected scene camera or private camera. Set timesMs in milliseconds or omit it to sample the Agent playhead. Only the latest image remains in the model context. Capture and review one frame at a time when checking several times.',
+    'zh-CN': '一次取一张多视图拼图用 observe（与 cameraId、view 互斥，最多一个时间点）：scene 自动布局、structure 建筑外观、floorplan 水平剖切、interior 室内、elevations 内立面、object model:ID 隔离四视图、focus model:ID 保留周围、angle 135 25 model:ID 自选方位和仰角。仅 observe 支持 quality，draft、standard（默认）、high 每格分别为 256、512、768 像素。传入 cameraId 查看正式机位，或用 view 的 position、target 和可选 fov（度）调整 Agent 临时摄像头。三项均省略时使用本轮所选机位或临时摄像头。timesMs 使用毫秒，省略时查看 Agent 播放头。视觉上下文只保留最近一帧，检查多个时间点时逐帧取图并记录观察。',
+    en: 'Get one contact sheet with observe (exclusive of cameraId/view, one time): scene, structure, floorplan, interior, elevations, object model:ID (isolated quad), focus model:ID (with surroundings), angle 135 25 model:ID (azimuth/elevation degrees). Only observe accepts quality: draft, standard (default), high for 256, 512, 768 px tiles. Pass cameraId for a scene camera, or set position, target, and optional fov in degrees through view for the private Agent camera. With all three omitted, use the turn’s selected scene camera or private camera. Set timesMs in milliseconds or omit it to sample the Agent playhead. Only the latest image remains in the model context. Capture and review one frame at a time when checking several times.',
   },
   exportStill: {
     'zh-CN': '从已打开的摄影棚场景导出静帧。传入打开摄影棚时确认的 rollId 可以直接回存到这卷胶片，省略 rollId 则打开桌面保存对话框。省略 cameraId 时使用当前机位。',

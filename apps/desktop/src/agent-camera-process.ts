@@ -163,7 +163,7 @@ export function createCameraWorkerClient(post: Post) {
           finish({ error: 'EDITOR_UNAVAILABLE' })
         }
       })
-      return parseCameraAgentResult(unpack(outcome))
+      return parseCameraAgentResult(unpack(outcome), command)
     }
   }
 

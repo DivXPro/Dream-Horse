@@ -1510,3 +1510,34 @@ test('HTTP AgentApi calls only the scoped application endpoints with the provide
   await expect(api.scriptStore.readUpdates('other')).rejects.toThrow()
   expect(fetchFn).toHaveBeenCalledTimes(3)
 })
+
+test('observation sends one image to the model and a compact receipt to the tool', async () => {
+  const data = Uint8Array.from(await createCanvas(1024, 1024).encode('png')).buffer
+  const capture = vi.fn(async () => ({
+    type: 'previewFrames' as const, sceneId: 'stage-1', cameraId: null, frames: [{ timeMs: 0, data }],
+  }))
+  const turn = createCameraPreviewTurn(capture, 'en')!
+  const input = { sceneId: 'stage-1', observe: 'object model:Models / Desk' }
+  await expect(turn.tool.execute!(input, { toolCallId: 'observe', messages: [], context: {} }))
+    .resolves.toEqual({ sceneId: 'stage-1', cameraId: null, timesMs: [0] })
+  expect(capture).toHaveBeenCalledTimes(1)
+  expect(turn.modelMessage()?.content).toEqual([
+    { type: 'text', text: expect.stringContaining(input.observe) },
+    { type: 'file', mediaType: 'image/png', data: new Uint8Array(data) },
+  ])
+})
+
+test.each(['image/jpeg', 'image/webp'])('high observation retains tile resolution in %s', async mediaType => {
+  const data = Uint8Array.from(await createCanvas(2304, 2304).encode('png')).buffer
+  const turn = createCameraPreviewTurn(async () => ({
+    type: 'previewFrames', sceneId: 'stage-1', cameraId: null, frames: [{ timeMs: 0, data }],
+  }), 'en', [mediaType])!
+  await turn.tool.execute!(
+    { sceneId: 'stage-1', observe: 'scene', quality: 'high' },
+    { toolCallId: 'high', messages: [], context: {} },
+  )
+  const content = turn.modelMessage()?.content
+  const image = Array.isArray(content) ? content.find(part => part.type === 'file') : undefined
+  expect(image?.mediaType).toBe(mediaType)
+  expect(imageSize(image!.data as Uint8Array)).toMatchObject({ width: 2304, height: 2304 })
+})

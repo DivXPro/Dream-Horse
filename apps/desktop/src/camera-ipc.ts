@@ -643,7 +643,7 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime, cre
         throw new CameraAgentError(cameraAgentFailureCode(response.code))
       }
       if (response.ok !== true || !('result' in response)) throw new CameraAgentError('COMMAND_FAILED')
-      const result = parseCameraAgentResult(response.result)
+      const result = parseCameraAgentResult(response.result, command)
       if (result.type !== command.type || result.sceneId !== sceneId) {
         throw new CameraAgentError('COMMAND_FAILED')
       }

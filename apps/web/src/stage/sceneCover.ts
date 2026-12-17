@@ -11,7 +11,8 @@ import type { StagePreviewCamera } from './cameraPreviewRenderer.js'
 import { createIsolatedStageRenderer } from './isolatedStageRenderer.js'
 import { currentStageView, readStageView } from './viewPersistence.js'
 
-type CoverView = { reference: StagePreviewCamera; timeMs: number }
+type CoverCamera = Exclude<StagePreviewCamera, { observe: string }>
+type CoverView = { reference: CoverCamera; timeMs: number }
 type PendingCover = { view?: CoverView; frame?: HTMLCanvasElement }
 type CoverSource = Pick<StageSceneSummary, 'revision' | 'coverLocked' | 'coverVersion'>
 type CoverConfig = {
@@ -22,7 +23,7 @@ type CoverConfig = {
   editor(): WorkbenchHandle | undefined | null
 }
 
-function renderMountedCover(container: HTMLElement, reference: StagePreviewCamera) {
+function renderMountedCover(container: HTMLElement, reference: CoverCamera) {
   const context = getExportRenderContext()
   if (!context || !container.contains(context.renderer.domElement)) return
   const { width, height } = cameraPreviewCaptureSize
@@ -83,7 +84,7 @@ export function createSceneCover(config: CoverConfig, source: CoverSource) {
     const api = config.editor()?.api
     const view = currentStageView(config.container) ?? readStageView(projectId)
     const [camera, sequence] = await Promise.all([api?.view.getState(), api?.sequence.getState()])
-    const reference: StagePreviewCamera = camera?.shotView && camera.activeCameraKey
+    const reference: CoverCamera = camera?.shotView && camera.activeCameraKey
       ? { key: camera.activeCameraKey }
       : { view: view ?? { position: { x: 4, y: 3, z: 6 }, target: { x: 0, y: 1, z: 0 } } }
     return { reference, timeMs: (sequence?.position ?? 0) * 1000 }

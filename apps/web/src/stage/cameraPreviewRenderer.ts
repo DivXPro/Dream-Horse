@@ -1,9 +1,9 @@
 import { CameraAgentError, cameraPreviewLimits } from '@dreamloom/script-core'
-import { cameraPreviewCaptureSize, type CameraPreviewView } from '@dreamloom/script-core/camera-agent'
+import { cameraPreviewCaptureSize, observationLimits, type ObservationQuality, type CameraPreviewView } from '@dreamloom/script-core/camera-agent'
 import type { WorkbenchDesktop, StillExportResult } from '@dreamerbird/workbench'
 import { assertCameraAgentActive, waitForCameraJob } from './desktopCamera.js'
 
-export type StagePreviewCamera = { key: string } | { view: CameraPreviewView }
+export type StagePreviewCamera = { observe: string; quality?: ObservationQuality } | { key: string } | { view: CameraPreviewView }
 
 export async function renderCameraPreviewFrames(
   editor: Pick<WorkbenchDesktop, 'api'>,
@@ -13,9 +13,11 @@ export async function renderCameraPreviewFrames(
 ) {
   const api = editor.api
   if (!api) throw new CameraAgentError('PREVIEW_UNAVAILABLE')
-  const { bytesPerFrame } = cameraPreviewLimits
-  let reference: { key: string } | { taskId: string }
-  if ('key' in camera) {
+  const { bytesPerFrame } = 'observe' in camera ? observationLimits(camera.quality) : cameraPreviewLimits
+  let reference: { observe: string } | { key: string } | { taskId: string }
+  if ('observe' in camera) {
+    reference = { observe: camera.observe }
+  } else if ('key' in camera) {
     reference = camera
   } else {
     const { position, target, fov } = camera.view
@@ -25,7 +27,12 @@ export async function renderCameraPreviewFrames(
     const frames = []
     for (const timeMs of timesMs) {
       assertCameraAgentActive(signal)
-      const { jobId } = await api.exports.captureFrame({ camera: reference, timeMs, output: cameraPreviewCaptureSize })
+      const { jobId } = await api.exports.captureFrame({
+        camera: reference, timeMs,
+        ...('observe' in camera
+          ? { quality: camera.quality ?? 'standard', background: 'neutral' as const }
+          : { output: cameraPreviewCaptureSize }),
+      })
       const frame = await waitForCameraJob(editor, api, jobId, signal) as StillExportResult | undefined
       if (frame?.mimeType !== 'image/png' || frame.blob.size > bytesPerFrame) {
         throw new CameraAgentError('PREVIEW_UNAVAILABLE')

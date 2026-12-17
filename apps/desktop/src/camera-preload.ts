@@ -26,7 +26,7 @@ const api: CameraIpc = {
       if (!input || typeof input !== 'object' || !('id' in input) || !Number.isSafeInteger(input.id)) return
       try {
         const request = parseCameraAgentRequest(input)
-        const result = parseCameraAgentResult(await handler(request))
+        const result = parseCameraAgentResult(await handler(request), request.command)
         ipcRenderer.send(cameraChannels.agentResult, request.id, { ok: true, result })
       } catch (error) {
         ipcRenderer.send(cameraChannels.agentResult, input.id, { ok: false, code: cameraAgentFailureCode(error) })

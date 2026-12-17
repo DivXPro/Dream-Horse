@@ -13,7 +13,7 @@ overrides:
 
 patchedDependencies:
   '@dreamerbird/workbench@2.4.0':
-    hash: 99caf34f470fadb2c52dc7aefeb2cf9070115465f6bcc6c9dd9d94ea001c49e3
+    hash: 1da84f06530b5a998758560cabcfac68753cbe62e458ad5b514e60d15a9498f6
     path: patches/@dreamerbird__workbench@2.4.0.patch
 
 importers:
@@ -259,7 +259,7 @@ importers:
         version: 2.3.3(@dreamerbird/core@2.4.0)(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0)
       '@dreamerbird/workbench':
         specifier: 2.4.0
-        version: 2.4.0(patch_hash=99caf34f470fadb2c52dc7aefeb2cf9070115465f6bcc6c9dd9d94ea001c49e3)(@dreamerbird/core@2.4.0)(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0))(@types/node@22.20.1)(@types/react@19.2.18)(@types/three@0.187.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0)
+        version: 2.4.0(patch_hash=1da84f06530b5a998758560cabcfac68753cbe62e458ad5b514e60d15a9498f6)(@dreamerbird/core@2.4.0)(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0))(@types/node@22.20.1)(@types/react@19.2.18)(@types/three@0.187.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0)
       '@dreamloom/script-core':
         specifier: workspace:*
         version: link:../../packages/script-core
@@ -7222,7 +7222,7 @@ snapshots:
     dependencies:
       three: 0.187.0
 
-  '@dreamerbird/workbench@2.4.0(patch_hash=99caf34f470fadb2c52dc7aefeb2cf9070115465f6bcc6c9dd9d94ea001c49e3)(@dreamerbird/core@2.4.0)(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0))(@types/node@22.20.1)(@types/react@19.2.18)(@types/three@0.187.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0)':
+  '@dreamerbird/workbench@2.4.0(patch_hash=1da84f06530b5a998758560cabcfac68753cbe62e458ad5b514e60d15a9498f6)(@dreamerbird/core@2.4.0)(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0))(@types/node@22.20.1)(@types/react@19.2.18)(@types/three@0.187.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0)':
     dependencies:
       '@base-ui/react': 1.9.0(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@dreamerbird/core': 2.4.0

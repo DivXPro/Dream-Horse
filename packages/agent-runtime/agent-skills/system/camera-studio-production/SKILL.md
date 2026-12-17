@@ -2,10 +2,12 @@
 name: camera-studio-production
 description: 当任务涉及梦马 3D 摄影棚的交互上下文、多网格编辑、动作分层、骨骼遮罩、IK 接触、轨迹与动作烘焙、可编辑网格拓扑、原生建模、DreamBird Scene Pipe 脚本、修改器、根运动、基础场景复制与剧情布景、物件命名与编组、模型导入与选择、人物走位、动画片段和动作关键帧、路径轨、机位沿路径运动、机位取景、漫画模式、中间帧截图，或摄影棚与制片胶片的挂接和素材回存时使用。
 metadata:
-  version: '1.16.0'
+  version: '1.18.0'
 ---
 
 # 3D 摄影棚
+
+视觉检查优先一次调用 `preview_camera_studio_frames({sceneId, observe:"scene"})` 获取自动多视图拼图。建模时用 `observe:"object model:ID"` 隔离四视图，替换为实际完整模型 ID。默认每格 512×512。快速布景用 `quality:"draft"`，细节不清时对局部用 `quality:"high"`。仅 observe 支持 quality。最终构图使用真实 cameraId。
 
 涉及多物体建模、动画混合、FK、自动插帧、接触、烘焙或曲线精修时，先读 [DreamBird 2.4 编辑流程](references/workbench-24.md)。用同一场景的最新版本发起编辑，检查回执并在关键时刻预览。
 

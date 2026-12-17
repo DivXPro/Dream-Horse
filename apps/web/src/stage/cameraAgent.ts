@@ -307,11 +307,11 @@ export async function runCameraAgentCommand(
     case 'previewFrames': {
       const { length } = await api.sequence.getState()
       const timesMs = command.timesMs ?? [Math.min(view.timeSeconds, length) * 1000]
-      const cameraId = command.cameraId ?? (command.view ? undefined : view.cameraId) ?? null
+      const cameraId = command.cameraId ?? (command.view || command.observe ? undefined : view.cameraId) ?? null
       if (!view.preview || timesMs.some((time) => time > length * 1000 + 1e-6)) {
         throw new CameraAgentError('PREVIEW_UNAVAILABLE')
       }
-      const camera = cameraId
+      const camera = command.observe ? { observe: command.observe, ...(command.quality && { quality: command.quality }) } : cameraId
         ? { key: cameraId.slice('camera:'.length) }
         : { view: command.view ?? view.previewView ?? defaultPreviewView }
       try {

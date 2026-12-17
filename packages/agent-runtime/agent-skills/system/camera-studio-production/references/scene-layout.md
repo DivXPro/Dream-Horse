@@ -50,7 +50,11 @@
 
 ## 从多个角度检查搭建结果
 
-- 不要只凭单一角度或少数几个相近角度确认物体摆放和几何形状正确。完成搭建或调整后，使用 `preview_camera_studio_frames` 的 `view.position` 和 `view.target` 至少从四个明显不同的临时视角查看场景，覆盖正面、侧面、背面和高处俯视等方向；视角应能看到不同的表面与空间关系，不能只在目标机位之间切换或轻微转动视角凑数。
+- 先用 `preview_camera_studio_frames` 传 sceneId 和 `observe:"scene"`。一次返回一张拼图，不逐角重复请求。不要同时传 cameraId 或 view，timesMs 最多一个。Cut / Section / Plan 为剖切辅助图，Outer 保留外墙。数字为方位角，0° 从 +Z 看向中心，90° 从 +X 看。
+- 默认 `standard` 每格 512×512，四视图 1024×1024，六视图 1536×1024，八视图 2048×1024，九视图 1536×1536。拼图随实际视角数量变化，五或七视图的平面图横跨两格。
+- 批量调整时用 `preview_camera_studio_frames({sceneId, observe:"scene", quality:"draft"})`，每格 256×256。需要确认接缝、接触或细节时用 `preview_camera_studio_frames({sceneId, observe:"focus model:Models / Chair", quality:"high"})`，每格 768×768。优先对局部提高清晰度，避免反复请求高清全景。quality 只适用于 observe。
+- 墙体检查用 structure（保留家具和墙体）、floorplan（水平剖切）、elevations（从中心剖面看四方）或 interior。它们按场景边界取景，不能保证每个房间均覆盖。
+- 将实际完整对象 ID 放在指令末尾。例 `object model:Models / Chair` 隔离四视图，`angle 135 25 model:Models / Chair` 是局部方位角和仰角，`focus model:Models / Chair` 保留周围环境。只有关键部位看不清时才补图。
 - 从不同角度交叉检查物体的位置、朝向、比例和轮廓，以及与地面、墙面、台阶或相邻物体的接触、穿插和遮挡。四个视角仍未覆盖关键部位或空间关系时，继续增加视角，直到能确认；若发现问题，调整场景后从受影响的角度复查。
 - 多角度检查通过后，再回到实际交付机位验收构图。目标机位的画面不能替代对场景搭建本身的多角度检查。
 

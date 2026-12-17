@@ -792,3 +792,15 @@ test('Pipe preflight can inspect mesh capabilities only during the authorized ag
   expect(validate).toHaveBeenCalledOnce()
   expect(stageModeling.agentEditLease(project)).toBeUndefined()
 })
+
+test('one observation bypasses the selected camera without replacing it', async () => {
+  const preview = vi.fn<NonNullable<CameraAgentView['preview']>>(async (_camera, timesMs) =>
+    timesMs.map(timeMs => ({ timeMs, data: new ArrayBuffer(42) })))
+  const { execute } = setup({
+    sequence: { getState: async () => ({ length: 10 }) } as WorkbenchApi['sequence'],
+  }, { timeSeconds: 2, cameraId: 'camera:Side', preview })
+  const command = { type: 'previewFrames', sceneId: scene.sceneId } as const
+  await expect(execute({ ...command, observe: 'scene' })).resolves.toMatchObject({ cameraId: null })
+  expect(preview).toHaveBeenCalledExactlyOnceWith({ observe: 'scene' }, [2000], expect.any(AbortSignal))
+  await expect(execute(command)).resolves.toMatchObject({ cameraId: 'camera:Side' })
+})

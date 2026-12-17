@@ -35,14 +35,15 @@ const previewTimes = z.array(milliseconds).min(1).max(cameraPreviewLimits.frames
   .refine((times) => times.every((time, index) => index === 0 || time > times[index - 1]!), {
     message: 'Provide frame times in increasing order',
   })
-const previewData = z.custom<ArrayBuffer>((data) => {
-  if (!(data instanceof ArrayBuffer) || data.byteLength < 24 || data.byteLength > cameraPreviewLimits.bytesPerFrame) return false
+type PreviewLimits = { width: number; height: number; bytesPerFrame: number }
+const pngData = (limits: PreviewLimits) => z.custom<ArrayBuffer>((data) => {
+  if (!(data instanceof ArrayBuffer) || data.byteLength < 24 || data.byteLength > limits.bytesPerFrame) return false
   const header = new DataView(data)
   const width = header.getUint32(16)
   const height = header.getUint32(20)
   return header.getUint32(0) === 0x89504e47 && header.getUint32(4) === 0x0d0a1a0a &&
-    header.getUint32(12) === 0x49484452 && width > 0 && width <= cameraPreviewLimits.width &&
-    height > 0 && height <= cameraPreviewLimits.height
+    header.getUint32(12) === 0x49484452 && width > 0 && width <= limits.width &&
+    height > 0 && height <= limits.height
 }, 'Expected a bounded PNG preview frame')
 export const cameraProductionDestinationSchema = z.object({
   sceneId, rollId: sceneId, episodeId: sceneId, scriptSceneId: sceneId,
@@ -181,8 +182,21 @@ const setCameraPathKeyframe = z.object({ type: z.literal('setCameraPathKeyframe'
   timeSeconds: seconds, progress: z.number().finite().min(0).max(1) }).strict()
 const extendTimeline = z.object({ type: z.literal('extendTimeline'), durationSeconds: seconds.positive() }).strict()
 const seekTimeline = z.object({ type: z.literal('seekTimeline'), timeSeconds: seconds }).strict()
-const previewInput = z.object({ sceneId, cameraId: cameraId.optional(), view: previewView.optional(), timesMs: previewTimes.optional() }).strict()
-const hasOnePreviewCamera = ({ cameraId, view }: z.infer<typeof previewInput>) => !cameraId || !view
+const observationQuality = z.enum(['draft', 'standard', 'high'])
+export type ObservationQuality = z.infer<typeof observationQuality>
+export function observationLimits(quality: ObservationQuality = 'standard') {
+  const side = { draft: 256, standard: 512, high: 768 }[quality]
+  // Nine RGBA tiles plus PNG overhead. Never allow a full sheet per animation frame.
+  return { side, width: 4 * side, height: 3 * side, bytesPerFrame: 36 * side * side + 65536, framesPerCall: 1 }
+}
+const observation = z.string().max(270).refine(command => {
+  if (/^(scene|structure|floorplan|interior|elevations)$/.test(command)) return true
+  const match = /^(?:(?:object|focus) |angle (-?\d{1,3}) (-?\d{1,2}) )(model:[^\x00-\x1f\x7f]{1,248})$/.exec(command)
+  return !!match && (!match[1] || (Math.abs(Number(match[1])) <= 360 && Math.abs(Number(match[2])) <= 90))
+}, 'Invalid observation command')
+const previewInput = z.object({ sceneId, observe: observation.optional(), quality: observationQuality.optional(), cameraId: cameraId.optional(), view: previewView.optional(), timesMs: previewTimes.optional() }).strict()
+const hasOnePreviewCamera = ({ cameraId, view, observe, quality, timesMs }: z.infer<typeof previewInput>) =>
+  observe ? !cameraId && !view && (timesMs?.length ?? 1) === 1 : !quality && (!cameraId || !view)
 
 const bakeModel = z.object({
   type: z.literal('bakeModel'), objectId: modelId, name: stageName.trim().min(1),
@@ -325,7 +339,7 @@ export const cameraAgentInputs = {
     expectedRevision: revision.optional(),
   }).strict(),
   activateCamera: z.object({ sceneId, objectId: cameraId }).strict(),
-  previewFrames: previewInput.refine(hasOnePreviewCamera, 'Specify a scene camera or a temporary viewpoint'),
+  previewFrames: previewInput.refine(hasOnePreviewCamera, 'Use only one of cameraId, view or observe. Only observe accepts quality and a single time.'),
   exportStill: z.object({
     sceneId, rollId: sceneId.optional(), cameraId: cameraId.optional(), output: output.optional(), timeMs: milliseconds.optional(),
   }).strict(),
@@ -362,7 +376,7 @@ const command = z.discriminatedUnion('type', [
 }).refine((value) => value.type !== 'measureSeatContact' || value.characterId !== value.seatId, {
   message: 'Character and seat must be different models',
 }).refine((value) => value.type !== 'previewFrames' || hasOnePreviewCamera(value), {
-  message: 'Specify a scene camera or a temporary viewpoint',
+  message: 'Use only one of cameraId, view or observe. Only observe accepts quality and a single time.',
 }).refine((value) => {
   if (value.type !== 'editStage') return true
   const operation = value.operation
@@ -498,7 +512,7 @@ const result = z.union([
   z.object({ type: z.literal('activateCamera'), sceneId, objectId: cameraId }).strict(),
   z.object({
     type: z.literal('previewFrames'), sceneId, cameraId: cameraId.nullable(),
-    frames: z.array(z.object({ timeMs: milliseconds, data: previewData }).strict()).min(1).max(cameraPreviewLimits.framesPerCall),
+    frames: z.array(z.object({ timeMs: milliseconds, data: pngData(cameraPreviewLimits) }).strict()).min(1).max(cameraPreviewLimits.framesPerCall),
   }).strict(),
   z.object({
     type: z.enum(['exportStill', 'exportVideo']), sceneId, status: z.literal('canceled'),
@@ -528,7 +542,20 @@ export function matchesStageEdit(
   return true
 }
 
-export function parseCameraAgentResult(value: unknown): CameraAgentResult {
+export function parseCameraAgentResult(value: unknown, request?: CameraAgentCommand): CameraAgentResult {
+  if (request?.type === 'previewFrames' && request.observe) {
+    const limits = observationLimits(request.quality)
+    const data = pngData(limits).refine(buffer => {
+      const header = new DataView(buffer)
+      const cols = header.getUint32(16) / limits.side
+      const rows = header.getUint32(20) / limits.side
+      return Number.isInteger(cols) && Number.isInteger(rows) && cols * rows <= 9
+    }, 'Unexpected observation dimensions')
+    return z.object({
+      type: z.literal('previewFrames'), sceneId, cameraId: z.null(),
+      frames: z.array(z.object({ timeMs: milliseconds, data }).strict()).length(1),
+    }).strict().parse(value)
+  }
   return result.parse(value)
 }
 

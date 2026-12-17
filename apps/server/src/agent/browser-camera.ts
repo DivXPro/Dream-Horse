@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { base64ToBytes } from '@dreamloom/script-core'
 import {
-  CameraAgentError, cameraAgentErrorCodes, cameraAgentInputs, cameraEditorHeader, cameraPreviewLimits, parseCameraAgentResult,
+  CameraAgentError, cameraAgentErrorCodes, cameraAgentInputs, cameraEditorHeader, cameraPreviewLimits, observationLimits, parseCameraAgentResult,
   type CameraAgentCommand, type CameraAgentExecutor, type CameraAgentResult, type CameraAgentScope,
 } from '@dreamloom/script-core/camera-agent'
 import { z } from 'zod'
@@ -24,13 +24,16 @@ type Editor = {
   pending: Map<number, PendingCommand>
 }
 
-const browserPreview = z.object({
-  frames: z.array(z.object({
-    timeMs: z.number(),
-    data: z.string().max(4 * Math.ceil(cameraPreviewLimits.bytesPerFrame / 3))
-      .transform((data) => base64ToBytes(data).buffer),
-  }).strict()).min(1).max(cameraPreviewLimits.framesPerCall),
-}).passthrough()
+const browserPreview = (command: Extract<CameraAgentCommand, { type: 'previewFrames' }>) => {
+  const limits = command.observe ? observationLimits(command.quality) : cameraPreviewLimits
+  return z.object({
+    frames: z.array(z.object({
+      timeMs: z.number(),
+      data: z.string().max(4 * Math.ceil(limits.bytesPerFrame / 3))
+        .transform((data) => base64ToBytes(data).buffer),
+    }).strict()).min(1).max(limits.framesPerCall),
+  }).passthrough()
+}
 
 function supportsEditorCommand(command: CameraAgentCommand) {
   return command.type !== 'openProductionStage' && command.type !== 'exportStill' &&
@@ -153,7 +156,9 @@ export function createBrowserCamera() {
         socket.send(JSON.stringify({ type: 'ready', editorId }))
       })
 
-      app.post<{ Params: Params; Body: { type?: unknown; id?: number; result?: unknown; error?: unknown } }>(url, async (request, reply) => {
+      app.post<{ Params: Params; Body: { type?: unknown; id?: number; result?: unknown; error?: unknown } }>(url, {
+        bodyLimit: 4 * Math.ceil(observationLimits('high').bytesPerFrame / 3) + 4096,
+      }, async (request, reply) => {
         const tenant = requireTenant(request)
         const editor = tenant.role !== 'viewer' && tenant.principal.actorType === 'user' && editorFor(request, tenant)
         if (!editor) return reply.code(404).send()
@@ -175,7 +180,7 @@ export function createBrowserCamera() {
             const code = cameraAgentErrorCodes.find((candidate) => candidate === error)
             throw new CameraAgentError(code ?? 'COMMAND_FAILED')
           }
-          const parsed = parseCameraAgentResult(pending.command.type === 'previewFrames' ? browserPreview.parse(result) : result)
+          const parsed = parseCameraAgentResult(pending.command.type === 'previewFrames' ? browserPreview(pending.command).parse(result) : result, pending.command)
           if (parsed.type !== pending.command.type || parsed.sceneId !== pending.sceneId) {
             throw new CameraAgentError('COMMAND_FAILED')
           }
