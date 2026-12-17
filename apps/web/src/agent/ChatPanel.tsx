@@ -3,7 +3,7 @@ import type { ClipboardEvent, DragEvent, ReactNode } from 'react'
 import { useChat } from '@ai-sdk/react'
 import { DefaultChatTransport } from 'ai'
 import type { UIMessage } from 'ai'
-import { ArrowUp, ListPlus, Plus, Square, X } from '@phosphor-icons/react'
+import { ArrowUp, Plus, Square, X } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger } from '@/components/ui/select'
@@ -1563,7 +1563,7 @@ function ChatSurface({
               className="col-span-full col-start-1 row-start-1 min-h-7 min-w-0 resize-none bg-transparent px-1.5 py-[5px] text-[13px] leading-[18px] text-foreground outline-none [overflow-wrap:anywhere] placeholder:text-muted-foreground/50"
             />
             <div className="col-start-3 row-start-2 flex gap-1">
-              {canStop && (
+              {showStopOnly && (
                 <button
                   type="button"
                   data-testid={showStopOnly ? 'pi-send' : undefined}
@@ -1590,7 +1590,7 @@ function ChatSurface({
                   onClick={send}
                   className="flex size-7 items-center justify-center rounded-lg bg-foreground text-background transition-[background-color,color,transform] duration-200 enabled:bg-accent-action enabled:text-accent-on-action enabled:active:scale-[0.94] disabled:bg-muted disabled:text-muted-foreground"
                 >
-                  {willQueue ? <ListPlus aria-hidden="true" className="size-4" /> : <ArrowUp aria-hidden="true" className="size-4" />}
+                  <ArrowUp aria-hidden="true" className="size-4" />
                 </button>
               )}
             </div>
