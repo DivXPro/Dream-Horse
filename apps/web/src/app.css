@@ -1039,6 +1039,15 @@ html[data-window-controls='custom'] body::before {
   cursor: grabbing;
 }
 
+.production-flow [data-canvas-mode='pan'] .react-flow__pane:not(.dragging) {
+  cursor: grab;
+}
+
+.production-flow [data-canvas-mode='pan'] :is(.react-flow__viewport, .react-flow__node-toolbar, .react-flow__nodesselection),
+.production-flow [data-canvas-mode='pan'] :is(.react-flow__viewport, .react-flow__node-toolbar, .react-flow__nodesselection) * {
+  pointer-events: none !important;
+}
+
 .production-flow .react-flow__node.draggable {
   cursor: grab;
 }

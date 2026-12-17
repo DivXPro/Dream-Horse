@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  Background, BackgroundVariant, ReactFlow, ReactFlowProvider, SelectionMode,
+  Background, BackgroundVariant, ReactFlow, ReactFlowProvider,
   useEdgesState, useNodesState, useReactFlow, useViewport, type Edge, type Viewport,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { ArrowArcLeft, ArrowArcRight, ArrowLeft, FolderOpen, Infinity as InfinityIcon, Trash } from '@phosphor-icons/react'
+import { ArrowArcLeft, ArrowArcRight, ArrowLeft, Infinity as InfinityIcon, Trash } from '@phosphor-icons/react'
 import { createId, type CanvasCard, type ProductionImageNodeId, type StageSceneSummary } from '@dreamloom/script-core'
 import { useTheme } from 'next-themes'
 import { toast } from 'sonner'
@@ -12,7 +12,8 @@ import { IconTooltipButton } from '@/components/ui/icon-tooltip'
 import { useTranslation } from '@/i18n'
 import { errorText, UiError } from '@/i18n/ui-error'
 import { importMediaMember } from '@/media-library/api'
-import { CardNode, cardIcons, cardKinds, type FlowCard } from '../canvas/CardNode.js'
+import { CardNode, type FlowCard } from '../canvas/CardNode.js'
+import { cardIcons, cardKinds } from '../canvas/card-icons.js'
 import { useCanvasModels } from '../canvas/GenerationControls.js'
 import { CanvasWrites, useCanvasWrites } from '../canvas/writes.js'
 import {
@@ -27,7 +28,8 @@ import { STAGE_EXPORT_HANDLE } from '../production/flow-model.js'
 import { InpaintBackdrop } from '../production/InpaintBackdrop.js'
 import type { CanvasPoint } from '../production/card-placement.js'
 import { CanvasImageEditor } from '../production/ProductionImageEditor.js'
-import { ProductionMediaPicker } from '../production/ProductionMediaPicker.js'
+import { CanvasToolbar } from '../production/CanvasToolbar.js'
+import { useCanvasMode } from '../production/useCanvasMode.js'
 import { useHashRoute } from '../router.js'
 import { useAppRuntime } from '../runtime.js'
 import { createStageScene } from '../stage/api.js'
@@ -35,7 +37,6 @@ import { SceneNameDialog } from '../stage/SceneNameDialog.js'
 import { StageScenePicker, useStageSceneOptions } from '../stage/StageScenePicker.js'
 
 const nodeTypes = { card: CardNode }
-const panelClass = 'flex items-center gap-1 rounded-full border border-border/60 bg-background/90 p-1 shadow-lg backdrop-blur-xl'
 type Menu = { anchor: CanvasPoint; node?: string; edge?: Edge }
 
 function readViewport(key: string): Viewport | undefined {
@@ -52,7 +53,7 @@ function ZoomControls() {
   const flow = useReactFlow()
   return (
     <CanvasZoomControl zoom={zoom} minZoom={0.1} maxZoom={3} testIdPrefix="infinite-canvas"
-      className="absolute bottom-5 left-4 z-10 max-lg:bottom-20"
+      className="absolute bottom-5 left-4 z-10 @max-[680px]/flow:bottom-20"
       onFit={() => void flow.fitView({ padding: 0.2, duration: 200, maxZoom: 1 })}
       onZoom={(next) => void flow.zoomTo(next, { duration: 150 })} />
   )
@@ -65,12 +66,11 @@ function CanvasWorkspace() {
   const { resolvedTheme } = useTheme()
   const flow = useReactFlow<FlowCard>()
   const container = useRef<HTMLElement>(null)
-  const libraryButton = useRef<HTMLButtonElement>(null)
   const [cards, setCards] = useState(() => session.getCanvasCards())
   const [nodes, setNodes, onNodesChange] = useNodesState<FlowCard>([])
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([])
   const [menu, setMenu] = useState<Menu | null>(null)
-  const [picker, setPicker] = useState<'stage' | 'newStage' | 'library' | null>(null)
+  const [picker, setPicker] = useState<'stage' | 'newStage' | null>(null)
   const [editorId, setEditorId] = useState<string>()
   const editTarget = useRef<string | undefined>(undefined)
   const [inpaint, setInpaint] = useState<{ id: ProductionImageNodeId; assetId: string } | null>(null)
@@ -83,6 +83,7 @@ function CanvasWorkspace() {
     node.id === inpaintNodeId ? { ...node, zIndex: 2000 } : { ...node, domAttributes: { inert: true } }
   ), [nodes, inpaintNodeId])
   const editor = editorId && cards[editorId]
+  const canvasMode = useCanvasMode(!inpaintNodeId && !editor && !picker)
   const { track, saveEditor } = useCanvasWrites()
   const insertAt = useRef<CanvasPoint | undefined>(undefined)
   const models = useCanvasModels()
@@ -177,7 +178,7 @@ function CanvasWorkspace() {
     setPicker(null)
   }
 
-  async function drop(files: File[], point: CanvasPoint) {
+  async function drop(files: File[], point: CanvasPoint | undefined) {
     for (const file of files) {
       try {
         const kind = mediaKind(file)
@@ -188,6 +189,8 @@ function CanvasWorkspace() {
       }
     }
   }
+
+  const upload = (file: File) => track(drop([file], undefined))
 
   const entries: CanvasMenuEntry[] = menu?.node || menu?.edge ? [{
     type: 'item', key: 'delete', label: t(menu.node ? 'production.canvas.deleteCard' : 'production.canvas.deleteEdge'),
@@ -200,9 +203,9 @@ function CanvasWorkspace() {
 
   return (
     <main ref={container} data-testid="infinite-canvas" aria-label={t('canvas.title')}
-      className="production-flow relative isolate min-h-0 flex-1 overflow-hidden bg-background"
+      className="production-flow @container/flow relative isolate min-h-0 flex-1 overflow-hidden bg-background"
       onPointerMove={(event) => {
-        if (connecting || inpaintNodeId || editor) return
+        if (connecting || inpaintNodeId || editor || canvasMode.control.mode === 'pan') return
         const point = flow.screenToFlowPosition({ x: event.clientX, y: event.clientY })
         const zoom = flow.getZoom()
         let nearest: string | null = null
@@ -263,9 +266,8 @@ function CanvasWorkspace() {
             event.preventDefault()
             setMenu({ anchor: { x: event.clientX, y: event.clientY }, edge })
           }}
-          selectionOnDrag={!inpaintNodeId} selectionMode={SelectionMode.Partial} panOnDrag={inpaintNodeId ? false : [1]} panOnScroll={!inpaintNodeId}
-          panActivationKeyCode={inpaintNodeId ? null : 'Space'} zoomOnPinch={!inpaintNodeId} zoomOnScroll={!inpaintNodeId} zoomOnDoubleClick={false}
-          nodesConnectable={!inpaintNodeId} nodesDraggable={!inpaintNodeId}
+          {...canvasMode.flowProps}
+          zoomOnDoubleClick={false}
           deleteKeyCode={editor || picker || inpaintNodeId ? null : ['Backspace', 'Delete']}
           minZoom={0.1} maxZoom={3} proOptions={{ hideAttribution: true }}
           colorMode={resolvedTheme === 'dark' ? 'dark' : 'light'}
@@ -295,27 +297,15 @@ function CanvasWorkspace() {
         </div>
       )}
       {!inpaintNodeId && <ZoomControls />}
-      {!inpaintNodeId && <div role="toolbar" aria-label={t('production.toolbar.addNodes')}
-        className={`${panelClass} absolute bottom-4 left-1/2 z-10 max-w-[96%] -translate-x-1/2 overflow-x-auto`}>
-        {cardKinds.map((kind) => {
-          const Icon = cardIcons[kind]
-          return (
-            <IconTooltipButton key={kind} size="icon" label={t(`canvas.${kind}`)} className="rounded-full"
-              data-testid={`canvas-add-${kind}`} onClick={() => choose(kind)}>
-              <Icon className="size-5" />
-            </IconTooltipButton>
-          )
-        })}
-        <span className="mx-1 h-5 w-px shrink-0 bg-border" />
-        <IconTooltipButton ref={libraryButton} size="icon" label={t('production.media.importLibrary')}
-          className="rounded-full" onClick={() => setPicker('library')}><FolderOpen className="size-5" /></IconTooltipButton>
-      </div>}
-      <CanvasContextMenu testIdPrefix="canvas" open={!!menu} anchor={menu?.anchor ?? null}
-        label={t('canvas.title')} entries={entries} onOpenChange={(open) => { if (!open) setMenu(null) }} />
-      {picker === 'library' && <ProductionMediaPicker trigger={libraryButton} onClose={() => setPicker(null)}
-        onImport={(entryId, source, name) => track(importMediaMember(dramaId, entryId, source).then(({ kind, assetId }) => {
+      {!inpaintNodeId && <CanvasToolbar workspace="canvas" control={canvasMode.control}
+        onAddText={() => choose('text')} onAddImage={() => choose('imageGen')}
+        onAddVideo={() => choose('videoGen')} onAddImageEdit={() => choose('imageEdit')}
+        onPickStage={() => choose('stage')} onUploadMedia={upload}
+        onImportMedia={(entryId, source, name) => track(importMediaMember(dramaId, entryId, source).then(({ kind, assetId }) => {
           add(kind, undefined, { name, assetId })
         }))} />}
+      <CanvasContextMenu testIdPrefix="canvas" open={!!menu} anchor={menu?.anchor ?? null}
+        label={t('canvas.title')} entries={entries} onOpenChange={(open) => { if (!open) setMenu(null) }} />
       {picker === 'stage' && <StageScenePicker title={t('canvas.stage')} description={t('canvas.stagePicker')}
         options={stageOptions} onSelect={selectStage} onClose={() => setPicker(null)} onCreate={() => setPicker('newStage')}
         statusFor={(id) => Object.values(cards).some((card) => card.stageId === id) ? t('production.media.locateStage') : undefined} />}

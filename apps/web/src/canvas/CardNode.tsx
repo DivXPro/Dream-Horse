@@ -1,9 +1,6 @@
 import { useContext, useRef, useState } from 'react'
 import { Handle, Position, useStore, type Node, type NodeProps } from '@xyflow/react'
-import {
-  Cube, DownloadSimple, FilmStrip, ImageSquare, MagicWand, PencilSimple, Plus,
-  SpeakerHigh, TextT, Trash, UploadSimple, VideoCamera, type Icon,
-} from '@phosphor-icons/react'
+import { DownloadSimple, Plus, Trash, UploadSimple } from '@phosphor-icons/react'
 import type { CanvasCard, ProductionImageNodeId, ProductionTextNodeId } from '@dreamloom/script-core'
 import { toast } from 'sonner'
 import { ImageGenerationOverlay } from '@/components/ImageGenerationOverlay'
@@ -19,15 +16,10 @@ import { StageCard, VideoCard } from '../production/ProductionAssetNodes.js'
 import { FlowSourceHandle } from '../production/NodePorts.js'
 import { useFlowCardInteraction } from '../production/flow-context.js'
 import { createImageJob } from '../imagegen/api.js'
-import { canConnect, canvasNodes, cardSize, editorImage, mediaKind, outputKind, patchCard, patchImage, removeCards, textNode, uploadTypes, type Cards, type CardKind } from './cards.js'
+import { canConnect, canvasNodes, cardSize, editorImage, mediaKind, outputKind, patchCard, patchImage, removeCards, textNode, uploadTypes, type Cards } from './cards.js'
+import { cardIcons } from './card-icons.js'
 import { GenerationControls, useCanvasJob, type useCanvasModels } from './GenerationControls.js'
 import { CanvasWrites } from './writes.js'
-
-export const cardIcons = {
-  text: TextT, image: ImageSquare, video: VideoCamera, audio: SpeakerHigh,
-  imageGen: MagicWand, videoGen: FilmStrip, imageEdit: PencilSimple, stage: Cube,
-} satisfies Record<CardKind, Icon>
-export const cardKinds = Object.keys(cardIcons) as CardKind[]
 
 export type FlowCard = Node<{
   card: CanvasCard

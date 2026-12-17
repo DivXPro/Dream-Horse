@@ -126,6 +126,7 @@ describe('语言包漏翻走查', () => {
       'production.prereq.nameJoiner',
       'production.roll.customName',
       'production.shootSettings.styles.semirealistic.film',
+      'production.toolbar.generate',
       // PI 是助手的产品名,各语言都不翻译。
       'script.history.source.agent',
       'script.infoPanel.numberingHollywood',

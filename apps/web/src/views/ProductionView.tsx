@@ -12,7 +12,6 @@ import {
   type OnNodesChange,
   type ReactFlowInstance,
   type Viewport,
-  SelectionMode,
   useInternalNode,
   useReactFlow,
   useViewport,
@@ -105,6 +104,7 @@ import {
   type ProductionEntityKind,
 } from '../production/ProductionEntityPicker.js'
 import { ProductionToolbar } from '../production/ProductionToolbar.js'
+import { useCanvasMode } from '../production/useCanvasMode.js'
 import { StageFlowNode, VideoFlowNode } from '../production/ProductionAssetNodes.js'
 import { ProductionStagePicker } from '../production/ProductionStagePicker.js'
 import { RollStrip, type RollOrderHistory } from '../production/RollStrip.js'
@@ -140,7 +140,7 @@ function ProductionCanvasZoomControl() {
       maxZoom={1.5}
       appearance="canvas"
       testIdPrefix="production-canvas"
-      className="nodrag nopan pointer-events-auto absolute bottom-3 left-3 z-10"
+      className="nodrag nopan pointer-events-auto absolute bottom-3 left-3 z-10 @max-[680px]/flow:bottom-20"
       onFit={() => {
         void flow.fitView({ padding: 0.16, duration: 220 })
       }}
@@ -712,6 +712,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
   const nearbyFrame = useRef<number | null>(null)
   const nearbyPointer = useRef({ x: 0, y: 0 })
   const flowContainerRef = useRef<HTMLDivElement | null>(null)
+  const canvasMode = useCanvasMode(currentRollModel !== null && inpaintNodeId === null && imageEditorNodeId === null)
   const [canvasElement, setCanvasElement] = useState<HTMLDivElement | null>(null)
   const setFlowContainerRef = useCallback((element: HTMLDivElement | null) => {
     flowContainerRef.current = element
@@ -1735,10 +1736,10 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
           ) : (
             flowContext && (
               <div
-                className="production-flow relative min-h-0 flex-1"
+                className="production-flow @container/flow relative min-h-0 flex-1"
                 data-testid="production-flow"
                 ref={setFlowContainerRef}
-                onPointerMove={updateNearbyNode}
+                onPointerMove={canvasMode.control.mode === 'pan' ? clearNearbyNode : updateNearbyNode}
                 onPointerLeave={clearNearbyNode}
               >
                 <ProductionFlowContext.Provider value={flowContext}>
@@ -1765,26 +1766,13 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
                     onSelectionContextMenu={onSelectionContextMenu}
                     onEdgesDelete={onEdgesDelete}
                     isValidConnection={isValidConnection}
-                    // Flora / Figma 式画布:左键拖空白 = 框选,空格 + 左键或中键
-                    // 拖动 = 平移;滚轮平移,触控板捏合 / Ctrl/Cmd + 滚轮 = 缩放。
-                    selectionOnDrag={inpaintNodeId === null && imageEditorNodeId === null}
-                    selectionMode={SelectionMode.Partial}
-                    panOnDrag={
-                      inpaintNodeId === null && imageEditorNodeId === null ? [1] : false
-                    }
-                    panOnScroll={inpaintNodeId === null && imageEditorNodeId === null}
-                    panActivationKeyCode={
-                      inpaintNodeId === null && imageEditorNodeId === null ? 'Space' : null
-                    }
-                    zoomOnPinch={inpaintNodeId === null && imageEditorNodeId === null}
-                    zoomOnScroll={inpaintNodeId === null && imageEditorNodeId === null}
+                    {...canvasMode.flowProps}
                     zoomOnDoubleClick={inpaintNodeId === null && imageEditorNodeId === null}
                     deleteKeyCode={
                       inpaintNodeId === null && imageEditorNodeId === null
                         ? ['Delete', 'Backspace']
                         : null
                     }
-                    nodesConnectable={inpaintNodeId === null && imageEditorNodeId === null}
                     connectionLineStyle={{
                       stroke: 'var(--canvas-edge)',
                       strokeWidth: 2,
@@ -1816,6 +1804,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
                   {inpaintNodeId === null && (
                     <ProductionToolbar
                       key={currentRollModel.roll.id}
+                      control={canvasMode.control}
                       onPickStage={() => setStagePicker({ rollId: currentRollModel.roll.id })}
                       onAddImage={() => addImageNodeAt()}
                       onAddText={() => addTextNodeAt()}

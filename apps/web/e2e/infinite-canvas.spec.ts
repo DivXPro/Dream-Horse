@@ -80,6 +80,19 @@ test('一级无限画布独立保存普通卡片、连线和场景台', async ({
   await expect(page).toHaveURL(/#\/canvas$/)
   const canvas = page.getByTestId('infinite-canvas')
   const list = page.getByTestId('canvas-catalog')
+  const toolbar = canvas.getByTestId('canvas-toolbar')
+  const addCard = async (kind: string) => {
+    await toolbar.getByRole('button', { name: '新建生成式卡片' }).click()
+    await page.getByTestId(`canvas-add-${kind}`).click()
+  }
+  const upload = async (kind: string, name: string, mimeType: string, source: string) => {
+    await toolbar.getByRole('button', { name: '上传文件' }).click()
+    const file = page.waitForEvent('filechooser')
+    await page.getByTestId(`canvas-upload-${kind}`).click()
+    const picker = await file
+    expect(await picker.element().getAttribute('accept')).toBe(`${kind}/*`)
+    await picker.setFiles({ name, mimeType, buffer: await readFile(new URL(source, import.meta.url)) })
+  }
   const create = async (name: string) => {
     await list.getByRole('button', { name: '新建画布' }).click()
     await page.getByRole('textbox', { name: '画布名称' }).fill(name)
@@ -88,7 +101,7 @@ test('一级无限画布独立保存普通卡片、连线和场景台', async ({
     return new URL(page.url()).hash.split('/').at(-1)!
   }
   const otherId = await create('画布一')
-  await canvas.getByTestId('canvas-add-text').click()
+  await addCard('text')
   await canvas.getByTestId('canvas-card-text').getByRole('textbox').fill('第一张画布的文本')
   await canvas.getByRole('button', { name: '返回画布列表' }).click()
   await list.getByRole('listitem').filter({ hasText: '画布一' }).getByRole('button', { name: '重命名画布' }).click()
@@ -99,14 +112,15 @@ test('一级无限画布独立保存普通卡片、连线和场景台', async ({
   expect(dramaId).not.toBe(otherId)
   await expect(canvas.locator('.react-flow__node')).toHaveCount(0)
   await expect(page.getByTestId('production-view')).toHaveCount(0)
-  await expect(canvas.locator('[data-testid^=canvas-add-]')).toHaveCount(8)
+  await expect(toolbar.getByRole('button')).toHaveText(['', '', '', '', ''])
+  await expect(toolbar.getByRole('button', { name: '功能设置' })).toHaveCount(0)
   await canvas.locator('.react-flow__pane').dblclick({ position: { x: 260, y: 250 } })
   await page.getByTestId('canvas-context-text').click()
   const text = canvas.getByTestId('canvas-card-text')
   await text.getByRole('textbox').fill('雪山上的日落')
   await text.getByRole('button', { name: 'Markdown' }).click()
   await expect(text.locator('.react-flow__handle.target')).toHaveCount(2)
-  await canvas.getByTestId('canvas-add-videoGen').click()
+  await addCard('videoGen')
   const video = canvas.getByTestId('canvas-card-videoGen')
   await video.getByRole('textbox').fill('镜头缓慢向前移动')
   await text.hover()
@@ -115,12 +129,8 @@ test('一级无限画布独立保存普通卡片、连线和场景台', async ({
   await output.dragTo(video.locator('.react-flow__handle.target'), { steps: 15 })
   await expect(canvas.locator('.react-flow__edge')).toHaveCount(1)
   await expect(video).toContainText('雪山上的日落')
-  await canvas.getByTestId('canvas-add-image').click()
+  await upload('image', 'sunset.webp', 'image/webp', '../public/production/styles/realist.webp')
   const image = canvas.getByTestId('canvas-card-image')
-  await image.locator('input[type=file]').setInputFiles({
-    name: 'sunset.webp', mimeType: 'image/webp',
-    buffer: await readFile(new URL('../public/production/styles/realist.webp', import.meta.url)),
-  })
   await expect(image.locator('[data-testid^="image-card-frame-"] img').first()).toBeVisible()
   const originalImage = await image.getByTestId('image-area').getByRole('img').getAttribute('src')
   await image.locator('input[type=file]').setInputFiles({
@@ -153,7 +163,7 @@ test('一级无限画布独立保存普通卡片、连线和场景台', async ({
   await page.getByTestId('production-image-editor-close').click()
   await expect(page.getByTestId('production-image-editor')).toHaveCount(0)
   await expect(canvas.getByTestId('canvas-card-imageEdit')).toHaveCount(1)
-  await canvas.getByTestId('canvas-add-imageGen').click()
+  await addCard('imageGen')
   const generator = canvas.getByTestId('canvas-card-imageGen')
   await expect(generator.locator('.react-flow__handle.target')).toHaveCount(2)
   await generator.getByRole('textbox', { name: '图片提示词' }).fill('雪峰')
@@ -164,15 +174,13 @@ test('一级无限画布独立保存普通卡片、连线和场景台', async ({
     ['video', 'phone.webm', 'video/webm', '../interaction-assets/samples/phone.webm'],
     ['audio', 'dialogue.mp3', 'audio/mpeg', '../../../packages/wrangler/test/consumer-fixture/public/call-dialogue.mp3'],
   ] as const) {
-    await canvas.getByTestId(`canvas-add-${kind}`).click()
+    await upload(kind, name, mimeType, source)
     const media = canvas.getByTestId(`canvas-card-${kind}`)
-    await media.locator('input[type=file]').setInputFiles({
-      name, mimeType, buffer: await readFile(new URL(source, import.meta.url)),
-    })
     await expect(media.locator(kind)).toHaveAttribute('aria-label', name)
     await expect.poll(() => media.locator(kind).evaluate((element: HTMLMediaElement) => element.readyState)).toBeGreaterThan(0)
   }
-  await canvas.getByTestId('canvas-add-stage').click()
+  await toolbar.getByRole('button', { name: '资源管理器' }).click()
+  await page.getByTestId('canvas-add-stage').click()
   await page.getByRole('button', { name: '新建场景' }).click()
   await page.getByRole('textbox', { name: '场景名称' }).fill('山顶')
   await page.getByRole('button', { name: '创建', exact: true }).click()
