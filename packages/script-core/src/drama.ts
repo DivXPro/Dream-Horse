@@ -3,6 +3,7 @@ import type { ContainerID, ImportStatus, PeerID } from 'loro-crdt'
 import { ChoiceRulesSchema, DEFAULT_FORMAT_CONFIG, DEFAULT_PRODUCTION_SETTINGS, INTERACTIVE_SCRIPT_ID, JumpTargetSchema, ScriptFormatConfigSchema, ProductionSettingsSchema, createId, recoveredId } from './schema.js'
 import type {
   BlockId,
+  CanvasCard,
   CharacterId,
   EpisodeId,
   EpisodeSnapshot,
@@ -90,6 +91,19 @@ export type EditorBinding = {
 }
 
 const DRAMA_KEY = 'drama'
+
+function writeCanvasCard(cards: LoroMap, card: CanvasCard) {
+  const fields = cards.ensureMergeableMap(card.id)
+  writeCanvasFields(fields, card)
+}
+
+function writeCanvasFields(fields: LoroMap, patch: Partial<CanvasCard>) {
+  for (const key of Object.keys(patch) as (keyof CanvasCard)[]) {
+    const value = patch[key]
+    if (value === undefined) fields.delete(key)
+    else fields.set(key, value)
+  }
+}
 const ROOT_NODE_NAME = 'script'
 const SEED_ORIGIN = 'sys:seed'
 const INTERACTIVE_EDIT_ORIGIN = 'interactive-flow'
@@ -605,8 +619,10 @@ export class DramaSession {
 
     const interactiveMap = this.getInteractiveProjectMap()
     const interactiveProject = interactiveMap && snapshotInteractiveState(interactiveMap)
+    const canvasCards = this.getCanvasCards()
     return {
       dramaId: this.dramaId,
+      ...(Object.keys(canvasCards).length ? { canvasCards } : {}),
       episodes: episodesRecord,
       ...(shotsRecord && Object.keys(shotsRecord).length > 0 ? { shots: shotsRecord } : {}),
       ...(storyboardSketchByScene && Object.keys(storyboardSketchByScene).length > 0
@@ -726,6 +742,29 @@ export class DramaSession {
       }
     }
     return undefined
+  }
+
+  getCanvasCards(): Record<string, CanvasCard> {
+    const cards = this.doc.getMap(DRAMA_KEY).get('canvasCards') as LoroMap | undefined
+    return (cards?.toJSON() ?? {}) as Record<string, CanvasCard>
+  }
+
+  addCanvasCard(card: CanvasCard): void {
+    this.transaction(() => {
+      writeCanvasCard(this.doc.getMap(DRAMA_KEY).ensureMergeableMap('canvasCards'), card)
+    }, 'addCanvasCard')
+  }
+
+  updateCanvasCards(changes: (Pick<CanvasCard, 'id'> & Partial<CanvasCard>)[], removed: string[], origin: 'local' | 'sys:canvas'): void {
+    this.transaction(() => {
+      const cards = this.doc.getMap(DRAMA_KEY).ensureMergeableMap('canvasCards')
+      for (const id of removed) cards.delete(id)
+      for (const { id, ...patch } of changes) {
+        const fields = cards.get(id)
+        if (!(fields instanceof LoroMap)) continue
+        writeCanvasFields(fields, patch)
+      }
+    }, 'updateCanvasCards', origin)
   }
 
   getInteractiveProject(): InteractiveProject | undefined {
@@ -2108,6 +2147,11 @@ export class DramaSession {
       for (const [sceneId, enabled] of Object.entries(snapshot.storyboardSketchByScene)) {
         sketchSettings.set(sceneId, enabled)
       }
+    }
+
+    if (snapshot.canvasCards) {
+      const cards = drama.ensureMergeableMap('canvasCards')
+      for (const card of Object.values(snapshot.canvasCards)) writeCanvasCard(cards, card)
     }
 
     if (snapshot.interactiveProject) {

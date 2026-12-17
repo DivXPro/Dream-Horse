@@ -19,6 +19,7 @@ import { getI18n, useTranslation } from '@/i18n'
 import { errorText, UiError } from '@/i18n/ui-error'
 import { buildHash, type StageProductionOrigin } from '../router.js'
 import { addProductionMedia } from '../production/production-media.js'
+import { addStageExport } from '../canvas/cards.js'
 import { collectMedia } from '../media-library/api.js'
 import { CollectMediaDialog } from '../media-library/CollectMediaDialog.js'
 import { CAMERA_CATALOG_URL, studioLocale } from '../stage/desktopCamera.js'
@@ -158,7 +159,7 @@ function StageEditorContent({
     storage,
     assets: { baseUrl: CAMERA_CATALOG_URL, includeBuiltinPoses: false },
     onSaveExport,
-    objectContextMenu: (object) => stageObjectMenuItems(scene.dramaId, scene.id, i18n.t('stage.editor.referenceInChat'), object),
+    objectContextMenu: (object) => returnHash === '#/canvas' ? [] : stageObjectMenuItems(scene.dramaId, scene.id, i18n.t('stage.editor.referenceInChat'), object),
     onSceneClosed: () => {
       if (location.hash === sceneHash) {
         location.hash = returnHash ?? buildHash({ name: 'stageDrama', dramaId: scene.dramaId })
@@ -343,8 +344,9 @@ function SceneBootGate(props: LoadedSceneProps) {
   return <LoadedStageEditor {...props} />
 }
 
-export function StageEditorView({ sceneId, productionOrigin, onLoadingChange }: {
+export function StageEditorView({ sceneId, productionOrigin, canvasOrigin, onLoadingChange }: {
   sceneId: string
+  canvasOrigin?: boolean
   productionOrigin?: StageProductionOrigin
   onLoadingChange?: (loading: boolean) => void
 }) {
@@ -375,7 +377,10 @@ export function StageEditorView({ sceneId, productionOrigin, onLoadingChange }: 
   }, [assetStore])
 
   const saveToCanvas = useCallback(async (media: PendingMediaExport) => {
-    if (!media.canvasAdded) {
+    if (!media.canvasAdded && canvasOrigin) {
+      addStageExport(session, sceneId, media.output.kind, media.output.fileName, await uploadMedia(media))
+      media.canvasAdded = true
+    } else if (!media.canvasAdded) {
       await addProductionMedia({ session, assetStore }, rollId as ProductionRollId, media.output, {
         sourceStageId: sceneId,
         uploadAsset: () => uploadMedia(media),
@@ -385,9 +390,9 @@ export function StageEditorView({ sceneId, productionOrigin, onLoadingChange }: 
       media.canvasAdded = true
     }
     await persistence.flush()
-    if (persistence.getStatus().state === 'error') throw new UiError('production.media.saveFailed')
-    toast.success(getI18n().t('production.media.exportAdded'))
-  }, [assetStore, episodeId, persistence, rollId, sceneId, scriptSceneId, session, uploadMedia])
+    if (persistence.getStatus().state === 'error') throw new UiError(canvasOrigin ? 'canvas.saveFailed' : 'production.media.saveFailed')
+    toast.success(getI18n().t(canvasOrigin ? 'canvas.exported' : 'production.media.exportAdded'))
+  }, [assetStore, canvasOrigin, episodeId, persistence, rollId, sceneId, scriptSceneId, session, uploadMedia])
 
   const saveToLibrary = useCallback(async (media: PendingMediaExport, directoryIds: string[]) => {
     const assetId = await uploadMedia(media)
@@ -455,10 +460,10 @@ export function StageEditorView({ sceneId, productionOrigin, onLoadingChange }: 
 
   const returnHash = productionOrigin
     ? buildHash({ name: 'production', dramaId, ...productionOrigin })
-    : undefined
+    : canvasOrigin ? buildHash({ name: 'canvas' }) : undefined
   const exportStatus = savingTarget ? (
     <span role="status" className="text-muted-foreground">
-      {t(savingTarget === 'canvas' ? 'production.media.savingExport' : 'production.media.savingMedia')}
+      {t(savingTarget === 'canvas' && !canvasOrigin ? 'production.media.savingExport' : 'production.media.savingMedia')}
     </span>
   ) : null
 
@@ -487,7 +492,8 @@ export function StageEditorView({ sceneId, productionOrigin, onLoadingChange }: 
         <StageMediaExportDialog
           kind={exportChoice.media.output.kind}
           canvasAdded={() => exportChoice.media.canvasAdded === true}
-          onSaveToCanvas={destination ? () => saveMediaExport(exportChoice.media, 'canvas') : undefined}
+          canvasOrigin={!!canvasOrigin}
+          onSaveToCanvas={destination || canvasOrigin ? () => saveMediaExport(exportChoice.media, 'canvas') : undefined}
           onSaveLocal={() => saveLocal(exportChoice.media.output)}
           onAddToChat={() => {
             const { blob, fileName, mimeType } = exportChoice.media.output
@@ -541,7 +547,7 @@ function StageSceneLoader({ sceneUrl, ...output }: EditorOutputProps & { sceneUr
           <h1 className="text-xl font-semibold">{t('stage.editor.loadFailed')}</h1>
           <p className="mt-2 text-sm text-muted-foreground">{error instanceof Error ? error.message : t('stage.editor.loadFallback')}</p>
           <Button className="mt-5" variant="outline" onClick={() => { location.hash = returnHash ?? '#/stage' }}>
-            {t(returnHash ? 'production.media.backToProduction' : 'stage.editor.backToLibrary')}
+            {t(returnHash === '#/canvas' ? 'canvas.back' : returnHash ? 'production.media.backToProduction' : 'stage.editor.backToLibrary')}
           </Button>
         </div>
       </main>

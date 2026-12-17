@@ -4,7 +4,8 @@ import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogT
 import { useTranslation } from '@/i18n'
 import { errorText } from '@/i18n/ui-error'
 
-export function StageMediaExportDialog({ kind, canvasAdded, onSaveToCanvas, onSaveLocal, onAddToChat, onChooseLibrary, onClose }: {
+export function StageMediaExportDialog({ kind, canvasOrigin, canvasAdded, onSaveToCanvas, onSaveLocal, onAddToChat, onChooseLibrary, onClose }: {
+  canvasOrigin?: boolean
   kind: 'image' | 'video'
   canvasAdded: () => boolean
   onSaveToCanvas: (() => Promise<void>) | undefined
@@ -42,7 +43,7 @@ export function StageMediaExportDialog({ kind, canvasAdded, onSaveToCanvas, onSa
           {onSaveToCanvas && (
             <Button className="h-auto min-h-9 py-2 whitespace-normal" disabled={saving}
               onClick={() => void save(onSaveToCanvas)}>
-              {t(awaitingCanvasSync ? 'common.retry' : 'production.media.exportDestination')}
+              {t(awaitingCanvasSync ? 'common.retry' : canvasOrigin ? 'canvas.export' : 'production.media.exportDestination')}
             </Button>
           )}
           {!awaitingCanvasSync && (
@@ -53,9 +54,9 @@ export function StageMediaExportDialog({ kind, canvasAdded, onSaveToCanvas, onSa
               <Button variant="outline" disabled={saving} onClick={() => void save(onSaveLocal)}>
                 {t('production.media.exportLocal')}
               </Button>
-              <Button variant="outline" disabled={saving} onClick={() => void save(onAddToChat)}>
+              {!canvasOrigin && <Button variant="outline" disabled={saving} onClick={() => void save(onAddToChat)}>
                 {t('production.media.exportChat')}
-              </Button>
+              </Button>}
             </>
           )}
         </div>

@@ -157,7 +157,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
         state: { initialState, throttleMs: 0, onStateChange: (state) => saveScene({ projectId, state }) },
         sync: false,
         onSaveExport: saveExport,
-        objectContextMenu: (object) => stageObjectMenuItems(dramaId, sceneId, i18n.t('stage.editor.referenceInChat'), object),
+        objectContextMenu: (object) => returnHash === '#/canvas' ? [] : stageObjectMenuItems(dramaId, sceneId, i18n.t('stage.editor.referenceInChat'), object),
         assets: { baseUrl: CAMERA_CATALOG_URL, includeBuiltinPoses: false },
         storage: library,
         scene: { includeDemoModel: false },
@@ -318,7 +318,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
           <Button size="sm" variant="outline" onClick={() => setOpenAttempt((attempt) => attempt + 1)}>{t('common.retry')}</Button>
           {returnHash && (
             <Button size="sm" variant="outline" onClick={() => { location.hash = returnHash }}>
-              {t('production.media.backToProduction')}
+              {t(returnHash === '#/canvas' ? 'canvas.back' : 'production.media.backToProduction')}
             </Button>
           )}
         </div>

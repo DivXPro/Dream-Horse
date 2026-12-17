@@ -955,8 +955,29 @@ export const EpisodeSnapshotSchema = z.object({
 })
 export type EpisodeSnapshot = z.infer<typeof EpisodeSnapshotSchema>
 
+export const CanvasCardSchema = z.object({
+  id: z.string(),
+  kind: z.enum(['stage', 'image', 'video', 'audio', 'text', 'imageGen', 'videoGen', 'imageEdit']),
+  position: z.object({ x: z.number(), y: z.number() }),
+  name: z.string().optional(),
+  stageId: z.string().optional(),
+  assetId: z.string().optional(),
+  editor: ProductionImageEditorDocumentSchema.optional(),
+  text: z.string().optional(),
+  inputs: z.array(z.string()),
+  imageModel: ImageModelSelectionSchema.optional(),
+  videoModel: z.string().optional(),
+  aspectRatio: z.string().optional(),
+  durationSec: z.number().optional(),
+  resolution: z.string().optional(),
+  jobId: z.string().optional(),
+  error: z.string().optional(),
+})
+export type CanvasCard = z.infer<typeof CanvasCardSchema>
+
 export const DramaSnapshotSchema = z.object({
   dramaId: DramaIdSchema,
+  canvasCards: z.record(CanvasCardSchema).optional(),
   episodes: z.record(EpisodeIdSchema, EpisodeSnapshotSchema),
   shots: z.record(ShotIdSchema, ShotSchema).optional(),
   storyboardSketchByScene: z.record(SceneIdSchema, z.boolean()).optional(),

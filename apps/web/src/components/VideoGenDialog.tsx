@@ -59,7 +59,7 @@ function videoDialogProviderLabel(provider: VideoGenProviderDto): string {
   return provider.label ?? PROVIDER_LABELS[provider.id] ?? provider.id
 }
 
-function videoDialogModelOptions(providers: readonly VideoGenProviderDto[]): VideoDialogModelOption[] {
+export function videoDialogModelOptions(providers: readonly VideoGenProviderDto[]): VideoDialogModelOption[] {
   return providers.flatMap<VideoDialogModelOption>((provider) => {
     if (provider.models !== undefined) {
       return provider.models.filter((model) => !model.capabilities.minReferenceVideos).map((model) => ({
@@ -93,7 +93,7 @@ function videoDialogModelOptions(providers: readonly VideoGenProviderDto[]): Vid
   })
 }
 
-function defaultVideoDialogModel(
+export function defaultVideoDialogModel(
   providers: readonly VideoGenProviderDto[],
   defaultProvider: string | null,
   options: readonly VideoDialogModelOption[],

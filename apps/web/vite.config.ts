@@ -8,6 +8,24 @@ import { dirname, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 
 const requireFromWeb = createRequire(import.meta.url)
+const workbenchDist = dirname(requireFromWeb.resolve('@dreamerbird/workbench'))
+const workbenchModules = ['runtime', 'animation', 'interaction', 'i18n']
+
+function workbenchCommonJs(): Plugin {
+  return {
+    name: 'dreamloom-workbench-commonjs',
+    apply: 'serve',
+    enforce: 'pre',
+    resolveId(source, importer) {
+      if (source === '@dreamerbird/workbench/i18n') return this.resolve('@workbench-i18n', importer)
+      if (!importer || !importer.startsWith(`${normalizePath(workbenchDist)}/scene/`)) return
+      const target = resolve(dirname(importer), source)
+      if (target === resolve(workbenchDist, 'scene/interaction')) return this.resolve('@workbench-interaction', importer)
+      const name = workbenchModules.find((entry) => target === resolve(workbenchDist, entry))
+      if (name) return this.resolve(`@workbench-${name}`, importer)
+    },
+  }
+}
 
 function cameraCatalog(): Plugin {
   const prefix = '/camera-studio-catalog/'
@@ -38,9 +56,20 @@ function cameraCatalog(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), wasm(), cameraCatalog()],
+  plugins: [react(), tailwindcss(), wasm(), cameraCatalog(), workbenchCommonJs()],
   // Keep Workbench workers and the geometry kernel relative to their modules.
-  optimizeDeps: { exclude: ['@dreamerbird/core', '@dreamerbird/workbench'] },
+  optimizeDeps: {
+    include: [
+      '@dreamerbird/core', '@dreamerbird/r3f', '@react-three/drei',
+      ...workbenchModules.map((name) => `@workbench-${name}`),
+      ...[
+        '@base-ui/react > use-sync-external-store/shim', '@dreamerbird/react', '@dreamerbird/dataverse',
+        '@gltf-transform/core', '@gltf-transform/extensions', '@gltf-transform/functions',
+        'draco3dgltf', 'timing-function/lib/UnitBezier',
+      ].map((name) => `@dreamerbird/workbench > ${name}`),
+    ],
+    exclude: ['@dreamerbird/workbench'],
+  },
   build: {
     // Keep native top-level await for WASM. Rewriting lazy chunks can break
     // Three.js class static initializers that refer to the class itself.
@@ -64,10 +93,7 @@ export default defineConfig({
         replacement: fileURLToPath(new URL('../../packages/script-core/src/camera-agent.ts', import.meta.url)),
       },
       // Workbench's outline registry and path parsers must share the editor runtime.
-      {
-        find: '@workbench-runtime',
-        replacement: resolve(dirname(requireFromWeb.resolve('@dreamerbird/workbench')), 'runtime.js'),
-      },
+      ...workbenchModules.map((name) => ({ find: `@workbench-${name}`, replacement: resolve(workbenchDist, `${name}.js`) })),
       {
         find: '@camera-sdk',
         replacement: resolve(dirname(requireFromWeb.resolve('@dreamerbird/workbench')), 'scene'),

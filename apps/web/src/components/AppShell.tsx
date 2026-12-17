@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useSyncExternalStore, useState } from 'react'
-import { ArrowLeft, Cube as Box, Check, FilmScript, FilmStrip, Folders, Globe as Earth, FolderOpen, Images, MaskHappy, Package, Park, Plus, PuzzlePiece, SlidersHorizontal, Translate } from '@phosphor-icons/react'
+import { ArrowLeft, Cube as Box, Check, FilmScript, FilmStrip, Folders, Globe as Earth, FolderOpen, Images, Infinity as InfinityIcon, MaskHappy, Package, Park, Plus, PuzzlePiece, SlidersHorizontal, Translate } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -12,7 +12,7 @@ import {
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/i18n/index.js'
 import { errorText } from '@/i18n/ui-error.js'
-import { buildHash, useHashRoute } from '../router.js'
+import { buildHash, isCanvasRoute, useHashRoute } from '../router.js'
 import type { AppRoute } from '../router.js'
 import type { AppNavigation } from '../../../desktop/src/app-navigation-protocol.js'
 import { AppRuntimeContext } from '../runtime.js'
@@ -52,6 +52,7 @@ declare global {
 const StageEditorView = lazy(() => import('../views/StageEditorView.js').then((module) => ({
   default: module.StageEditorView,
 })))
+const InfiniteCanvasView = lazy(() => import('../views/InfiniteCanvasView.js'))
 
 const modules = [
   { route: { name: 'script' }, labelKey: 'shell.nav.script', icon: FilmScript },
@@ -100,6 +101,7 @@ function StageEditorEntry({ route, canMountEditor, initialTiming }: {
             <Suspense fallback={<StageEditorSuspenseFallback onLoadingChange={setLoading} />}>
               <StageEditorView
                 sceneId={route.sceneId}
+                canvasOrigin={!!route.canvasOrigin}
                 {...(route.productionOrigin ? { productionOrigin: route.productionOrigin } : {})}
                 onLoadingChange={setLoading}
               />
@@ -120,7 +122,8 @@ function StageEditorEntry({ route, canMountEditor, initialTiming }: {
 }
 
 /** Catalog navigation stays in the sidebar; drama modules stay horizontal. */
-export function AppShell({ onSelectDrama, stageLoadingTiming }: {
+export function AppShell({ onSelectDrama, stageLoadingTiming, canvasWorkspace = false }: {
+  canvasWorkspace?: boolean
   onSelectDrama?: (dramaId: string) => void
   stageLoadingTiming?: WorkspaceLoadingTiming | undefined
 }) {
@@ -167,7 +170,7 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
     route.name === 'settings'
   // A native hashchange can reach the shell before App has booted the new drama.
   const workspacePending = !isPortal && (
-    !runtime || ('dramaId' in route && route.dramaId && route.dramaId !== runtime.dramaId)
+    !runtime || isCanvasRoute(route) !== canvasWorkspace || ('dramaId' in route && route.dramaId && route.dramaId !== runtime.dramaId)
   )
   const currentDrama = dramas.find((item) => item.id === dramaId)
   const interactiveWriting = runtime?.medium === 'interactive' && (
@@ -302,12 +305,22 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
           <button
             type="button"
             aria-label={t('shell.nav.dramas')}
-            aria-current={route.name === 'home' || route.name === 'dramas' || !isPortal ? 'page' : undefined}
+            aria-current={route.name === 'home' || route.name === 'dramas' || (!isPortal && !isCanvasRoute(route)) ? 'page' : undefined}
             onClick={() => navigate({ name: 'dramas' })}
             className={portalNavButton}
             title={t('shell.nav.dramas')}
           >
             <Folders className="size-6" weight="light" />
+          </button>
+          <button
+            type="button"
+            aria-label={t('canvas.title')}
+            aria-current={isCanvasRoute(route) ? 'page' : undefined}
+            onClick={() => navigate({ name: 'canvas' })}
+            className={portalNavButton}
+            title={t('canvas.title')}
+          >
+            <InfinityIcon className="size-6" weight="light" />
           </button>
           <button
             type="button"
@@ -332,10 +345,10 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
           <button
             type="button"
             aria-label={t('shell.nav.stageLibrary')}
-            aria-current={route.name === 'stageGlobal' || route.name === 'stageEditor' ? 'page' : undefined}
+            aria-current={route.name === 'stageGlobal' || (route.name === 'stageEditor' && !route.canvasOrigin) ? 'page' : undefined}
             onClick={() => {
               if (route.name === 'stageGlobal') return
-              navigate(dramaId ? { name: 'stageGlobal', fromDramaId: dramaId } : { name: 'stageGlobal' })
+              navigate(dramaId && !canvasWorkspace ? { name: 'stageGlobal', fromDramaId: dramaId } : { name: 'stageGlobal' })
             }}
             className={portalNavButton}
             title={t('shell.nav.stageLibrary')}
@@ -411,6 +424,10 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
           />
         ) : workspacePending ? (
           <p role="status" className="p-6 text-sm text-muted-foreground">{t('media.portal.loading')}</p>
+        ) : route.name === 'canvas' ? (
+          <Suspense fallback={<WorkspaceLoading label={t('canvas.title')} />}>
+            <InfiniteCanvasView />
+          </Suspense>
         ) : (
           <div className={cn(
             'flex min-w-0 flex-1 flex-col overflow-hidden',
@@ -545,7 +562,7 @@ export function AppShell({ onSelectDrama, stageLoadingTiming }: {
 
       <CreateDramaDialog open={createOpen} onOpenChange={setCreateOpen} onCreated={onCreated} />
       <DramaLanguageDialog drama={languageTarget} onClose={() => setLanguageTarget(null)} onSaved={onDramaUpdated} />
-      {runtime && <PiChat />}
+      {runtime && !canvasWorkspace && <PiChat />}
       <Toaster />
     </div>
   )

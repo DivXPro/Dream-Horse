@@ -4,7 +4,7 @@ import { bootApp } from './boot.js'
 import type { AppBoot } from './boot.js'
 import { appConfig } from './config.js'
 import { AppRuntimeContext } from './runtime.js'
-import { dramaIdFromHash, parseHash } from './router.js'
+import { dramaIdFromHash, isCanvasRoute, parseHash } from './router.js'
 import { AppShell } from './components/AppShell.js'
 import { PropMentionBridge } from './components/PropMentionBridge.js'
 import { WorkspaceLoading } from './components/WorkspaceLoading.js'
@@ -42,24 +42,25 @@ export function describeBootError(error: unknown): {
 
 export function App() {
   const { t } = useTranslation()
-  const [bootResult, setBootResult] = useState<{ value: AppBoot; stageSceneId: string | null } | null>(null)
+  const [bootResult, setBootResult] = useState<{ value: AppBoot; stageSceneId: string | null; canvas: boolean } | null>(null)
   const boot = bootResult?.value
   const [bootError, setBootError] = useState<unknown>(null)
   // 递增即重新 boot:开发时 web 常比 server 先就绪,首屏必然连不上,
   // 用户不必手动刷新页面。
   const [bootAttempt, setBootAttempt] = useState(0)
   const [dramaId, setDramaId] = useState<string | null>(() => dramaIdFromHash())
+  const [canvas, setCanvas] = useState(() => isCanvasRoute(parseHash()))
   const [stageSceneId, setStageSceneId] = useState<string | null>(() => {
     const match = /^#\/stage\/([^/]+)$/.exec(location.hash.split('?')[0] ?? '')
     return match?.[1] ? decodeURIComponent(match[1]) : null
   })
-  const activeDramaId = dramaId ?? (stageSceneId && bootResult?.stageSceneId === stageSceneId ? bootResult.value.dramaId : null)
-  const openingWorkspace = Boolean(dramaId || stageSceneId)
+  const activeDramaId = dramaId ?? (canvas || stageSceneId ? boot?.dramaId : null)
+  const openingWorkspace = Boolean(dramaId || stageSceneId || canvas)
   const openingStageEditor = parseHash(location.hash).name === 'stageEditor'
-  const currentBoot = boot && boot.dramaId === activeDramaId && bootResult?.stageSceneId === stageSceneId ? boot : null
+  const currentBoot = boot && boot.dramaId === activeDramaId && bootResult?.stageSceneId === stageSceneId && bootResult.canvas === canvas ? boot : null
   const loadedDrama = useRef<string | null>(null)
   useLayoutEffect(() => { loadedDrama.current = currentBoot?.dramaId ?? null }, [currentBoot])
-  const loadingTiming = useMemo<WorkspaceLoadingTiming>(() => ({}), [dramaId, stageSceneId, bootAttempt])
+  const loadingTiming = useMemo<WorkspaceLoadingTiming>(() => ({}), [dramaId, stageSceneId, canvas, bootAttempt])
   const showLoading = useMinimumLoading(openingWorkspace && !currentBoot && !bootError, loadingTiming)
 
   // Keep the initial brand screen across the first workspace boot, including deep links.
@@ -74,6 +75,13 @@ export function App() {
   useEffect(() => {
     const onHashChange = () => {
       const path = location.hash.split('?')[0] ?? ''
+      const route = parseHash(path)
+      setCanvas(isCanvasRoute(route))
+      if (isCanvasRoute(route)) {
+        setDramaId(null)
+        setStageSceneId(null)
+        return
+      }
       if (path === '#/3d') {
         location.hash = '#/stage'
         setDramaId(null)
@@ -84,7 +92,7 @@ export function App() {
       // A globally addressed stage already resolved this drama. Keep its chat and document mounted.
       if (nextDramaId && nextDramaId === loadedDrama.current) return
       const stageMatch = /^#\/stage\/([^/]+)$/.exec(path)
-      const routeName = parseHash(path).name
+      const routeName = route.name
       const isDramaFreeRoute =
         ['', '#', '#/', '#/dramas', '#/media', '#/stage', '#/settings'].includes(path) ||
         routeName === 'interactionWorkshop' ||
@@ -116,8 +124,15 @@ export function App() {
     let booted: AppBoot | null = null
     setBootResult(null)
     setBootError(null)
-    if (!dramaId && !stageSceneId) return () => { disposed = true }
+    if (!dramaId && !stageSceneId && !canvas) return () => { disposed = true }
     void (async () => {
+      if (canvas) {
+        const response = await fetch(`${appConfig.apiBase}/canvas/workspace`, { method: 'POST' })
+        if (!response.ok) throw new Error('Canvas workspace unavailable')
+        const workspace = await response.json() as { dramaId: string }
+        if (disposed) return undefined
+        return bootApp(workspace.dramaId, fetch)
+      }
       const resolvedDramaId = dramaId ?? (await getStageSceneMetadata(
         { baseUrl: appConfig.apiBase.replace(/\/api\/?$/, ''), dramaId: 'global' },
         stageSceneId!,
@@ -133,7 +148,7 @@ export function App() {
           return
         }
         booted = value
-        setBootResult({ value, stageSceneId })
+        setBootResult({ value, stageSceneId, canvas })
       },
       (error: unknown) => {
         if (!disposed) setBootError(error)
@@ -143,7 +158,7 @@ export function App() {
       disposed = true
       booted?.dispose()
     }
-  }, [dramaId, stageSceneId, bootAttempt])
+  }, [dramaId, stageSceneId, canvas, bootAttempt])
 
   // The stage editor continues the same loading window while it mounts.
   if (openingWorkspace && showLoading && !(openingStageEditor && currentBoot)) {
@@ -224,7 +239,7 @@ export function App() {
     >
       <WorkspaceRealtime eventsUrl={`${appConfig.apiBase}/dramas/${encodeURIComponent(currentBoot.dramaId)}/events`}>
         <PropMentionBridge />
-        <AppShell stageLoadingTiming={openingStageEditor ? loadingTiming : undefined} />
+        <AppShell canvasWorkspace={canvas} stageLoadingTiming={openingStageEditor ? loadingTiming : undefined} />
       </WorkspaceRealtime>
     </AppRuntimeContext.Provider>
   )

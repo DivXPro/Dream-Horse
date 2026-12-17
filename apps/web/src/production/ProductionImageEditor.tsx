@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -64,6 +65,7 @@ import type Konva from 'konva'
 import type { KonvaEventObject } from 'konva/lib/Node'
 import { createId } from '@dreamloom/script-core'
 import type {
+  AssetStore,
   ProductionImageEditorDocument,
   ProductionImageEditorLayer,
   ProductionImageEditorPoint,
@@ -130,6 +132,15 @@ import {
 } from './ImageEditorProperties.js'
 
 type EditorTool = 'select' | 'vector'
+
+type CanvasImageEditorProps = {
+  saveRef?: React.Ref<() => Promise<boolean>>
+  source: ProductionImageNode
+  images: ProductionImageNode[]
+  assetStore: AssetStore
+  onSave(assetId: string, document: ProductionImageEditorDocument): void
+  onClose(): void
+}
 
 type ImageOption = {
   assetId: string
@@ -318,6 +329,15 @@ function SortableLayerRow({
   )
 }
 
+function useImageEditorSettings() {
+  const [pixelTolerance, setPixelTolerance] = useState(15)
+  const [brushColor, setBrushColor] = useState('#ff5a3c')
+  const [brushWidth, setBrushWidth] = useState(14)
+  return { pixelTolerance, setPixelTolerance, brushColor, setBrushColor, brushWidth, setBrushWidth }
+}
+
+type ImageEditorSettings = ReturnType<typeof useImageEditorSettings>
+
 export function ProductionImageEditor({
   source,
   sourcePosition,
@@ -325,14 +345,102 @@ export function ProductionImageEditor({
   source: ProductionImageNode | null
   sourcePosition?: { x: number; y: number } | undefined
 }) {
+  const settings = useImageEditorSettings()
+  if (source === null) return null
+  return (
+    <ProductionImageEditorSession
+      key={source.id}
+      source={source}
+      sourcePosition={sourcePosition}
+      settings={settings}
+    />
+  )
+}
+
+function ProductionImageEditorSession({
+  source,
+  sourcePosition,
+  settings,
+}: {
+  source: ProductionImageNode
+  sourcePosition: { x: number; y: number } | undefined
+  settings: ImageEditorSettings
+}) {
   const { t } = useTranslation()
-  const flow = useProductionFlow()
-  const { assetStore, session, currentRoll, closeImageEditor } = flow
+  const { assetStore, session, currentRoll, closeImageEditor } = useProductionFlow()
+  const targetNodeIdRef = useRef<ProductionImageNodeId | null>(
+    source.kind === 'composite' ? source.id : null,
+  )
+
+  const onSave = (assetId: string, editor: ProductionImageEditorDocument) => {
+    const latest = session.getProductionRoll(currentRoll.roll.id)
+    if (!latest) throw new Error(t('production.editor.saveFailed'))
+    const targetNodeId = targetNodeIdRef.current
+    if (targetNodeId !== null) {
+      const updated = patchProductionImageNode(latest, targetNodeId, {
+        imageAssetId: assetId,
+        editor,
+      })
+      if (!updated) throw new Error(t('production.editor.saveFailed'))
+      session.upsertProductionRoll(updated)
+      return
+    }
+    const nodeId = createId('pimage') as ProductionImageNodeId
+    const now = Date.now()
+    const name = productionImageNextDefaultName(latest.imageNodes ?? [], 'composite')
+    const node: ProductionImageNode = {
+      id: nodeId,
+      name: t(name.key, name.params),
+      kind: 'composite',
+      prompt: source.prompt,
+      ...(source.aspectRatio ? { aspectRatio: source.aspectRatio } : {}),
+      imageAssetId: assetId,
+      editor,
+      referenceNodeIds: [`image:${source.id}`],
+      createdAt: now,
+      updatedAt: now,
+      operationId: createId('pimageop'),
+    }
+    session.upsertProductionRoll({
+      ...latest,
+      imageNodes: [...(latest.imageNodes ?? []), node],
+      nodePositions: {
+        ...(latest.nodePositions ?? {}),
+        [`image:${nodeId}`]: {
+          x: (sourcePosition?.x ?? 0) + 360,
+          y: sourcePosition?.y ?? 0,
+        },
+      },
+    })
+    targetNodeIdRef.current = nodeId
+  }
+
+  return (
+    <ImageEditor
+      source={source}
+      images={currentRoll.roll.imageNodes ?? []}
+      assetStore={assetStore}
+      onSave={onSave}
+      onClose={closeImageEditor}
+      settings={settings}
+    />
+  )
+}
+
+export function CanvasImageEditor(props: CanvasImageEditorProps) {
+  const settings = useImageEditorSettings()
+  return <ImageEditor key={props.source.id} {...props} settings={settings} />
+}
+
+function ImageEditor({
+  source, images, assetStore, onSave, onClose, settings, saveRef,
+}: CanvasImageEditorProps & { settings: ImageEditorSettings }) {
+  const { t } = useTranslation()
+  const { pixelTolerance, setPixelTolerance, brushColor, setBrushColor, brushWidth, setBrushWidth } = settings
   const [document, setDocument] = useState<ProductionImageEditorDocument | null>(null)
   const [selectedLayerIds, setSelectedLayerIds] = useState<string[]>([])
   const [tool, setTool] = useState<EditorTool>('select')
   const [imageTool, setImageTool] = useState<EditorImageTool | null>(null)
-  const [pixelTolerance, setPixelTolerance] = useState(15)
   const [crop, setCrop] = useState<EditorBounds | null>(null)
   const [imagePickerOpen, setImagePickerOpen] = useState(false)
   const [uploadingImage, setUploadingImage] = useState(false)
@@ -340,8 +448,6 @@ export function ProductionImageEditor({
   const [vectorPointer, setVectorPointer] = useState<ProductionImageEditorPoint | null>(null)
   const [selectedVectorAnchorIndex, setSelectedVectorAnchorIndex] = useState<number | null>(null)
   const [guides, setGuides] = useState<{ x: number | null; y: number | null }>({ x: null, y: null })
-  const [brushColor, setBrushColor] = useState('#ff5a3c')
-  const [brushWidth, setBrushWidth] = useState(14)
   const [loading, setLoading] = useState(false)
   const [closing, setClosing] = useState(false)
   const [editingTextLayerId, setEditingTextLayerId] = useState<string | null>(null)
@@ -372,10 +478,7 @@ export function ProductionImageEditor({
     target: EventTarget | Konva.Node
     recorded: boolean
   } | null>(null)
-  const sourceRef = useRef<ProductionImageNode | null>(source)
-  const sourcePositionRef = useRef(sourcePosition)
-  const initializedSourceKeyRef = useRef<string | null>(null)
-  const targetNodeIdRef = useRef<ProductionImageNodeId | null>(null)
+  const initializedRef = useRef(false)
   const lastSavedSerializedRef = useRef('')
   const savePromiseRef = useRef<Promise<boolean> | null>(null)
   const autoSaveTimerRef = useRef<number | null>(null)
@@ -414,16 +517,10 @@ export function ProductionImageEditor({
   const imageCacheRef = useRef(new Map<string, HTMLImageElement>())
   const restoreOpenerOnClose = useRef(false)
 
-  const sourceId = source?.id ?? null
-  const sourceAssetId = source?.imageAssetId ?? null
-  const sourceIsComposite = source?.kind === 'composite'
-  const sourceEditor = sourceIsComposite ? source?.editor : undefined
-
-  sourceRef.current = source
-  sourcePositionRef.current = sourcePosition
+  const { id: sourceId, imageAssetId: sourceAssetId } = source
+  const sourceEditor = source.kind === 'composite' ? source.editor : undefined
 
   useEffect(() => {
-    if (sourceId === null) return
     restoreOpenerOnClose.current = false
     const previous = window.document.activeElement
     const app = window.document.getElementById('root')
@@ -436,7 +533,7 @@ export function ProductionImageEditor({
         previous.focus({ preventScroll: true })
       }
     }
-  }, [sourceId])
+  }, [])
 
   const selectLayerIds = useCallback((layerIds: string[]) => {
     const next = [...new Set(layerIds)]
@@ -446,9 +543,9 @@ export function ProductionImageEditor({
 
   const initializeDocument = useCallback(
     (next: ProductionImageEditorDocument) => {
+      initializedRef.current = true
       documentRef.current = next
       lastSavedSerializedRef.current = JSON.stringify(next)
-      targetNodeIdRef.current = sourceIsComposite ? sourceId : null
       historyRef.current = { undo: [], redo: [] }
       historyGroupRef.current = null
       setDocument(next)
@@ -465,30 +562,17 @@ export function ProductionImageEditor({
       setSelectedVectorAnchorIndex(null)
       setGuides({ x: null, y: null })
     },
-    [selectLayerIds, sourceIsComposite, sourceId],
+    [selectLayerIds],
   )
 
   useEffect(() => {
-    const sourceKey = sourceId
-    if (sourceId === null) {
-      initializedSourceKeyRef.current = null
-      documentRef.current = null
-      setDocument(null)
-      selectLayerIds([])
-      setEditingTextLayerId(null)
-      return
-    }
-    if (initializedSourceKeyRef.current === sourceKey) return
-    initializedSourceKeyRef.current = sourceKey
+    if (initializedRef.current) return
     if (sourceEditor) {
       initializeDocument(sourceEditor)
       setLoading(false)
       return
     }
-    if (sourceAssetId === null) {
-      documentRef.current = null
-      setDocument(null)
-      selectLayerIds([])
+    if (!sourceAssetId) {
       setLoading(false)
       return
     }
@@ -515,7 +599,7 @@ export function ProductionImageEditor({
       image.onload = null
       image.onerror = null
     }
-  }, [assetStore, initializeDocument, selectLayerIds, sourceAssetId, sourceEditor, sourceId])
+  }, [assetStore, initializeDocument, sourceAssetId, sourceEditor, sourceId])
 
   const hasDocument = document !== null
   useEffect(() => {
@@ -532,7 +616,7 @@ export function ProductionImageEditor({
     observer.observe(host)
     observer.observe(fit)
     return () => observer.disconnect()
-  }, [hasDocument, loading, sourceId])
+  }, [hasDocument, loading])
 
   useEffect(() => {
     if (editingTextLayerId === null) return
@@ -709,12 +793,9 @@ export function ProductionImageEditor({
 
   const imageOptions = useMemo<ImageOption[]>(() => {
     const options = new Map<string, ImageOption>()
-    for (const node of currentRoll.roll.imageNodes ?? []) {
+    for (const node of images) {
       if (!node.imageAssetId) continue
-      const fallbackName = productionImageDefaultName(
-        currentRoll.roll.imageNodes ?? [],
-        node.id,
-      )
+      const fallbackName = productionImageDefaultName(images, node.id)
       options.set(node.imageAssetId, {
         assetId: node.imageAssetId,
         label:
@@ -724,7 +805,7 @@ export function ProductionImageEditor({
       })
     }
     return [...options.values()]
-  }, [assetStore, currentRoll.roll.imageNodes, t])
+  }, [assetStore, images, t])
 
   const replaceDocument = useCallback((next: ProductionImageEditorDocument) => {
     const current = documentRef.current
@@ -1035,10 +1116,9 @@ export function ProductionImageEditor({
 
   const addImageAssetLayer = useCallback(
     async (assetId: string) => {
-      const editorSource = sourceRef.current?.id
       const image = await loadImageForLayer(assetId)
       const latest = documentRef.current
-      if (!image || !latest || editorSource !== sourceRef.current?.id || closingRef.current) return
+      if (!image || !latest || !overlayRef.current || closingRef.current) return
       const naturalWidth = image.naturalWidth
       const naturalHeight = image.naturalHeight
       const ratio = naturalWidth / naturalHeight
@@ -1529,7 +1609,6 @@ export function ProductionImageEditor({
   )
 
   useEffect(() => {
-    if (source === null) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || groupTransformRef.current || imagePickerOpen) return
       const key = event.key.toLowerCase()
@@ -1628,7 +1707,6 @@ export function ProductionImageEditor({
     restoreHistory,
     selectedVectorAnchorIndex,
     selectedVectorLayer,
-    source,
     tool,
     updateDocument,
   ])
@@ -1677,64 +1755,12 @@ export function ProductionImageEditor({
     }
   }, [editingTextLayerId, offsetX, offsetY, t, viewScale])
 
-  const persistDocument = useCallback(async (next: ProductionImageEditorDocument) => {
-    const targetNodeId = targetNodeIdRef.current
-    const sourceNode = sourceRef.current
-    const sourcePosition = sourcePositionRef.current
-    const blob = await exportDocument(next)
-    if (!blob) throw new Error(t('production.editor.saveFailed'))
-    const { assetId } = await assetStore.upload(blob, 'production_image')
-    const latest = session.getProductionRoll(currentRoll.roll.id)
-    if (!latest) throw new Error(t('production.editor.saveFailed'))
-    if (targetNodeId !== null) {
-      const updated = patchProductionImageNode(latest, targetNodeId, {
-        imageAssetId: assetId,
-        editor: next,
-      })
-      if (!updated) throw new Error(t('production.editor.saveFailed'))
-      session.upsertProductionRoll(updated)
-      return
-    }
-    if (!sourceNode) throw new Error(t('production.editor.saveFailed'))
-    const nodeId = createId('pimage') as ProductionImageNodeId
-    const now = Date.now()
-    const name = productionImageNextDefaultName(latest.imageNodes ?? [], 'composite')
-    const node: ProductionImageNode = {
-      id: nodeId,
-      name: t(name.key, name.params),
-      kind: 'composite',
-      prompt: sourceNode.prompt,
-      ...(sourceNode.aspectRatio ? { aspectRatio: sourceNode.aspectRatio } : {}),
-      imageAssetId: assetId,
-      editor: next,
-      referenceNodeIds: [`image:${sourceNode.id}`],
-      createdAt: now,
-      updatedAt: now,
-      operationId: createId('pimageop'),
-    }
-    session.upsertProductionRoll({
-      ...latest,
-      imageNodes: [...(latest.imageNodes ?? []), node],
-      nodePositions: {
-        ...(latest.nodePositions ?? {}),
-        [`image:${nodeId}`]: {
-          x: (sourcePosition?.x ?? 0) + 360,
-          y: sourcePosition?.y ?? 0,
-        },
-      },
-    })
-    targetNodeIdRef.current = nodeId
-  }, [
-    assetStore,
-    currentRoll.roll.id,
-    exportDocument,
-    session,
-    t,
-  ])
-
   const runSave = useCallback(async (next: ProductionImageEditorDocument) => {
     try {
-      await persistDocument(next)
+      const blob = await exportDocument(next)
+      if (!blob) throw new Error(t('production.editor.saveFailed'))
+      const { assetId } = await assetStore.upload(blob, 'production_image')
+      onSave(assetId, next)
       lastSavedSerializedRef.current = JSON.stringify(next)
       return true
     } catch (error) {
@@ -1743,7 +1769,7 @@ export function ProductionImageEditor({
       )
       return false
     }
-  }, [persistDocument, t])
+  }, [assetStore, exportDocument, onSave, t])
 
   const runSaveRef = useRef(runSave)
   runSaveRef.current = runSave
@@ -1760,8 +1786,10 @@ export function ProductionImageEditor({
     return promise
   }, [])
 
+  useImperativeHandle(saveRef, () => saveLatest, [saveLatest])
+
   useEffect(() => {
-    if (sourceId === null || document === null || closingRef.current) return
+    if (document === null || closingRef.current) return
     if (savePromiseRef.current === null && JSON.stringify(document) === lastSavedSerializedRef.current) return
     if (autoSaveTimerRef.current !== null) {
       window.clearTimeout(autoSaveTimerRef.current)
@@ -1786,10 +1814,10 @@ export function ProductionImageEditor({
         autoSaveTimerRef.current = null
       }
     }
-  }, [document, saveLatest, sourceId])
+  }, [document, saveLatest])
 
   const requestClose = useCallback(async (restoreFocus: boolean) => {
-    if (closingRef.current || sourceRef.current === null || groupTransformRef.current) return
+    if (closingRef.current || groupTransformRef.current) return
     closingRef.current = true
     setClosing(true)
     if (autoSaveTimerRef.current !== null) {
@@ -1799,6 +1827,7 @@ export function ProductionImageEditor({
     let saved = await saveLatest()
     while (
       saved &&
+      overlayRef.current !== null &&
       documentRef.current !== null &&
       JSON.stringify(documentRef.current) !== lastSavedSerializedRef.current
     ) {
@@ -1806,11 +1835,11 @@ export function ProductionImageEditor({
     }
     closingRef.current = false
     setClosing(false)
-    if (saved) {
+    if (saved && overlayRef.current) {
       restoreOpenerOnClose.current = restoreFocus
-      closeImageEditor()
+      onClose()
     }
-  }, [closeImageEditor, saveLatest])
+  }, [onClose, saveLatest])
 
   const layerLabel = useCallback(
     (layer: ProductionImageEditorLayer) => {
@@ -2015,7 +2044,7 @@ export function ProductionImageEditor({
       const url = URL.createObjectURL(blob)
       const link = window.document.createElement('a')
       link.href = url
-      link.download = `${source?.name?.trim() || t('production.editor.subtitle')}.png`
+      link.download = `${source.name?.trim() || t('production.editor.subtitle')}.png`
       link.click()
       window.setTimeout(() => URL.revokeObjectURL(url), 1000)
     } catch {
@@ -2023,14 +2052,12 @@ export function ProductionImageEditor({
     }
   }
 
-  if (!source) return null
-
   return createPortal(
       <div
         ref={overlayRef}
         tabIndex={-1}
         aria-label={t('production.editor.title')}
-        className="fixed inset-y-0 right-0 left-(--app-sidebar-width) z-50 flex flex-col bg-neutral-950 p-3 text-foreground outline-none sm:p-4"
+        className="fixed inset-y-0 right-0 left-[var(--app-sidebar-width,0px)] z-50 flex flex-col bg-neutral-950 p-3 text-foreground outline-none sm:p-4"
         data-testid="production-image-editor"
         onClick={(event) => event.stopPropagation()}
         onFocusCapture={(event) => {
@@ -2090,7 +2117,7 @@ export function ProductionImageEditor({
           <div className="min-w-0">
             <p className="truncate text-sm font-medium">{t('production.editor.title')}</p>
             <p className="truncate text-[11px] text-white/65">
-              {source?.name?.trim() || t('production.editor.subtitle')}
+              {source.name?.trim() || t('production.editor.subtitle')}
             </p>
           </div>
           <div className="pointer-events-auto absolute left-1/2 top-0 -translate-x-1/2">

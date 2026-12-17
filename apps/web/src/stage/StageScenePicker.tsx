@@ -29,13 +29,14 @@ export function useStageSceneOptions(enabled = true) {
   return { scenes, error, retry: () => setAttempt((value) => value + 1) }
 }
 
-export function StageScenePicker({ title, description, options, onClose, onSelect, statusFor }: {
+export function StageScenePicker({ title, description, options, onClose, onSelect, statusFor, onCreate }: {
   title: string
   description: string
   options: ReturnType<typeof useStageSceneOptions>
   onClose(): void
   onSelect(scene: StageSceneSummary): void
   statusFor?(id: string): string | undefined
+  onCreate?(): void
 }) {
   const { t } = useTranslation()
   const { scenes, error, retry } = options
@@ -73,6 +74,7 @@ export function StageScenePicker({ title, description, options, onClose, onSelec
         )}
         <DialogFooter>
           <DialogClose render={<Button variant="outline" />}>{t('common.cancel')}</DialogClose>
+          {onCreate && <Button onClick={onCreate}>{t('stage.views.drama.newScene')}</Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>

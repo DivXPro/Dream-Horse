@@ -128,7 +128,7 @@ export function ProductionMediaPicker({ onImport, onClose, trigger }: {
         <DialogFooter>
           <DialogClose disabled={importing}>{t('common.cancel')}</DialogClose>
           <Button variant="accent" disabled={!selected || importing} aria-busy={importing} onClick={() => void importSelected()}>
-            {t(importing ? 'production.media.savingExport' : 'production.media.importToCanvas')}
+            {t(importing ? 'production.media.savingMedia' : 'production.media.importToCanvas')}
           </Button>
         </DialogFooter>
       </DialogContent>

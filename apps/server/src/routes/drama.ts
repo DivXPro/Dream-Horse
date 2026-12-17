@@ -1,9 +1,9 @@
 import type { FastifyInstance, FastifyReply } from 'fastify'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { and, asc, desc, eq, max, notExists, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import {
-  BUILT_IN_ART_STYLES, bytesToBase64, createInitialDramaSession, DEFAULT_INTERACTIVE_ASPECT_RATIO, DramaMediumSchema,
+  BUILT_IN_ART_STYLES, bytesToBase64, createDramaSession, createInitialDramaSession, DEFAULT_INTERACTIVE_ASPECT_RATIO, DramaMediumSchema,
   DramaSnapshotInvalidError, findArtStyle, InteractiveAspectRatioSchema, isDramaPrimaryLanguage, snapshotRowFromSession,
 } from '@dreamloom/script-core'
 import type { DramaMedium, InteractiveAspectRatio } from '@dreamloom/script-core'
@@ -102,6 +102,8 @@ const createDramaStyle = z.object({
   initialEpisodeTitle: z.string().trim().min(1).max(120).optional(),
 })
 
+const isCanvasWorkspace = (id: string) => /^canvas-[a-f0-9]{64}$/.test(id)
+
 const dramaSummary = {
   id: dramas.id,
   name: dramas.name,
@@ -121,7 +123,11 @@ function initialSnapshotFor(
 ) {
   const { id: dramaId, medium, name } = drama
   const title = medium === 'interactive' ? name : initialEpisodeTitle ?? 'Episode 1'
-  const snapshot = snapshotRowFromSession(createInitialDramaSession({ dramaId, medium, title, artStyle, aspectRatio, interactiveMode }))
+  return encodeSnapshot(createInitialDramaSession({ dramaId, medium, title, artStyle, aspectRatio, interactiveMode }))
+}
+
+function encodeSnapshot(session: ReturnType<typeof createDramaSession>) {
+  const snapshot = snapshotRowFromSession(session)
   return {
     snapshotBytes: bytesToBase64(snapshot.snapshotBytes),
     frontier: snapshot.frontier,
@@ -151,6 +157,14 @@ export function dramaRoutes(app: FastifyInstance) {
     }
   }
 
+  app.post('/api/canvas/workspace', async (request) => {
+    const { userId } = requirePrincipal(request)
+    const dramaId = `canvas-${createHash('sha256').update(userId).digest('hex')}`
+    const snapshot = encodeSnapshot(createDramaSession({ dramaId, episodes: {} }))
+    await registerDrama(db, dramaId, 'Canvas', userId, 'series', null, Date.now(), snapshot)
+    return { dramaId }
+  })
+
   // GET /api/dramas: list the current user's drama catalog.
   app.get('/api/dramas', async (request) => {
     const principal = requirePrincipal(request)
@@ -160,7 +174,7 @@ export function dramaRoutes(app: FastifyInstance) {
       .innerJoin(dramaMembers, eq(dramas.id, dramaMembers.dramaId))
       .where(eq(dramaMembers.userId, principal.userId))
       .orderBy(desc(dramas.createdAt))
-    return { dramas: await Promise.all(rows.map(withDefaultStyle)) }
+    return { dramas: await Promise.all(rows.filter(({ id }) => !isCanvasWorkspace(id)).map(withDefaultStyle)) }
   })
 
   app.get('/api/dramas/:dramaId', async (request, reply) => {
@@ -297,6 +311,7 @@ export function dramaRoutes(app: FastifyInstance) {
   // because every read keys off a row).
   app.delete('/api/dramas/:dramaId', async (request, reply) => {
     const { dramaId } = requireTenant(request)
+    if (isCanvasWorkspace(dramaId)) return notFound(reply, 'drama not found')
     const existing = await db
       .select({ id: dramas.id })
       .from(dramas)
