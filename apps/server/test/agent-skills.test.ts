@@ -345,7 +345,7 @@ describe('load_agent_skill', () => {
     const references = {
       'references/scene-layout.md': [
         '室内搭建顺序', '形状不符', '方形门', '弧形的门', '基础几何体',
-        '剧本的主要语言', '系统界面语言',
+        '剧本的主要语言', '系统界面语言', '参照布景图搭建 3D 场景',
       ],
       'references/animation-review.md': [],
       'references/modeling-27.md': ['selectModels', 'meshJoin', 'meshSeparate', 'meshKnife', 'bridgeLoops', 'gridFill', 'bevelEdges', 'reselect', 'intersections'],
@@ -363,6 +363,9 @@ describe('load_agent_skill', () => {
       skillId, path: 'SKILL.md', references: expect.arrayContaining(Object.keys(references)),
     })
     expect(main.content).toContain('camera-studio-character-posing')
+    expect(main.content).toContain('先图后 3D')
+    expect(main.content).toContain('先 3D 后图')
+    expect(main.content).toContain('referenceAssetIds')
     for (const [path, expectedTerms] of Object.entries(references)) {
       const reference = await callSkillTool(realDir, { skillId, path })
       expect(reference).toMatchObject({
@@ -371,6 +374,20 @@ describe('load_agent_skill', () => {
       expect(reference.content?.trim()).toBeTruthy()
       for (const term of expectedTerms) expect(reference.content).toContain(term)
     }
+  })
+
+  test('asks image-first or 3D-first before AI set image generation', async () => {
+    const realDir = defaultAgentSkillsDir()
+    const system = await callSkillTool(realDir, { skillId: 'system-operation' })
+    const operations = await callSkillTool(realDir, { skillId: 'system-operation', path: 'references/operations.md' })
+    const operationsEn = readFileSync(
+      new URL('system/system-operation/references/operations.en.md', realDir), 'utf8',
+    )
+    expect(system).toMatchObject({ skillId: 'system-operation', version: '1.1.0' })
+    expect(operations.content).toContain('先图后 3D')
+    expect(operations.content).toContain('先 3D 后图')
+    expect(operationsEn).toContain('image first, then 3D')
+    expect(operationsEn).toContain('3D first, then image')
   })
 
   test('loads the character posing skill and validates its local IK example against the stage input', async () => {

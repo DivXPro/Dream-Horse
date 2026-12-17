@@ -4,6 +4,7 @@ import {
   characterLookImageKinds,
   collectStoryboardReferences,
   composeCharacterAvatarPrompt,
+  imageGenerationDescriptionMaxLength,
   replaceEntityImageCommand,
   setImageKinds,
 } from '@dreamloom/script-core'
@@ -36,10 +37,16 @@ const DESCRIPTIONS = {
   generate_set_image: {
     'zh-CN':
       '生成布景图片。scout（默认）生成单张堪景主图，构图为无角色空镜、布局简洁清晰；重生成主图会清除旧派生图。' +
-      'top_view 从主图生成俯视布局图；multi_view 从主图与俯视布局图生成多视角图。若需先生成参考图，等任务成功并回填再提交下一步。服务端自动构图及回填对应位置。',
+      'top_view 从主图生成俯视布局图；multi_view 从主图与俯视布局图生成多视角图。' +
+      '用户只要求制作布景且未说明先图后 3D 还是先 3D 后图时，先询问采用哪一种流程，不要直接提交。' +
+      '先 3D 后图时，先按 camera-studio-production 搭建场景，再把导出的场景静帧或指定参考图传入 referenceAssetIds。' +
+      '若需先生成参考图，等任务成功并回填再提交下一步。服务端自动构图及回填对应位置。',
     en:
       'Generate a set image. The default scout slot creates one wide, unoccupied scout image and clears older derived images when it replaces the main image. ' +
-      'top_view derives an overhead layout from the scout; multi_view derives a sheet from both images. Wait for prerequisite jobs to finish and apply before submitting the next one. The server composes and applies each image.',
+      'top_view derives an overhead layout from the scout; multi_view derives a sheet from both images. ' +
+      'When the user only asks to make a set and has not chosen image first then 3D or 3D first then image, ask which workflow to use before submitting anything. ' +
+      'For 3D first then image, build the scene with camera-studio-production and pass the exported scene still or another designated reference in referenceAssetIds. ' +
+      'Wait for prerequisite jobs to finish and apply before submitting the next one. The server composes and applies each image.',
   },
   generate_prop_image: {
     'zh-CN':
@@ -203,9 +210,17 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
       inputSchema: z.object({
         setId: z.string().min(1).max(100),
         slot: z.enum(setImageKinds).optional(),
+        description: z.string().trim().min(1).max(imageGenerationDescriptionMaxLength).optional().describe(pick({
+          'zh-CN': '本次生图使用的画面描述；省略时使用已保存的布景描述。',
+          en: 'Visual description for this generation; omit to use the saved set description.',
+        }, locale)),
+        referenceAssetIds: z.array(z.string().min(1).max(100)).max(16).optional().describe(pick({
+          'zh-CN': '参考图片资产 ID，例如先 3D 后图时导出的 3D 场景静帧或用户指定的布景参考图。',
+          en: 'Reference image asset IDs, such as an exported 3D scene still for the 3D-first workflow or a user-designated set reference.',
+        }, locale)),
         prompt: z.string().max(4000).optional().describe(pick({
-          'zh-CN': '兼容旧调用。构图由服务端按 slot 决定。',
-          en: 'Legacy input. The server composes the image from the selected slot.',
+          'zh-CN': '兼容旧调用。构图由服务端按 slot 与 description 决定。',
+          en: 'Legacy input. The server composes the image from the selected slot and description.',
         }, locale)),
         provider: z.string().optional(),
         model: z.string().optional(),
@@ -216,6 +231,8 @@ export function generationTools(ctx: AgentToolContext): Record<string, Tool> {
           entityId: input.setId,
           kind: input.slot ?? 'scout',
           contentLanguage,
+          ...(input.description !== undefined ? { description: input.description } : {}),
+          ...(input.referenceAssetIds?.length ? { referenceAssetIds: input.referenceAssetIds } : {}),
           provider: input.provider,
           model: input.model,
           width: input.width,

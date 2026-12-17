@@ -596,6 +596,34 @@ describe('generation / assets / preferences tools', () => {
     expect(assets.assets.map((a) => a.id)).toContain(row?.imageAssetId)
   })
 
+  test('generate_set_image forwards a custom description and 3D still references', async () => {
+    const setId = 'set_gen_from_3d'
+    await insertSet(setId)
+    const { assetId: stillAssetId } = await storeAsset({ db: app.db, storage: app.storage }, {
+      dramaId: WS, type: 'production_image', mimeType: 'image/png', buffer: TINY_PNG,
+    })
+    const output = (await callTool('generate_set_image', {
+      setId,
+      description: '参照 3D 场景静帧生成堪景空镜，补充晨雾和潮湿反光。',
+      referenceAssetIds: [stillAssetId],
+    })) as { jobId: string; status: string }
+    expect(output.status).toBe('queued')
+    const [job] = await app.db.select().from(imageGenJobs).where(eq(imageGenJobs.id, output.jobId))
+    const request = job?.requestJson as {
+      prompt: string
+      mode: string
+      referenceAssetIds: string[]
+      entityGeneration: { description: string; referenceAssetIds: string[] }
+    }
+    expect(request.mode).toBe('image_to_image')
+    expect(request.referenceAssetIds).toEqual([stillAssetId])
+    expect(request.prompt).toContain('晨雾和潮湿反光')
+    expect(request.entityGeneration).toEqual({
+      description: '参照 3D 场景静帧生成堪景空镜，补充晨雾和潮湿反光。',
+      referenceAssetIds: [stillAssetId],
+    })
+  })
+
   test('generate_set_image top_view and multi_view use the required source images and keep the scout', async () => {
     const setId = 'set_gen_derived'
     await insertSet(setId)
