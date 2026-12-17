@@ -46,6 +46,8 @@ When a shot image or visual reference exists, the image carries the static compo
 
 Do not restate costume, set dressing, or furnishings that the reference already makes clear; include a static detail only when this beat changes it or must lock it. Give secondary characters only the one or two actions that move the shot and reserve detail for important characters. For a still, choose the most readable instant; for video, write the full change.
 
+For a still based on a 3D frame with stand-ins, preserve the camera, poses, blocking and occlusion. Identify each stand-in's character and describe visible expressions, acting details, styling, materials and light. Use landmarks in the still for any requested changes in position.
+
 ## Trim the description before writing
 
 - Keep the action that changes what the audience understands, the relationship between people, or the state the next shot inherits. If the action exceeds the framing or time available, choose its most legible part and preserve the assigned actions and dialogue.

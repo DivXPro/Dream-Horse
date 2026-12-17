@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, or } from 'drizzle-orm'
-import { composeCharacterAvatarPrompt, createId, hasCharacterPresentationLine, interactiveFrameSize, isDramaContentLanguage } from '@dreamloom/script-core'
-import type { DramaContentLanguage } from '@dreamloom/script-core'
+import { composeCharacterAvatarPrompt, createId, hasCharacterPresentationLine, interactiveFrameSize, isDramaContentLanguage, STORYBOARD_PROMPT_TEXT } from '@dreamloom/script-core'
+import type { DramaContentLanguage, ProductionShotId, ShotId } from '@dreamloom/script-core'
 import type { Db } from '../db/index.js'
 import { resolveGenerationArtStyle, type ResolvedArtStyle } from '../art-styles.js'
 import { AgentAttachmentService } from '../agent/attachments/service.js'
@@ -431,7 +431,48 @@ export class ImageGenService implements GenJobAdvancer {
     if (b['contentLanguage'] !== undefined && !isDramaContentLanguage(b['contentLanguage'])) {
       throw new ImageGenError('INVALID_REQUEST', 'contentLanguage must be a supported language')
     }
-    const contentLanguage = b['contentLanguage'] as DramaContentLanguage | undefined
+    let stageAssetId: string | undefined
+    if ((binding?.entity === 'shot' && targetAssetType === 'storyboard_shot') ||
+        (binding?.entity === 'productionShot' && targetAssetType === 'production_shot')) {
+      const shot = binding.entity === 'shot'
+        ? script?.getShot(binding.entityId as ShotId)
+        : script?.getProductionShot(binding.entityId as ProductionShotId)
+      if (shot && shot.sceneId !== binding.sceneId) {
+        throw new ImageGenError('INVALID_REQUEST', 'binding.sceneId does not match the shot')
+      }
+      if (shot && mode !== 'edit') {
+        stageAssetId = shot.stageReferenceAssetId
+        binding.expectedStageReferenceAssetId = stageAssetId ?? null
+        if (!stageAssetId && referenceAssetIds.length && script) {
+          const stills = new Set(script.getProductionRollsByScene(shot.sceneId).flatMap((roll) =>
+            (roll.imageNodes ?? []).flatMap((node) => node.sourceStageId && node.imageAssetId ? [node.imageAssetId] : [])))
+          stageAssetId = referenceAssetIds.find((assetId) => stills.has(assetId))
+        }
+      }
+    }
+    const contentLanguage = (b['contentLanguage'] as DramaContentLanguage | undefined) ?? (stageAssetId ? script?.getContentLanguage() : undefined)
+    const promptLanguage = composePromptLanguage(contentLanguage)
+    const attachmentCount = attachmentReferences?.ids.length ?? 0
+    const stageModel = stageAssetId ? this.resolveModel(b, {
+      mode: 'image_to_image', references: attachmentCount + 1, outputs: n, mask: maskAssetId !== undefined,
+    }) : undefined
+    if (stageAssetId && stageModel) {
+      mode = 'image_to_image'
+      const text = STORYBOARD_PROMPT_TEXT[promptLanguage]
+      const labels = brief?.references ?? []
+      const fallbackLabel = IMAGE_BRIEF_LABELS[promptLanguage].reference
+      const extra = referenceAssetIds.flatMap((assetId, index) => assetId === stageAssetId ? [] : [{
+        assetId, label: labels[attachmentCount + index] ?? fallbackLabel,
+      }]).slice(0, Math.max(0, Math.min(stageModel.capabilities.maxReferences, BRIEF_REFERENCES_MAX) - attachmentCount - 1))
+      referenceAssetIds = [stageAssetId, ...extra.map(({ assetId }) => assetId)]
+      brief = {
+        ...brief,
+        references: [
+          ...Array.from({ length: attachmentCount }, (_, index) => labels[index] ?? fallbackLabel),
+          text.stageReference, ...extra.map(({ label }) => label),
+        ],
+      }
+    }
     let rawPrompt = b['prompt'] as string
     // Avatar and card flows share one server-side prompt source: appearance only.
     if (
@@ -466,7 +507,7 @@ export class ImageGenService implements GenJobAdvancer {
       }
       const data = row ? await this.deps.storage.get(assetId) : null
       if (!row || data === null) {
-        if (referenceMissingPolicy !== 'skip') {
+        if (referenceMissingPolicy !== 'skip' || assetId === stageAssetId) {
           if (!row) throw new ImageGenError('INVALID_REQUEST', `reference asset not found: ${assetId}`)
           throw new ImageGenError('INVALID_REQUEST', `reference asset file missing: ${assetId}`)
         }
@@ -479,7 +520,10 @@ export class ImageGenService implements GenJobAdvancer {
       referenceAssetIds = keptReferenceIndexes.map((index) => referenceAssetIds[index]!)
       const priorLabels = brief?.references
       const labels = priorLabels
-        ? keptReferenceIndexes.map((index) => priorLabels[index]).filter((label): label is string => label !== undefined)
+        ? [
+            ...priorLabels.slice(0, attachmentCount),
+            ...keptReferenceIndexes.map((index) => priorLabels[attachmentCount + index]).filter((label): label is string => label !== undefined),
+          ]
         : undefined
       const missingNote = `缺少参考图:已跳过 ${missingReferenceCount} 个失效素材`
       const priorNote = brief?.note
@@ -492,7 +536,7 @@ export class ImageGenService implements GenJobAdvancer {
     }
 
     const referenceCount = referenceAssetIds.length + (attachmentReferences?.ids.length ?? 0)
-    const { provider, model, capabilities } = this.resolveModel(b, {
+    const { provider, model, capabilities } = stageModel ?? this.resolveModel(b, {
       mode, references: referenceCount, outputs: n, mask: maskAssetId !== undefined,
     })
     if (capabilities.maxOutputs !== undefined && n > capabilities.maxOutputs) {
@@ -527,7 +571,6 @@ export class ImageGenService implements GenJobAdvancer {
       : brief
     let composedPrompt = compositionBrief ? composeImageBrief(compositionBrief, rawPrompt, contentLanguage) : undefined
     if (artStyle?.prompt) composedPrompt = `${composedPrompt ?? rawPrompt.trim()}\n${artStyle.prompt}`
-    const promptLanguage = composePromptLanguage(contentLanguage)
     if (targetAssetType === 'character_avatar' && mode !== 'edit' && !hasCharacterPresentationLine(rawPrompt)) {
       composedPrompt = `${composedPrompt ?? rawPrompt.trim()}\n${AVATAR_COMPOSITION_NOTE[promptLanguage]}`
     } else if (targetAssetType === 'character_styling' && mode === 'image_to_image' && isCharacterLookBinding(binding)) {
@@ -542,6 +585,9 @@ export class ImageGenService implements GenJobAdvancer {
           composedPrompt = `${composedPrompt}\n${STORYBOARD_SKETCH_CAMERA_ARROWS[promptLanguage]}`
         }
       }
+    }
+    if (stageAssetId) {
+      composedPrompt = `${STORYBOARD_PROMPT_TEXT[promptLanguage].stageInstruction(attachmentCount + 1)}\n${composedPrompt ?? rawPrompt.trim()}`
     }
     let mask: { mimeType: string; data: Buffer } | undefined
     if (maskAssetId) {

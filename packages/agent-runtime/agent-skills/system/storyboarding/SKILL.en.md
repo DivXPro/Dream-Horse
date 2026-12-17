@@ -2,12 +2,14 @@
 name: storyboarding
 description: Use for screenplay storyboard panels, automatic storyboarding in the Writing view, scene shot cards (shot_), visual composition and continuity review, or scene shot images. Use production-storyboarding for production roll breakdowns, pshot_ cards, and production prompts.
 metadata:
-  version: "2.5.0"
+  version: "2.6.0"
 ---
 
 # Screenplay Storyboard
 
 Each screenplay storyboard card depicts one key moment that can stand on its own as an image. In `description`, state the framing, subject placement, posture, eyelines, depth, key props, and lighting at that moment. When framing, subject position, or action changes substantially within an uninterrupted take, create separate cards in time order for the opening, the necessary intermediate moments, and the ending. Use text to describe the action or camera movement carrying over from the previous frame. Small changes can share one card. The cards sample the same take, and the intended edit determines the actual cut points.
+
+Each card can store a 3D still from the shot's camera separately from the rendered image. When the still is bound, preserve its camera, framing, blocking, poses and occlusion, and focus the image prompt on character identities and visible details of styling, performance, lighting and materials. Use the [Scene Storyboard Operations Guide](references/system-operation.md) to read or update the binding.
 
 Summarize the plot only where it motivates the image, in a short phrase such as “after hearing the refusal.” Exclude user–Agent chat, task instructions, verbatim screenplay lines, sound effects, music, voiceover, and recording notes. Convey exchanges through the speaker's and listener's visible actions and reactions. Include existing in-world writing only when the composition needs it to be legible.
 

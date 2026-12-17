@@ -238,6 +238,7 @@ export { appendProductionMedia } from './production-media.js'
 export {
   createProductionShotOpeningImage,
   productionShotImageState,
+  productionShotStageOpening,
   productionShotReferenceFrames,
   productionShotReferenceNodeIds,
   resolveProductionShotImage,

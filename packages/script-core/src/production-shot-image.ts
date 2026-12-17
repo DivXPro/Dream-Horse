@@ -18,12 +18,16 @@ export function productionShotReferenceFrames(
   nodes: readonly ProductionImageNode[],
   session: Pick<DramaSession, 'getShot'>,
 ): ProductionShotReferenceFrame[] {
+  const stage = productionShotStageOpening(shot)
+  const first = stage ? [{ id: `stage:${shot.id}`, assetId: stage }] : []
   if (shot.referenceFrameNodeIds !== undefined) {
-    return productionShotReferenceNodeIds(shot).flatMap((nodeId) => {
+    const remaining = productionShotReferenceNodeIds(shot).slice(first.length)
+    return first.concat(remaining.flatMap((nodeId) => {
       const node = nodes.find(({ id }) => id === nodeId)
       return node?.imageAssetId ? [{ id: nodeId, assetId: node.imageAssetId }] : []
-    })
+    }))
   }
+  if (stage) return first.concat((shot.referenceFrameAssetIds ?? []).map((assetId) => ({ id: assetId, assetId })))
   const { assetId: opening } = resolveProductionShotImage(shot, nodes, session)
   if (!opening) return []
   return [...new Set([opening, ...(shot.referenceFrameAssetIds ?? [])])].map((assetId) => ({ id: assetId, assetId }))
@@ -33,7 +37,7 @@ export function createProductionShotOpeningImage(
   shot: ProductionShot,
   assetId: string,
   image?: Pick<ProductionImageNode, 'id' | 'kind' | 'prompt' | 'createdAt'>,
-): { shot: ProductionShot; nodes: [ProductionImageNode] } {
+): { shot: ProductionShot; nodes: [ProductionImageNode, ...ProductionImageNode[]] } {
   const source = image ?? { id: createId('pimage'), kind: 'upload' as const, prompt: '', createdAt: Date.now() }
   const node: ProductionImageNode = {
     ...source,
@@ -41,11 +45,20 @@ export function createProductionShotOpeningImage(
     imageVersionAssetIds: [assetId],
     updatedAt: source.createdAt,
   }
-  const { imageAssetId: _imageAssetId, sketchSource: _sketchSource, ...rest } = shot
+  const { imageAssetId: _imageAssetId, sketchSource: _sketchSource, referenceFrameAssetIds, ...rest } = shot
+  const legacyFrames = shot.referenceFrameNodeIds === undefined ? referenceFrameAssetIds ?? [] : []
+  const extraNodes = legacyFrames.map((assetId, index): ProductionImageNode => ({
+    id: `${node.id}_frame_${index}`, kind: 'upload', prompt: '', imageAssetId: assetId,
+    imageVersionAssetIds: [assetId], createdAt: source.createdAt, updatedAt: source.createdAt,
+  }))
   return {
-    nodes: [node],
-    shot: { ...rest, referenceFrameNodeIds: [node.id, ...productionShotReferenceNodeIds(shot).slice(1)] },
+    nodes: [node, ...extraNodes],
+    shot: { ...rest, referenceFrameNodeIds: [node.id, ...productionShotReferenceNodeIds(shot).slice(1), ...extraNodes.map(({ id }) => id)] },
   }
+}
+
+export function productionShotStageOpening(shot: ProductionShot): string | undefined {
+  return shot.openingImageSource === 'stage' ? shot.stageReferenceAssetId : undefined
 }
 
 export function resolveProductionShotImage(
@@ -78,6 +91,7 @@ export function productionShotImageState(session: DramaSession, shot: Production
       shot.rollId, shot.sourceShotId, shot.imageAssetId, shot.sketchSource?.kind,
       shot.sketchSource?.kind === 'canvas' ? shot.sketchSource.nodeId : null, assetId,
       ...(shot.referenceFrameNodeIds !== undefined ? [shot.referenceFrameNodeIds] : []),
+      ...(shot.stageReferenceAssetId ? [shot.stageReferenceAssetId] : []),
     ]),
   }
 }

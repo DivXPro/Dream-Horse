@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react'
 import type { InteractiveAspectRatio, Shot } from '@dreamloom/script-core'
-import { ArrowDown, ArrowUp, CircleNotch, DotsThree as MoreHorizontal, FilmSlate as Clapperboard, ImageBroken as ImageOff, PaintBrush, PencilSimple, SlidersHorizontal as Settings2, Sparkle as Sparkles, Trash as Trash2, UploadSimple, VideoCamera } from '@phosphor-icons/react'
+import { ArrowDown, ArrowUp, CircleNotch, Cube, DotsThree as MoreHorizontal, FilmSlate as Clapperboard, ImageBroken as ImageOff, PaintBrush, PencilSimple, SlidersHorizontal as Settings2, Sparkle as Sparkles, Trash as Trash2, UploadSimple, VideoCamera } from '@phosphor-icons/react'
 import { useTranslation } from '@/i18n/index.js'
 import { errorText } from '@/i18n/ui-error.js'
 import { cn } from '@/lib/utils'
@@ -26,11 +26,13 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { openAgentPanel } from '../agent/prompt-request.js'
 import { ImageArea } from './ImageArea.js'
+import { ImageViewTabs } from './ImageViewTabs.js'
 import { ImageGenerationOverlay } from './ImageGenerationOverlay.js'
 import { ImageGenFailure } from './ImageGenFailure.js'
 import { shotSettingLabel } from './shot-settings-labels.js'
 import { GenErrorAlert } from './GenErrorAlert.js'
 import { ShotDescriptionEditor } from './ShotDescriptionEditor.js'
+import { ShotStageReference } from './ShotStageReference.js'
 import { ShotSettingsPopover } from './ShotSettingsPopover.js'
 import { VideoGenDialog, type VideoGenDialogInput } from './VideoGenDialog.js'
 import { useAppRuntime } from '../runtime.js'
@@ -77,6 +79,7 @@ export type CanvasShotCardProps = {
   onUpdate(next: Shot): void
   onDelete(): void
   onUpload(file: File): void
+  onStageReferenceChange?(assetId: string | undefined): void
   /** The canvas manages dragging from the card surface. */
   onDragStart(event: React.PointerEvent): void
   /** Image-generation wiring; omit to keep the 生成 button disabled. */
@@ -92,6 +95,8 @@ export type CanvasShotCardProps = {
   }
 }
 
+type ShotImageView = 'rendered' | 'stage'
+
 /** A storyboard shot card with an editable description and image actions. */
 export function CanvasShotCard({
   shot,
@@ -103,6 +108,7 @@ export function CanvasShotCard({
   onUpdate,
   onDelete,
   onUpload,
+  onStageReferenceChange,
   onDragStart,
   imageGen,
   videoGen,
@@ -115,8 +121,13 @@ export function CanvasShotCard({
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null)
   const [videoOpen, setVideoOpen] = useState(false)
+  const [stageReferenceOpen, setStageReferenceOpen] = useState(false)
+  const [imageView, setImageView] = useState<ShotImageView>()
   const [imageSubmissionError, setImageSubmissionError] = useState<string | null>(null)
 
+  const stageImageUrl = shot.stageReferenceAssetId ? assetStore.url(shot.stageReferenceAssetId) : null
+  const showStageImage = !!stageImageUrl && (imageView ?? (imageUrl ? 'rendered' : 'stage')) === 'stage'
+  const displayedImageUrl = showStageImage ? stageImageUrl : imageUrl
   const videoState = videoGen?.state
   const videoJob = videoState?.activeJob
   const imageState = imageGen?.state
@@ -157,6 +168,7 @@ export function CanvasShotCard({
   const removeImage = () => {
     const next = { ...shot }
     delete next.assetId
+    setImageView(undefined)
     onUpdate(next)
   }
 
@@ -202,6 +214,13 @@ export function CanvasShotCard({
       icon: <UploadSimple />,
       onSelect: () => fileInputRef.current?.click(),
     },
+    ...(onStageReferenceChange ? [{
+      type: 'item' as const,
+      key: 'stage-reference',
+      label: t('storyboard.card.stageReference'),
+      icon: <Cube />,
+      onSelect: () => setStageReferenceOpen(true),
+    }] : []),
     ...(videoGen ? [{
       type: 'item' as const,
       key: 'video',
@@ -255,7 +274,10 @@ export function CanvasShotCard({
         className="hidden"
         onChange={(event) => {
           const file = event.target.files?.[0]
-          if (file) onUpload(file)
+          if (file) {
+            setImageView('rendered')
+            onUpload(file)
+          }
           event.target.value = ''
         }}
       />
@@ -296,10 +318,21 @@ export function CanvasShotCard({
       >
         {/* Image actions appear on hover. Empty cards offer upload. */}
         <ImageArea
-          imageUrl={imageUrl}
-          alt={`SHOT ${number}`}
+          imageUrl={displayedImageUrl}
+          alt={showStageImage ? t('storyboard.card.stageReference') : `SHOT ${number}`}
           className={cn('h-44 rounded-2xl', aspectRatio && '[&>img]:object-contain',
-            !imageUrl && 'border border-dashed border-border')}
+            !displayedImageUrl && 'border border-dashed border-border')}
+          badge={stageImageUrl && (
+            <ImageViewTabs<ShotImageView>
+              value={showStageImage ? 'stage' : 'rendered'}
+              label={t('storyboard.table.headers.image')}
+              options={[
+                { value: 'rendered', label: t('storyboard.card.renderedImage') },
+                { value: 'stage', label: t('storyboard.card.stageReference') },
+              ]}
+              onChange={setImageView}
+            />
+          )}
           actions={
             <>
               <ImageGenerationOverlay
@@ -309,7 +342,7 @@ export function CanvasShotCard({
                   : imageJob ? t(`generationQueue.status.${imageJob.status}`) : undefined}
                 statusTestId={videoJob ? 'shot-video-progress' : 'shot-image-progress'}
               />
-              {!videoJob && !imageJob && (imageUrl ? (
+              {!showStageImage && !videoJob && !imageJob && (imageUrl ? (
                 inpaint && (
                   <IconTooltipButton
                     label={t('production.nodes.inpaint')}
@@ -425,7 +458,7 @@ export function CanvasShotCard({
             />
             <TooltipContent>{t(imageGen ? 'production.nodes.generateImage' : 'storyboard.card.genComing')}</TooltipContent>
           </Tooltip>
-          {showText && (
+          {(showText || onStageReferenceChange) && (
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={<Button variant="outline" size="sm" className="w-7 px-0" aria-label={t('storyboard.card.more')} />}
@@ -449,6 +482,18 @@ export function CanvasShotCard({
           )}
         </div>
       </div>
+
+      {onStageReferenceChange && (
+        <ShotStageReference
+          assetId={shot.stageReferenceAssetId}
+          open={stageReferenceOpen}
+          onOpenChange={setStageReferenceOpen}
+          onChange={(assetId) => {
+            if (!assetId) setImageView(undefined)
+            onStageReferenceChange(assetId)
+          }}
+        />
+      )}
 
       {videoGen && (
         <VideoGenDialog

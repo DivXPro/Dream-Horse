@@ -56,6 +56,7 @@ const DESCRIPTIONS = {
       '为指定分镜镜头生成一张画面并自动回填。用户提供图片作参考时，把消息里的附件 ID（或用 list_session_attachments 查询）传入 attachmentReferences。' +
       '需要保持画面连续性时，主动选上一镜或素材库里的相关图片，在 assetReferences 传入图片资产 ID。剧本分镜取 assetId，制片分镜取 openingImageAssetId。刚生成的上一镜可从成功的 get_job_status 取 assetIds。素材库用 list_assets 查询。' +
       '每张选中的图注明参考用途，如构图、角色外观或光线。选中的图优先，剩余名额自动补充布景主图、多视角、俯视布局及出场角色形象和定妆照。' +
+      '已绑定的 stageReferenceAssetId 自动参与生图。让截图确定机位、构图、位置、姿态和遮挡，prompt 聚焦人偶对应角色、表情、造型、材质和光线。只在用户明确要求改变空间关系时描述具体变化。' +
       'characterIds 取自镜头描述的 @角色 引用(get_shots_by_scene 回执的 mentions),setId 取自场景绑定;' +
       'prompt 按剧情、布景和时间完整保留主要角色及背景角色，背景路人只写入画面描述、不加入 characterIds；明确无人的镜头不强行加人。' +
       '制片分镜传入 pshot_ ID，从 get_production_rolls_by_scene 回执取角色。已有图片时会返回 confirmation_required。先询问用户，得到明确同意后以相同参数重试，把回执的 imageRevision 作为 confirmedImageRevision 传入。' +
@@ -64,6 +65,7 @@ const DESCRIPTIONS = {
       'Generate one image for the target storyboard card and automatically apply it. When the user supplies a reference image, pass its attachment ID from the message or list_session_attachments in attachmentReferences. ' +
       'When helpful for continuity, select images from the preceding shot or project library and pass their IDs in assetReferences. Use assetId for screenplay shots, openingImageAssetId for production shots, assetIds from a successful get_job_status for a just-generated shot, or list_assets for the library. ' +
       'Specify what to borrow from each selected image, such as composition, appearance, or lighting. Selected images take priority; remaining slots use automatic set and cast references. ' +
+      'A bound stageReferenceAssetId is included automatically. Follow that still for camera, framing, placement, pose and occlusion. Use the prompt to identify stand-ins and add expressions, styling, materials and lighting. Describe changes to spatial relationships only when explicitly requested. ' +
       'Take characterIds from the @character mentions in the shot description (the mentions field of get_shots_by_scene output) and setId from the scene binding; ' +
       'keep main and background characters in the prompt per the plot, set, and time of day — background passers-by go only into the prompt text, never into characterIds, and do not force people into shots that are explicitly empty. ' +
       'For a production shot, pass a pshot_ ID and use the cast from get_production_rolls_by_scene. If an image is already configured, the tool returns confirmation_required. Ask the user and wait for explicit approval, then retry with the same inputs and pass the returned imageRevision as confirmedImageRevision. ' +

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, CircleNotch, ImageSquare, Sparkle, X } from '@phosphor-icons/react'
-import { collectStoryboardReferences, imageGenerationDescriptionMaxLength, type Character, type DramaContentLanguage, type ImageModelSelection, type Set as StoryboardSet, type Shot } from '@dreamloom/script-core'
+import { collectStoryboardReferences, composePromptLanguage, imageGenerationDescriptionMaxLength, STORYBOARD_PROMPT_TEXT, type Character, type DramaContentLanguage, type ImageModelSelection, type Set as StoryboardSet, type Shot } from '@dreamloom/script-core'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
@@ -42,6 +42,11 @@ export function StoryboardImageAdvancedDialog({ shot, prompt, set, characters, c
   const selection = model ?? (shot.modelSelection && resolveImageModel(supported, defaultProvider, shot.modelSelection).available ? shot.modelSelection : undefined)
   const resolved = resolveImageModel(supported, defaultProvider, selection)
   const limit = imageModelMaxReferences(resolved)
+  const stage = shot.stageReferenceAssetId ? {
+    assetId: shot.stageReferenceAssetId, title: t('storyboard.card.stageReference'),
+    promptLabel: STORYBOARD_PROMPT_TEXT[composePromptLanguage(contentLanguage)].stageReference,
+    source: 'storyboard' as const, path: [],
+  } : undefined
   const { data: lookReferences, loading } = useCharacterLookReferences(runtime.imageGen, runtime.entityStore, characters, emptyCharacterLookReferences)
   const asReferences = ({ ids, labels }: ReturnType<typeof collectStoryboardReferences>): ReferenceImage[] => ids.map((assetId, index) => ({
     assetId, title: labels[index] ?? t('production.nodes.referenceImage'), source: 'storyboard', path: [],
@@ -57,21 +62,21 @@ export function StoryboardImageAdvancedDialog({ shot, prompt, set, characters, c
   const unique = new Map<string, ReferenceImage>()
   const unavailable = new Set(lookReferences.unavailableAssetIds)
   for (const reference of candidates) {
-    if (!unique.has(reference.assetId) && !unavailable.has(reference.assetId)) unique.set(reference.assetId, reference)
+    if (reference.assetId !== stage?.assetId && !unique.has(reference.assetId) && !unavailable.has(reference.assetId)) unique.set(reference.assetId, reference)
   }
-  const initial = [...unique.values()].slice(0, limit)
+  const initial = [...unique.values()].slice(0, Math.max(0, limit - (stage ? 1 : 0)))
   const isPreviewed = (item: ReferenceSelection) => item.kind === 'file'
     ? preview?.kind === 'file' && item.file === preview.file
     : preview?.kind === 'asset' && item.image.assetId === preview.image.assetId
   const refs = useImageReferences({ kind: 'storyboard', shotId: shot.id, assetId: '' }, limit, submitting || loading, {
-    initial, locked: [], onPreview: setPreview, onOrderChange: () => setOrderChanged(true), active: isPreviewed,
+    initial, locked: stage ? [stage] : [], onPreview: setPreview, onOrderChange: () => setOrderChanged(true), active: isPreviewed,
     characterLookReferences: lookReferences,
     contextLabel: [runtime.dramaName, t('agent.resources.shotLabel', { order: shot.order + 1 })].filter(Boolean).join(' · '),
   })
   const previewIndex = refs.items.findIndex(isPreviewed)
   const previewItem = refs.items[previewIndex]
   const file = previewItem?.kind === 'file' ? previewItem.file : undefined
-  const previewId = previewItem?.kind === 'asset' ? previewItem.image.assetId : shot.assetId
+  const previewId = previewItem?.kind === 'asset' ? previewItem.image.assetId : shot.assetId ?? stage?.assetId
   const imageUrl = file ? fileUrl : previewId ? runtime.assetStore.url(previewId) : undefined
   const message = !resolved.available ? t('entity.cardGrid.noReferenceModel')
     : refs.overLimit ? t('production.nodes.referenceLimit', { count: limit }) : undefined
@@ -95,7 +100,7 @@ export function StoryboardImageAdvancedDialog({ shot, prompt, set, characters, c
     setSubmitting(true)
     setFailure(undefined)
     try {
-      const referenceAssetIds = await refs.prepare()
+      const referenceAssetIds = [...(stage ? [stage.assetId] : []), ...await refs.prepare()]
       await onSubmit({
         ...imageModelRequest(resolved), prompt: description.trim(), referenceAssetIds,
         references: refs.items.map((item) => item.kind === 'asset' ? item.image.promptLabel ?? item.image.title : item.file.name),
@@ -118,7 +123,10 @@ export function StoryboardImageAdvancedDialog({ shot, prompt, set, characters, c
           <div className="absolute right-2 top-2 flex flex-col gap-1.5">
             <PreviewIconButton label={t('common.close')} disabled={submitting} onClick={leave}><X /></PreviewIconButton>
             {previewItem && shot.assetId && <PreviewIconButton label={t('entity.cardGrid.currentImage')} disabled={submitting} onClick={() => setPreview(undefined)}><ImageSquare /></PreviewIconButton>}
-            {previewIndex >= 0 && <><PreviewIconButton label={t('entity.cardGrid.moveReferenceEarlier')} disabled={submitting || previewIndex === 0} onClick={() => refs.move(previewIndex, -1)}><ArrowLeft /></PreviewIconButton><PreviewIconButton label={t('entity.cardGrid.moveReferenceLater')} disabled={submitting || previewIndex === refs.items.length - 1} onClick={() => refs.move(previewIndex, 1)}><ArrowRight /></PreviewIconButton></>}
+            {previewIndex >= (stage ? 1 : 0) && <>
+              <PreviewIconButton label={t('entity.cardGrid.moveReferenceEarlier')} disabled={submitting || previewIndex === (stage ? 1 : 0)} onClick={() => refs.move(previewIndex, -1)}><ArrowLeft /></PreviewIconButton>
+              <PreviewIconButton label={t('entity.cardGrid.moveReferenceLater')} disabled={submitting || previewIndex === refs.items.length - 1} onClick={() => refs.move(previewIndex, 1)}><ArrowRight /></PreviewIconButton>
+            </>}
           </div>
         </div>
         <div className="mx-auto flex w-full max-w-xl shrink-0 flex-col gap-0.5 rounded-2xl border border-border/70 bg-card/90 p-1.5 text-card-foreground backdrop-blur-xl">

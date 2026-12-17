@@ -1,4 +1,4 @@
-import { useRef, type ReactElement } from 'react'
+import { useRef, type ReactElement, type ReactNode } from 'react'
 import { FolderOpen, UploadSimple } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import {
@@ -11,7 +11,7 @@ const imageFormats = ['image/png', 'image/jpeg', 'image/webp']
 
 export function ImageSourceMenu({
   trigger, tooltip, side = 'bottom', disabled = false, uploadDisabled = false, multiple = false, allowAnyImage = false,
-  onOpenChange, onSelectResources, onSelectFiles,
+  onOpenChange, onSelectResources, onSelectFiles, children,
 }: {
   trigger: ReactElement
   tooltip?: string
@@ -23,6 +23,7 @@ export function ImageSourceMenu({
   onOpenChange?(open: boolean): void
   onSelectResources(): void
   onSelectFiles(files: File[]): void
+  children?: ReactNode
 }) {
   const { t } = useTranslation()
   const input = useRef<HTMLInputElement>(null)
@@ -45,6 +46,7 @@ export function ImageSourceMenu({
           <UploadSimple aria-hidden />
           {t('imageReferences.uploadAttachment')}
         </DropdownMenuItem>
+        {children}
       </DropdownMenuContent>
       <input
         ref={input}

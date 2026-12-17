@@ -59,10 +59,11 @@ function ReferenceThumbnail({ frameId, url, label, active, sortable, onSelect, o
 }
 
 export function ShotReferenceGallery({
-  frames, selected, assetUrl, alt, onSelect, onReorder,
+  frames, selected, lockedOpening, assetUrl, alt, onSelect, onReorder,
 }: {
   frames: readonly { id: string; assetId: string }[]
   selected: string
+  lockedOpening?: boolean
   assetUrl(assetId: string): string
   alt: string
   onSelect(frameId: string): void
@@ -211,7 +212,7 @@ export function ShotReferenceGallery({
                       url={assetUrl(assetId)}
                       label={label(index)}
                       active={id === selected}
-                      sortable={frames.length > 1}
+                      sortable={lockedOpening ? index > 0 && frames.length > 2 : frames.length > 1}
                       onSelect={() => onSelect(id)}
                       onMove={(direction) => move(id, frames[index + direction]?.id)}
                     />

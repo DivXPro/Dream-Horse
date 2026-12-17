@@ -22,7 +22,7 @@ export function ImageAssetPicker({ runtime, target, references, limit, contextLa
   references: readonly ReferenceImage[]
   limit: number
   contextLabel?: string
-  mode?: 'sketch'
+  mode?: 'sketch' | 'rendered'
   excludedAssetIds?: readonly string[]
   characterLookReferences?: CharacterLookReferenceResult
   onConfirm(items: ReferenceImage[]): void

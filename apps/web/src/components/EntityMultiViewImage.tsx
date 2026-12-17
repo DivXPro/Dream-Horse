@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ImageArea, type ImagePreviewEdit } from './ImageArea.js'
 import { EntityImageHistory } from './EntityImageHistory.js'
+import { ImageViewTabs } from './ImageViewTabs.js'
 import type { EntityCardItem, EntityCardMultiView } from './EntityCardGrid.js'
 import { useTranslation } from '../i18n/index.js'
 
@@ -62,32 +62,17 @@ export function EntityMultiViewImage({
     ...(mainImageUrl ? [{ url: mainImageUrl, alt: name, role: 'main' as const }] : []),
     ...(hasTopView ? [{ url: topView.imageUrl!, alt: t('entity.multiView.altTopView', { name }), role: 'top_view' as const }] : []),
   ]
-  const viewTabs = [
-    ['main', t('entity.multiView.scoutTab'), `multi-view-main-${entityId}`],
-    ['top', t('entity.multiView.topViewTab'), `top-view-derived-${entityId}`],
-  ] as const
-
   const badge = (
-    <Tabs value={view} onValueChange={(value) => selectView(value as SetImageView)}>
-      <TabsList
-        aria-label={t('entity.multiView.viewTabs', { name })}
-        className="nodrag absolute top-2 left-2 z-10 max-w-[calc(100%_-_4.5rem)] rounded-full bg-black/55 p-0.5 text-white backdrop-blur-sm group-data-horizontal/tabs:h-7"
-      >
-        {viewTabs.map(([value, label, testId]) => (
-          <TabsTrigger
-            key={value}
-            value={value}
-            onClick={() => selectView(value)}
-            aria-label={label}
-            data-testid={testId}
-            title={label}
-            className="min-w-0 flex-initial rounded-full px-2 py-0 text-xs leading-none text-white/80 not-data-active:hover:text-white"
-          >
-            <span className="truncate">{label}</span>
-          </TabsTrigger>
-        ))}
-      </TabsList>
-    </Tabs>
+    <ImageViewTabs
+      value={view}
+      label={t('entity.multiView.viewTabs', { name })}
+      options={[
+        { value: 'main', label: t('entity.multiView.scoutTab'), testId: `multi-view-main-${entityId}` },
+        { value: 'top', label: t('entity.multiView.topViewTab'), testId: `top-view-derived-${entityId}` },
+      ]}
+      onChange={selectView}
+      onReselect={() => selectView(view)}
+    />
   )
 
   const viewLabel = t(view === 'top' ? 'entity.multiView.topViewTab' : 'entity.multiView.scoutTab')

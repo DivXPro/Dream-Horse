@@ -34,8 +34,8 @@ export type ResourceImageBinding = (
 
 export type EntityImageBinding =
   | ResourceImageBinding
-  | { entity: 'shot'; entityId: string; sceneId: string; expectedAssetId?: string }
-  | { entity: 'productionShot'; entityId: string; sceneId: string; expectedImageRevision?: string }
+  | { entity: 'shot'; entityId: string; sceneId: string; expectedAssetId?: string; expectedStageReferenceAssetId?: string | null }
+  | { entity: 'productionShot'; entityId: string; sceneId: string; expectedImageRevision?: string; expectedStageReferenceAssetId?: string | null }
   | {
       entity: 'productionImage'
       entityId: string

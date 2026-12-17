@@ -354,7 +354,7 @@ export function StoryboardCanvasView({
     const contentLanguage = session.getContentLanguage() ?? 'zh-CN'
     const prompt = [
       shotPromptText(shot, entityStore),
-      [shot.framing, shot.angle, shot.movement, shot.lens]
+      (shot.stageReferenceAssetId ? [shot.movement] : [shot.framing, shot.angle, shot.movement, shot.lens])
         .filter((tag): tag is string => typeof tag === 'string' && tag !== '')
         .join(','),
     ]
@@ -365,9 +365,13 @@ export function StoryboardCanvasView({
 
   const generateShotImage = async (shot: Shot) => {
     const resolvedModel = resolveShotModel(shot)
-    if (!imageModelCanGenerate(resolvedModel)) return
+    if (!imageModelCanGenerate(resolvedModel) || (shot.stageReferenceAssetId && !imageModelMaxReferences(resolvedModel))) return
     const { set, characters, contentLanguage, prompt } = shotImageInput(shot)
-    const { ids, labels, note } = collectStoryboardReferences(set, characters, imageModelMaxReferences(resolvedModel), contentLanguage)
+    const limit = imageModelMaxReferences(resolvedModel)
+    const { ids, labels, note } = collectStoryboardReferences(
+      set, characters, Math.max(0, limit - (shot.stageReferenceAssetId ? 1 : 0)), contentLanguage,
+      shot.stageReferenceAssetId ? new Set([shot.stageReferenceAssetId]) : undefined,
+    )
     return imageJobs.createJob({
       ...imageModelRequest(resolvedModel),
       prompt,
@@ -574,14 +578,18 @@ export function StoryboardCanvasView({
                     onDelete={() => session.deleteShot(shot.id)}
                     onUpload={async (file) => {
                       const { assetId } = await assetStore.upload(file, 'storyboard_shot')
-                      session.upsertShot({ ...shot, assetId })
+                      const latest = session.getShot(shot.id)
+                      if (latest) session.upsertShot({ ...latest, assetId })
+                    }}
+                    onStageReferenceChange={(stageReferenceAssetId) => {
+                      session.setShotStageReference(shot.id, { stageReferenceAssetId: stageReferenceAssetId ?? null })
                     }}
                     {...(imageGen
                       ? {
                           imageGen: {
                             state: imageJobs.stateForRef(shot.id),
                             generate: () => generateShotImage(shot),
-                            canGenerate: imageModelCanGenerate(resolvedModel),
+                            canGenerate: shot.stageReferenceAssetId ? imageModelMaxReferences(resolvedModel) > 0 : imageModelCanGenerate(resolvedModel),
                             openAdvanced: () => setAdvancedShotId(shot.id),
                             modelPicker: (
                               <ImageModelControl

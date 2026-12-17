@@ -529,6 +529,7 @@ export const ShotSchema = z.object({
   /** Inline mentions: offsets into `description` (UTF-16). */
   mentions: z.array(InlineMentionSchema).optional(),
   assetId: z.string().optional(),
+  stageReferenceAssetId: z.string().min(1).optional(),
   /** Storyboard-image provider/model; a stale explicit choice blocks generation. */
   modelSelection: ImageModelSelectionSchema.optional(),
   canvasX: z.number().optional(),
@@ -562,6 +563,8 @@ export const ProductionShotSchema = z.object({
   durationMs: z.number().optional(),
   /** 该分镜的分镜图。 */
   imageAssetId: z.string().optional(),
+  stageReferenceAssetId: z.string().min(1).optional(),
+  openingImageSource: z.enum(['rendered', 'stage']).optional(),
   referenceFrameAssetIds: z.array(z.string().min(1)).max(MAX_PRODUCTION_SHOT_REFERENCE_FRAMES - 1).optional(),
   /**
    * 从卷内图片节点连入的有序参考帧(起幅在前)。

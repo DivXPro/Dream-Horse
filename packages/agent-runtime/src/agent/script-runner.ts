@@ -86,14 +86,16 @@ export function createScriptRunner() {
         || name === 'check_production_stage' || name === 'prepare_production_shot_image') {
         return executeScriptCommand(commandContext, name, input)
       }
-      if (name === 'update_production_shot') {
-        const { imageAssetId } = input as { imageAssetId?: string }
-        if (imageAssetId !== undefined) {
-          const assets = await listAssets?.({ id: imageAssetId })
-          if (!assets?.some(({ id, mimeType }) => id === imageAssetId && mimeType.startsWith('image/'))) {
+      if (name === 'update_production_shot' || name === 'update_storyboard_shot') {
+        const { imageAssetId, stageReferenceAssetId } = input as { imageAssetId?: string; stageReferenceAssetId?: string | null }
+        const assetIds = new Set([name === 'update_production_shot' ? imageAssetId : undefined, stageReferenceAssetId])
+        for (const assetId of assetIds) {
+          if (assetId == null) continue
+          const assets = await listAssets?.({ id: assetId })
+          if (!assets?.some(({ id, mimeType }) => id === assetId && mimeType.startsWith('image/'))) {
             throw new ScriptCommandError(pick({
-              'zh-CN': '找不到指定的图片资产，请用 list_assets 确认 imageAssetId。',
-              en: 'Image asset not found. Use list_assets to confirm imageAssetId.',
+              'zh-CN': `找不到当前剧目的图片资产 ${assetId}，请用 list_assets 核对。`,
+              en: `Image asset ${assetId} was not found in this drama. Verify it with list_assets.`,
             }, locale))
           }
         }

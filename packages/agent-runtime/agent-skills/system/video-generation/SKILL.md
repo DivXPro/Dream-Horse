@@ -2,7 +2,7 @@
 name: video-generation
 description: Use when planning, normalizing, or submitting a DreamHorse video generation task. Covers creative prompt normalization, structured materials, shot timelines, reference purposes/scopes, and the one-submit task contract shared by all video providers.
 metadata:
-  version: "1.4.0"
+  version: "1.5.0"
 ---
 
 # 视频生成(通用层)
@@ -20,7 +20,7 @@ metadata:
 
 ## 一镜到底的多帧参考
 
-- 多张分镜图约束同一个连续镜头时，从 `get_shots_by_scene` 读取属于该镜头的分镜图资产，按「起幅 → 中间状态 → 落幅」排序。用这些图约束各时刻的画面，避免重复绑定为普通外观参考。
+- 剧本分镜从 `get_shots_by_scene` 读取成图。制片镜头从 `get_production_rolls_by_scene` 读取当前起幅 `openingImageAssetId`，保留用户在 3D 截图与成图之间的选择。多张分镜图约束同一个连续镜头时，按 `orderedFrameAssetIds` 的「起幅 → 中间状态 → 落幅」顺序使用，保留回到起幅构图的落幅。避免重复绑定为普通外观参考。
 - 每张参考必须是干净的满画幅单帧。发现宫格、分屏、拼贴、多时刻叠画或带运镜箭头的草图时，先取得对应的干净单帧。提示词给每张图一个时间节点和画面职责，并明确同一镜头、全程无切镜。
 - 用户要求直接生成单条视频时，先用 `list_video_providers` 检查模型支持的帧角色与数量。用 `create_video_job` 的 `keyframeAssetIds` 按顺序传入支持的多关键帧。超出上限时优先保留起幅、落幅及关键变化最大的中间帧。
 - 只支持首尾帧时，用 `referenceAssetIds` 按起幅、落幅传入。只支持首帧时只传起幅。各级降级均将未绑定节点写成提示词里的动作与时间锚点，并告知用户实际使用了哪些帧。如果模型无法使用任何帧，或用户要求所有图片参与约束而当前模型无法满足，先说明限制，再由用户决定是否接受降级。

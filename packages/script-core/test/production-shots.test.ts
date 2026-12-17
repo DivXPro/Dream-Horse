@@ -23,6 +23,32 @@ const makeProductionShot = (
 })
 
 describe('drama production shots', () => {
+  it('合并并发的成图更新与截图选择，解除绑定或删除后清除截图', () => {
+    const initial = createDramaSession(seedFeatureFilm())
+    const shot = makeProductionShot({ id: 'pshot_a', sceneId: 'scene_001', order: 0, imageAssetId: 'rendered' })
+    initial.upsertProductionShot(shot)
+    const snapshot = exportDramaSnapshot(initial)
+    const selecting = createDramaSession(snapshot)
+    const rendering = createDramaSession(snapshot)
+    const base = selecting.getVersionBytes()
+    selecting.setShotStageReference(shot.id, { stageReferenceAssetId: 'still', openingImageSource: 'stage' })
+    rendering.upsertProductionShot({ ...shot, imageAssetId: 'new' })
+    const choice = selecting.exportUpdateFrom(base)
+    selecting.importUpdate(rendering.exportUpdateFrom(base))
+    rendering.importUpdate(choice)
+    for (const session of [selecting, rendering, createDramaSession(exportDramaSnapshot(rendering))]) {
+      expect(session.getProductionShot(shot.id)).toMatchObject({
+        stageReferenceAssetId: 'still', openingImageSource: 'stage', imageAssetId: 'new',
+      })
+      session.setShotStageReference(shot.id, { stageReferenceAssetId: null })
+      expect(session.getProductionShot(shot.id)).toEqual({ ...shot, openingImageSource: 'rendered', imageAssetId: 'new' })
+      session.setShotStageReference(shot.id, { stageReferenceAssetId: 'another' })
+      session.deleteProductionShot(shot.id)
+      session.upsertProductionShot(shot)
+      expect(session.getProductionShot(shot.id)).toEqual(shot)
+    }
+  })
+
   it('round-trips production shots through the snapshot', () => {
     const session = createDramaSession(seedFeatureFilm())
     session.upsertProductionShot(

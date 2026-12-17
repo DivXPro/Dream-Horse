@@ -3,6 +3,8 @@ import type { Character, CharacterLookAsset, Set } from './schema.js'
 
 export const STORYBOARD_PROMPT_TEXT = {
   'zh-CN': {
+    stageReference: '本镜的 3D 场景截图，构图与调度基准',
+    stageInstruction: (index: number) => `以参考图 ${index} 的 3D 场景截图确定机位、透视、取景边界、相对比例、人物和道具的位置、朝向、姿态及遮挡。保留图中布局，将占位人偶换成对应角色，按文字和其余参考图补充造型、表情、材质、光线和气氛。仅执行文字明确要求的布局或机位变更。`,
     set: (name: string) => `布景「${name}」堪景图`,
     multiView: (name: string) => `布景「${name}」多视角图(空间结构与机位关系参考)`,
     topView: (name: string) => `布景「${name}」俯视布局图(平面结构与动线参考)`,
@@ -16,6 +18,8 @@ export const STORYBOARD_PROMPT_TEXT = {
     threeViewNote: '角色三视图仅用于还原同一角色的造型。每个角色在镜头画面中只出现一次，使用符合机位的视角。',
   },
   en: {
+    stageReference: '3D still for this shot: framing and blocking',
+    stageInstruction: (index: number) => `Use reference ${index}, the 3D still, for the camera, perspective, crop, scale, and the positions, orientation, poses and occlusion of people and props. Preserve the layout and replace stand-ins with the matching characters. Use the text and other images for styling, expressions, materials, light and atmosphere. Apply only explicitly requested layout or camera changes.`,
     set: (name: string) => `Set scouting image for "${name}"`,
     multiView: (name: string) => `Multi-view image of "${name}" (spatial layout and camera positions)`,
     topView: (name: string) => `Top-view layout of "${name}" (floor plan and movement paths)`,
@@ -29,6 +33,8 @@ export const STORYBOARD_PROMPT_TEXT = {
     threeViewNote: 'Use the three-view sheet as a costume reference for one character. Show that character once, from the angle appropriate to the shot.',
   },
   ja: {
+    stageReference: 'このカットの3D画像（構図・人物配置の基準）',
+    stageInstruction: (index: number) => `参照画像${index}の3D画像に従い、カメラ位置、遠近、画角、比率、人物と小道具の位置、向き、ポーズ、遮蔽関係を保つ。仮の人形を対応する登場人物に置き換える。文章と他の参照画像で衣装、表情、質感、照明、雰囲気を補う。構図やカメラ位置は明示的な指示がある場合だけ変更する。`,
     set: (name: string) => `セット「${name}」のロケハン画像`,
     multiView: (name: string) => `セット「${name}」の多視点画像(空間構成とカメラ位置の参考)`,
     topView: (name: string) => `セット「${name}」の俯瞰レイアウト(平面構成と動線の参考)`,
@@ -42,6 +48,8 @@ export const STORYBOARD_PROMPT_TEXT = {
     threeViewNote: '三面図は同じ人物の衣装を参照するために使う。各人物はカメラ位置に合った角度で一人分だけ描く。',
   },
   ru: {
+    stageReference: '3D-кадр этой сцены: композиция и мизансцена',
+    stageInstruction: (index: number) => `Сохраните ракурс, перспективу, границы кадра, масштаб, положение, ориентацию, позы и перекрытия персонажей и реквизита из 3D-референса ${index}. Замените манекены соответствующими персонажами. По тексту и остальным референсам уточните костюмы, выражения лиц, материалы, свет и атмосферу. Меняйте расположение объектов и камеру только по явному указанию.`,
     set: (name: string) => `Референс декорации «${name}»`,
     multiView: (name: string) => `Декорация «${name}» с нескольких ракурсов (пространство и позиции камеры)`,
     topView: (name: string) => `План декорации «${name}» сверху (планировка и траектории движения)`,
@@ -55,6 +63,8 @@ export const STORYBOARD_PROMPT_TEXT = {
     threeViewNote: 'Используйте три ракурса как референс образа одного персонажа. Покажите его в кадре один раз с ракурса, соответствующего камере.',
   },
   ko: {
+    stageReference: '이 컷의 3D 스틸 이미지(구도 및 배치 기준)',
+    stageInstruction: (index: number) => `3D 참고 이미지 ${index}의 카메라 위치, 원근, 프레이밍, 비율, 인물과 소품의 위치, 방향, 자세 및 가림 관계를 유지한다. 대역 모델을 해당 인물로 교체하고, 텍스트와 다른 참고 이미지로 의상, 표정, 재질, 조명과 분위기를 보완한다. 배치와 카메라는 명시적으로 요청된 부분만 바꾼다.`,
     set: (name: string) => `세트 “${name}” 촬영 공간 참고 이미지`,
     multiView: (name: string) => `세트 “${name}” 다시점 이미지(공간 구조와 칼메라 위치 참고)`,
     topView: (name: string) => `세트 “${name}” 상단 레이아웃(평면 구조와 동선 참고)`,

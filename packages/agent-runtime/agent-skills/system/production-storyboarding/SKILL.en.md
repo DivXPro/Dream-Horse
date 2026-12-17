@@ -2,7 +2,7 @@
 name: production-storyboarding
 description: Use for Smart Shots in Production, creating or revising production roll shots (rollId, pshot_), writing shot prompts, or scheduling verbatim dialogue, performance, sound, and timing within a roll.
 metadata:
-  version: "1.4.0"
+  version: "1.5.0"
 ---
 
 # Production Roll Shots
@@ -20,3 +20,5 @@ Write executable audiovisual shots for a production roll. Each uninterrupted tak
 7. When importing a sketch, using an existing asset, or regenerating an image, follow the operations guide and get explicit user approval before replacing an existing production shot image.
 
 8. For an uninterrupted take, the production card stores ordered connections to external image nodes in the roll via `referenceFrameNodeIds`, from the opening through the intermediate states to the closing. `import_production_sketches` and `update_production_shot` set or replace the opening for each target shot and preserve any later connections. Choose a clean opening still for a new shot and describe the other moments in `description`. Keep the intermediate and closing frames for that same take out of the bulk shot import. For video submission, follow `video-generation` to prepare the ordered keyframes.
+
+Production shots can store a 3D still separately from the rendered image and select either as the opening frame. Use the bound still for composition and blocking in image generation. Use the prompt for visible acting, character styling, materials and lighting. Follow the [Production Shot Operations Guide](references/system-operation.md) to bind a still or choose the opening source.

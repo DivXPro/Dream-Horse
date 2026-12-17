@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { Handle, Position } from '@xyflow/react'
-import { artStyleDisplayName, findArtStyle } from '@dreamloom/script-core'
+import { artStyleDisplayName, findArtStyle, productionShotStageOpening } from '@dreamloom/script-core'
 import {
   BookmarkSimple,
   Check,
@@ -289,9 +289,10 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
   const imageNodes = roll.imageNodes ?? []
   const shots = model.shots.map((shot) => {
     const sketch = resolveShotSketch(shot, imageNodes, session)
+    const stageOpening = productionShotStageOpening(shot)
     return {
       ...shot,
-      imageAssetId: sketch.assetId,
+      imageAssetId: stageOpening ?? sketch.assetId,
       referenceFrameAssetIds: sketch.frames.map(({ assetId }) => assetId),
     }
   })
@@ -435,9 +436,11 @@ export function ShootFlowNode({ selected }: { selected?: boolean | undefined }) 
   )
   const storyboardReferenceSupported = referenceSlots > 0
   const useStoryboardReference = storyboardReferenceSupported && rollUsesStoryboardReference(roll)
-  const firstFrameAssetId = useStoryboardReference
-    ? undefined
-    : prevLastFrameAssetId ?? firstFrameShot(shots)?.imageAssetId
+  const openingShot = firstFrameShot(shots)
+  const firstFrameAssetId = useStoryboardReference ? undefined
+    : openingShot?.stageReferenceAssetId && openingShot.openingImageSource
+      ? openingShot.imageAssetId
+      : prevLastFrameAssetId ?? openingShot?.imageAssetId
   const timeline = videoTimeline(shots, {
     dictionary: entityStore,
     automaticTiming: true,

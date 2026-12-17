@@ -505,6 +505,77 @@ describe('image-gen routes', () => {
     expect(response.json().job.request.size).toEqual({ width: 1080, height: 1920 })
   })
 
+  test.each([
+    { entity: 'shot', target: 'storyboard_shot', language: 'zh-CN', label: '本镜的 3D 场景截图，构图与调度基准', instruction: '以参考图 1 的 3D 场景截图' },
+    { entity: 'productionShot', target: 'production_shot', language: 'en', label: '3D still for this shot: framing and blocking', instruction: 'Use reference 1, the 3D still' },
+  ])('bound $entity jobs prioritize the stage reference and keep aligned labels', async ({ entity, target, language, label, instruction }) => {
+    const dramaId = `stage-${entity}`
+    await registerTestDramas(app, [dramaId])
+    const stage = await seedReferenceAsset(app, dramaId)
+    const first = await seedReferenceAsset(app, dramaId)
+    const second = await seedReferenceAsset(app, dramaId)
+    const session = createDramaSession({ ...seedFeatureFilm(), dramaId })
+    const sceneId = 'scene_001'
+    const shotId = 'shot_stage'
+    session.upsertShot({ id: shotId, episodeId: 'episode_001', sceneId, order: 0, description: '门口', createdAt: 1 })
+    const roll = session.addProductionRoll(sceneId)!
+    const production = session.getProductionShotsByRoll(roll.id)[0]!
+    const entityId = entity === 'shot' ? shotId : production.id
+    session.setShotStageReference(entityId, { stageReferenceAssetId: stage, ...(entity === 'productionShot' ? { openingImageSource: 'stage' as const } : {}) })
+    await createAppDramaStore(app, dramaId).writeSnapshot(snapshotRowFromSession(session))
+
+    const submit = (payload: object) => app.inject({
+      method: 'POST', url: `/api/dramas/${dramaId}/image-gen/jobs`,
+      payload: { prompt: '人物走向门口', targetAssetType: target, binding: { entity, entityId, sceneId }, ...payload },
+    })
+    const automatic = await submit({})
+    expect(automatic.statusCode, automatic.body).toBe(200)
+    expect(automatic.json().job.request).toMatchObject({ mode: 'image_to_image', referenceAssetIds: [stage] })
+    const unsupported = await submit({ provider: 'fake-async' })
+    expect(unsupported.statusCode, unsupported.body).toBe(400)
+    expect(unsupported.body).toContain('image_to_image')
+    const response = await submit({
+      contentLanguage: language, referenceAssetIds: [first, stage, second, stage],
+      brief: { references: ['first', 'duplicate stage', 'second', 'duplicate again'] },
+    })
+    expect(response.statusCode, response.body).toBe(200)
+    const { job } = response.json()
+    expect(job.request.mode).toBe('image_to_image')
+    expect(job.request.binding.expectedStageReferenceAssetId).toBe(stage)
+    expect(job.request.referenceAssetIds).toEqual([stage, first, second])
+    expect(job.request.brief.references).toEqual([label, 'first', 'second'])
+    expect(job.request.composedPrompt.startsWith(instruction)).toBe(true)
+    expect(job.request.composedPrompt.indexOf(label)).toBeLessThan(job.request.composedPrompt.indexOf('first'))
+    expect(job.request.composedPrompt.indexOf('first')).toBeLessThan(job.request.composedPrompt.indexOf('second'))
+    await drainImageJobs(app)
+    const completed = await app.inject(`/api/dramas/${dramaId}/image-gen/jobs/${job.id}`)
+    expect(completed.json().job.status).toBe('succeeded')
+    expect(completed.json().job.assetIds).toHaveLength(2)
+    const restored = await readDramaSession(app.db, dramaId)
+    if (entity === 'productionShot') {
+      expect(restored.getProductionShot(production.id)).toMatchObject({ stageReferenceAssetId: stage, openingImageSource: 'stage' })
+    } else {
+      expect(restored.getShot(shotId)).toMatchObject({ stageReferenceAssetId: stage })
+    }
+
+    const edit = await submit({ mode: 'edit', referenceAssetIds: [first] })
+    expect(edit.statusCode, edit.body).toBe(200)
+    expect(edit.json().job.request.referenceAssetIds).toEqual([first])
+    const wrongScene = await submit({ binding: { entity, entityId, sceneId: 'scene_002' } })
+    expect(wrongScene.statusCode, wrongScene.body).toBe(400)
+    expect(wrongScene.body).toContain('binding.sceneId')
+    session.setShotStageReference(entityId, { stageReferenceAssetId: null })
+    session.upsertProductionRoll({ ...roll, imageNodes: [{
+      id: 'pimage_camera', sourceStageId: 'stage_camera', kind: 'upload', imageAssetId: stage,
+      prompt: '', createdAt: 1, updatedAt: 1,
+    }] })
+    await createAppDramaStore(app, dramaId).writeSnapshot(snapshotRowFromSession(session))
+    const selected = await submit({ referenceAssetIds: [first, stage], contentLanguage: language })
+    expect(selected.statusCode, selected.body).toBe(200)
+    expect(selected.json().job.request.referenceAssetIds).toEqual([stage, first])
+    expect(selected.json().job.request.composedPrompt.startsWith(instruction)).toBe(true)
+  })
+
   test('async provider: POST → running, first GET pending, second GET finalized', async () => {
     const res = await app.inject({
       method: 'POST',

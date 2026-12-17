@@ -27,7 +27,7 @@ type ImageReferencePickerProps = {
   assetUrl: (assetId: string) => string
   references: readonly ReferenceImage[]
   limit: number
-  mode?: 'sketch'
+  mode?: 'sketch' | 'rendered'
   mediaStatus?: 'loading' | 'error' | 'ready'
   onRetryMedia?: () => void
   onConfirm: (refs: ReferenceImage[]) => void
@@ -95,7 +95,7 @@ export function ImageReferencePicker({
   mode, mediaStatus = 'ready', onRetryMedia, onConfirm, onClose,
 }: ImageReferencePickerProps) {
   const { t } = useTranslation()
-  const sketch = mode === 'sketch'
+  const sketch = mode === 'sketch' || mode === 'rendered'
   const searchLabel = t(sketch ? 'shotSketch.search' : 'imageReferences.search')
   const [source, setSource] = useState<Source>('nearby')
   const [paths, setPaths] = useState<Partial<Record<ReferenceSource, FolderPath>>>({})
@@ -249,7 +249,7 @@ export function ImageReferencePicker({
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
       <ReferencePicker
-        title={t(sketch ? 'shotSketch.choose' : 'imageReferences.title')}
+        title={t(mode === 'rendered' ? 'storyboard.card.chooseRenderedImage' : sketch ? 'shotSketch.choose' : 'imageReferences.title')}
         description={sketch ? contextLabel : t('imageReferences.context', { label: contextLabel })}
         sourceLabel={t('imageReferences.sources')}
         sources={sources.map(([id, icon]) => ({ id, icon, label: labelFor(id) }))}
@@ -419,7 +419,7 @@ export function ImageReferencePicker({
             <div className="ms-auto flex gap-2">
               <DialogClose variant="ghost" className="px-4 text-muted-foreground">{t('common.cancel')}</DialogClose>
               <Button className="px-5" disabled={(sketch && draft.length !== 1) || draft.length > limit || hasBrokenSelection} onClick={() => onConfirm([...draft])}>
-                {sketch ? t('shotSketch.use') : draft.length === 0
+                {mode === 'rendered' ? t('common.confirm') : sketch ? t('shotSketch.use') : draft.length === 0
                   ? t('imageReferences.apply')
                   : t('imageReferences.confirm', { count: draft.length })}
               </Button>

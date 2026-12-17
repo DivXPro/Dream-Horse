@@ -276,6 +276,17 @@ test('生成视频 is never gated: opens the dialog even without an image (文�
   expect(within(dialog).getByLabelText('提示词')).toHaveValue('固定镜头：旧描述')
 })
 
+test('3D 截图 opens from the more menu without a standalone trigger', async () => {
+  const user = userEvent.setup()
+  const onStageReferenceChange = vi.fn()
+  renderCard({ onStageReferenceChange })
+  const footer = screen.getByRole('group', { name: '节点操作' })
+  expect(within(footer).queryByRole('button', { name: '3D 截图' })).not.toBeInTheDocument()
+  await user.click(within(footer).getByRole('button', { name: '更多' }))
+  await user.click(await screen.findByRole('menuitem', { name: '3D 截图' }))
+  expect(await screen.findByRole('dialog', { name: '3D 截图' })).toBeInTheDocument()
+})
+
 test('生成视频 seeds mixed inline mention names and deleted-prop snapshots, never ids', async () => {
   const mentionedShot: Shot = {
     ...shot,

@@ -2,7 +2,7 @@
 name: production-shot-craft
 description: Use when 设计带对白或声音的制片镜头、把多张剧本分镜参考图组合成一镜到底的连续画面、安排表演的声画节拍，或估算一镜内的动作、运镜和对白时长。
 metadata:
-  version: "1.4.0"
+  version: "1.5.0"
 ---
 
 # 声画镜头与表演

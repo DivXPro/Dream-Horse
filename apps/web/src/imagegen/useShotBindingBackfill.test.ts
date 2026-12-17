@@ -148,6 +148,28 @@ describe('useShotBindingBackfill', () => {
     expect(session.getShot('shot_deleted' as ShotId)).toBeUndefined()
   })
 
+  test('更换截图或场次后，旧任务不会覆盖剧本分镜和制片镜头的成图', () => {
+    const { session, shot } = makeSession()
+    const production: ProductionShot = {
+      id: 'pshot_1', sceneId: shot.sceneId, episodeId: shot.episodeId, order: 0, text: '开场', createdAt: 1,
+    }
+    session.upsertProductionShot(production)
+    for (const id of [shot.id, production.id]) session.setShotStageReference(id, { stageReferenceAssetId: 'new-still' })
+    for (const mismatch of [{ expectedStageReferenceAssetId: 'old-still' }, { sceneId: 'scene_2' }]) {
+      const jobs = [
+        jobWith({ request: { ...shotRequest(shot.id), binding: { ...shotBinding(shot.id), ...mismatch } } }),
+        jobWith({ id: 'imgjob_2', request: {
+          ...shotRequest(production.id), targetAssetType: 'production_shot',
+          binding: { entity: 'productionShot', sceneId: shot.sceneId, entityId: production.id, ...mismatch },
+        } }),
+      ]
+      const hook = renderHook(() => useShotBindingBackfill(session, jobs))
+      expect(session.getShot(shot.id)?.assetId).toBeUndefined()
+      expect(session.getProductionShot(production.id)?.imageAssetId).toBeUndefined()
+      hook.unmount()
+    }
+  })
+
   test('productionShot 绑定的产物回填进 productionShot.imageAssetId', async () => {
     const { session } = makeSession()
     const productionShot: ProductionShot = {
@@ -214,7 +236,9 @@ describe('useShotBindingBackfill', () => {
       createdAt: 1,
     }
     session.upsertProductionShot(productionShot)
-    const expectedImageRevision = productionShotImageState(session, productionShot).revision
+    session.setShotStageReference(productionShot.id, { stageReferenceAssetId: 'studio_still' })
+    const expectedImageRevision = productionShotImageState(session, session.getProductionShot(productionShot.id)!).revision
+    session.setShotStageReference(productionShot.id, { openingImageSource: 'stage' })
     if (changed) {
       session.upsertProductionRoll({ ...roll, imageNodes: [{ ...node, imageAssetId: 'asset_newer_canvas' }] })
     }
@@ -225,8 +249,9 @@ describe('useShotBindingBackfill', () => {
     }
     await renderBackfill(session, mockJobList([jobWith({ request })]))
     const updated = session.getProductionShot(productionShot.id)!
+    expect(updated).toMatchObject({ stageReferenceAssetId: 'studio_still', openingImageSource: 'stage' })
     if (changed) {
-      expect(updated).toEqual(productionShot)
+      expect(updated).toEqual({ ...productionShot, stageReferenceAssetId: 'studio_still', openingImageSource: 'stage' })
     } else {
       expect(updated.referenceFrameNodeIds).toEqual(['pimage_imgjob_1'])
       expect(productionShotImageState(session, updated).assetId).toBe('asset_1')

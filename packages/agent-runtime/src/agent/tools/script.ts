@@ -93,8 +93,8 @@ const DESCRIPTIONS = {
     en: 'Move a non-heading block to another scene.',
   },
   get_shots_by_scene: {
-    'zh-CN': '按当前顺序查询指定场次的剧本分镜，包括分镜 ID 和内容。',
-    en: 'List the screenplay storyboard shots for a scene in their current order, with IDs and content.',
+    'zh-CN': '按顺序查询场次分镜。assetId 是成图，stageReferenceAssetId 是单独绑定的 3D 截图。用 read_asset_image 查看任一图片。',
+    en: 'List ordered screenplay shots. assetId is the rendered image and stageReferenceAssetId is the separately bound 3D still. Use read_asset_image to inspect either.',
   },
   move_storyboard_shot: {
     'zh-CN': '移动剧本分镜板的一张分镜卡。先用 get_shots_by_scene 确认该场次当前顺序和两个分镜 ID。将 shotId 紧挨着放到同场次的 targetShotId 前（before）或后（after），保留原卡的文本、图片和画布坐标。返回 moved 和从 0 开始的 order；已在指定位置时 moved 为 false。',
@@ -106,8 +106,8 @@ const DESCRIPTIONS = {
     en: 'Screenplay storyboard: follow the storyboarding skill and plan shots at story-driven edit points. Each shot is a continuous picture segment that can carry several story beats. Alternate setups and panels of the same shot do not add to the shot count. Call get_shots_by_scene before writing and create only missing shots. To insert between existing shots, create a separate shot and position the new card with move_storyboard_shot. Never rewrite neighboring cards or delete them to make room, because each card\'s text is tied to its generated image and changed text causes a mismatch. Append up to 12 shots per call in planned order, confirming each result before sending any remaining shots. ',
   },
   get_production_rolls_by_scene: {
-    'zh-CN': '查询场次的制片胶片及卷内分镜，包括 rollId、预算、分镜 ID、顺序与内容。传 rollId 时只返回目标卷的完整镜头，并在 continuity 中返回同场紧邻前卷的末镜和后卷的首镜。写入或删除制片分镜前用它确认目标。',
-    en: 'List production rolls in a scene with roll IDs, budgets, and ordered shots. Pass rollId to get the target roll’s full shot list plus the previous roll’s last shot and the next roll’s first shot in continuity. Use this to locate shots before writing or deleting.',
+    'zh-CN': '查询制片胶片、预算和有序分镜。stageStills 列出导出的 3D 截图。stageReferenceAssetId 是分镜绑定的截图，renderedImageAssetId 是成图，openingImageAssetId 是拍摄起幅，orderedFrameAssetIds 按拍摄顺序列出参考帧。用 read_asset_image 查看图片。传 rollId 时返回目标卷和 continuity 中的前卷末镜、后卷首镜。',
+    en: 'List production rolls, budgets, and ordered shots. stageStills lists exported 3D stills. Each shot exposes stageReferenceAssetId for its bound still, renderedImageAssetId for the render, openingImageAssetId for the selected opening and orderedFrameAssetIds for the shooting sequence. Use read_asset_image to inspect an image. Pass rollId to include the neighboring boundary shots in continuity.',
   },
   create_production_roll: {
     'zh-CN': '在现有场次新增制片胶片（胶卷），自动创建一个空分镜。用 read_script 确认 sceneId。默认追加到该场末尾，可传名称，或用 placement 指定同场胶片及前后位置。返回 rollId，可继续调用 create_production_shots 填写分镜。',
@@ -123,12 +123,12 @@ const DESCRIPTIONS = {
     en: 'Move one production shot within its roll. First use get_production_rolls_by_scene to confirm the target roll and current order. Place shotId immediately before or after targetShotId in the same roll, preserving text, duration, image, canvas references, and source. rollId is optional; when passed, the shot must belong to that roll. Returns rollId, sceneId, moved, and the zero-based order. If the shot is already there, moved is false.',
   },
   import_production_sketches: {
-    'zh-CN': '将 Agent 选定的同场剧本分镜草图导入指定胶片。先用 get_shots_by_scene 和 get_production_rolls_by_scene 读取源分镜与同场胶片，按剧情和已有制片内容判断归属。仅选有 assetId 的镜头。用 productionShotId 给对应的无图镜头补图并保留其描述和顺序，或省略该 ID 以按传入顺序追加新镜头。同一卷中已导入的相同草图不会重复添加。目标已有图片或画布连线时不得直接覆盖：先向用户展示现有图片和新图并确认；用户同意后重试并传入返回的 confirmedImageRevision。若期间图片已变化，会再次要求确认。',
-    en: 'Import selected sketches from screenplay storyboard shots into one production roll. First read the sources and all scene rolls with get_shots_by_scene and get_production_rolls_by_scene, then match by story beats and existing production content. Only select sources with an assetId. Specify productionShotId to fill a matching shot with no sketch while preserving its text and order, or omit it to append a shot in the supplied order. An identical sketch already imported in this roll is skipped. Never overwrite an existing image or canvas connection directly: show the current and proposed images and ask the user to confirm; after approval, retry and pass the returned confirmedImageRevision for that sketch. If the image changed meanwhile, the tool asks again.',
+    'zh-CN': '将同场剧本分镜导入指定胶片。先用 get_shots_by_scene 和 get_production_rolls_by_scene 确认归属。用 productionShotId 给无图镜头补图并保留描述和顺序，省略时追加镜头。同一卷中已导入的相同草图不会重复添加。导入成图 assetId 并补充未绑定的 3D 截图 stageReferenceAssetId。仅有截图时用截图作为起幅。替换已有成图或连线前先向用户展示并确认，同意后重试并传入返回的 confirmedImageRevision。若期间图片已变化，会再次要求确认。',
+    en: 'Import screenplay shots into a production roll in the same scene. Check get_shots_by_scene and get_production_rolls_by_scene first. Specify productionShotId to fill an empty shot without changing its text or order, or omit it to append. Repeated imports are skipped. Import assetId and fill any unbound stageReferenceAssetId. When only a 3D still is available, use it as the opening frame. Show existing and proposed images and ask before replacing an image or connection. After approval, retry with confirmedImageRevision. If the image changed, ask again.',
   },
   update_production_shot: {
-    'zh-CN': '修改制片胶片分镜（pshot_）的文本提示，或用 imageAssetId 指定已有图片资产作为分镜图。shotId 必填，rollId 可选；description 与 imageAssetId 至少传一个。省略 rollId 时按分镜自身归属定位，传入时校验其确属该卷。先用 get_production_rolls_by_scene 和 list_assets 确认目标。改文本时保留分镜图、时长和卷内顺序。替换已有图片或画布连线前必须先问用户；用户确认后重试，并在传入 imageAssetId 的同时传入返回的 confirmedImageRevision。场次分镜 shot_ 不要用本工具。',
-    en: 'Edit the text prompt of a production-roll shot (pshot_), or apply an existing image asset with imageAssetId. shotId is required and rollId is optional; pass description and/or imageAssetId. Omit rollId to resolve the owning roll from the shot, or pass it to verify membership. Confirm the shot with get_production_rolls_by_scene and the asset with list_assets. A text edit preserves its image, duration, and order. Before replacing an existing image or canvas connection, ask the user; after approval, retry with imageAssetId and the returned confirmedImageRevision. Never use this for a screenplay shot (shot_).',
+    'zh-CN': '修改制片胶片分镜（pshot_）。shotId 必填，rollId 可选。可单独更新文本 description、成图 imageAssetId、3D 截图 stageReferenceAssetId 或拍摄起幅来源 openingImageSource。先用 get_production_rolls_by_scene 和 list_assets 确认目标。改文本时保留分镜图、时长和卷内顺序。替换已有成图或画布连线前必须先问用户，确认后重试并同时传入 imageAssetId 和返回的 confirmedImageRevision。场次分镜 shot_ 使用 update_storyboard_shot。',
+    en: 'Edit a production-roll shot (pshot_). Provide shotId and optionally rollId. Update any of description, imageAssetId (rendered image), stageReferenceAssetId (3D still), or openingImageSource. Check get_production_rolls_by_scene and list_assets first. A text edit preserves images, duration, and order. Before replacing a rendered image or canvas connection, ask the user. After approval, retry with imageAssetId and the returned confirmedImageRevision. Use update_storyboard_shot for screenplay shots (shot_).',
   },
   delete_production_shot: {
     'zh-CN': '按 rollId 和 shotId 删除一个制片分镜，同卷镜头自动重排。用于清理确认无内容的空占位，或删除用户指定的镜头。先用 get_production_rolls_by_scene 确认目标。',
@@ -170,6 +170,10 @@ export function isScriptOutlineToolName(name: string): name is ScriptOutlineTool
 const desc = (name: keyof typeof DESCRIPTIONS, locale: AgentLocale) => pick(DESCRIPTIONS[name], locale)
 
 export function scriptTools(execute: ScriptToolExecutor, locale: AgentLocale, autoStoryboard = false): Record<ScriptToolName, Tool> {
+  const stageReferenceAssetId = z.string().min(1).max(100).nullable().optional().describe(pick({
+    'zh-CN': '绑定当前剧目已有的 3D 单帧截图。使用 export_camera_studio_still 回执里的 production.assetId，或通过 list_assets 确认图片 ID。传 null 解除绑定。独立于成图。',
+    en: 'Bind an existing single-frame 3D still from this drama. Use production.assetId from export_camera_studio_still or verify the image ID with list_assets. Pass null to clear the binding. This is independent of the rendered image.',
+  }, locale))
   function scriptTool<Input>(name: ScriptToolName, options: { description: string; inputSchema: z.ZodType<Input> }) {
     return tool<Input, unknown, any>({
       ...options,
@@ -526,6 +530,11 @@ export function scriptTools(execute: ScriptToolExecutor, locale: AgentLocale, au
           en: 'Production shot ID, starting with pshot_.',
         }, locale)),
         description: z.string().min(1).optional().describe(pick(PRODUCTION_SHOT_DESCRIPTION, locale)),
+        stageReferenceAssetId,
+        openingImageSource: z.enum(['rendered', 'stage']).optional().describe(pick({
+          'zh-CN': '设置拍摄起幅来源。rendered 使用成图，stage 使用已绑定的 3D 截图。',
+          en: 'Select the opening frame for video generation: rendered uses the rendered image and stage uses the bound 3D still.',
+        }, locale)),
         imageAssetId: z.string().min(1).optional().describe(pick({
           'zh-CN': '可选。已有图片资产 ID；替换已有图片时必须先取得用户确认',
           en: 'Optional existing image asset ID. Replacing an existing image requires user confirmation first.',
@@ -551,6 +560,7 @@ export function scriptTools(execute: ScriptToolExecutor, locale: AgentLocale, au
           en: 'Scene shot ID, starting with shot_. Prefer update_production_shot for pshot_ IDs.',
         }, locale)),
         description: z.string().min(1).optional().describe(pick(SCENE_SHOT_DESCRIPTION, locale)),
+        stageReferenceAssetId,
         framing: z.string().optional().describe(pick({
           'zh-CN': '景别:远景/全景/中景/近景/特写',
           en: 'Shot size; use the preset values 远景/全景/中景/近景/特写.',

@@ -8,4 +8,6 @@
 - 修改既有 `pshot_` 镜头的文字用 `update_production_shot`，传入 `shotId` 和完整的新 `description`。调整卷内顺序用 `move_production_shot`，传 `shotId`、同卷 `targetShotId` 和 `before` 或 `after`，可选 `rollId` 校验归属。两个工具都保留图像、时长和未传字段。剧本分镜卡只作为视觉参考，创建制片镜头时无需同步改写。
 - **替换既有起幅图必须先确认。** `import_production_sketches` 导入剧本草图，`update_production_shot` 接收 `imageAssetId` 作为已有图片资产的输入。两者新建外部图片节点来连接起幅，并保留该镜头已连接的后续帧和原共享节点。重新生图用 `generate_storyboard_image` 并传入 `pshot_` ID。目标已有图片或画布连线时，工具返回 `confirmation_required` 和 `imageRevision`。说明目标镜头和拟替换的内容，等待用户明确同意后，用相同参数重试并传入 `confirmedImageRevision`。图片在确认前变化时，按新的回执再次询问。
 - 为制片分镜生图时，用 `attachmentReferences` 引用聊天里的图片。如果上一镜能提供连续性参考，用分镜查询回执中的 `openingImageAssetId`。上一镜或素材库的图片 ID 都传入 `assetReferences`，并说明每张图的参考用途。
+- 用 `get_production_rolls_by_scene` 查看 `stageStills`、已绑定的 `stageReferenceAssetId`、成图 `renderedImageAssetId` 和当前起幅 `openingImageAssetId`。用 `read_asset_image` 查看图片。用 `update_production_shot` 传 `stageReferenceAssetId` 绑定 3D 单帧截图，传 `null` 解除绑定。用 `openingImageSource` 在 `stage`（截图）与 `rendered`（成图）之间选择拍摄起幅。
+- 生图自动使用已绑定的 3D 截图作为构图基准。机位、取景、比例、走位、姿态和遮挡沿用截图。生图提示词写人偶对应的角色、表情、动作细节、服化道、材质和光线。只有明确要求改变布局时才描述相对截图的变化。制片镜头文字仍写清视频拍摄需要的变化、对白和时长。
 - 用清晰的画面切点分配连续对白。J-cut 写明下一镜的声音何时先入，L-cut 标明上一镜的声音在本镜延续至何处。保留实际覆盖的台词片段和说话人，避免跨镜重复播放同一段。按需说明背景音、音效、音乐或留白。

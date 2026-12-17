@@ -10,10 +10,9 @@ export function applyShotImageBinding(
   assetId: string,
 ): void {
   const shot = session.getShot(binding.entityId as ShotId)
-  if (!shot || shot.assetId === assetId) return
-  if (binding.expectedAssetId !== undefined && (
-    shot.assetId !== binding.expectedAssetId || shot.sceneId !== binding.sceneId
-  )) return
+  if (!shot || shot.sceneId !== binding.sceneId || shot.assetId === assetId) return
+  if (binding.expectedAssetId !== undefined && shot.assetId !== binding.expectedAssetId) return
+  if (binding.expectedStageReferenceAssetId !== undefined && (shot.stageReferenceAssetId ?? null) !== binding.expectedStageReferenceAssetId) return
   session.upsertShot({ ...shot, assetId })
 }
 
@@ -54,13 +53,15 @@ export function useShotBindingBackfill(session: DramaSession, jobs: readonly Ima
         const shot = session.getProductionShot(binding.entityId as ProductionShotId)
         if (!shot) continue
         applied.current.set(key, { id: job.id, createdAt: job.createdAt })
+        if (shot.sceneId !== binding.sceneId) continue
+        if (binding.expectedStageReferenceAssetId !== undefined && (shot.stageReferenceAssetId ?? null) !== binding.expectedStageReferenceAssetId) continue
         if (binding.expectedImageRevision === undefined) {
           if (shot.referenceFrameNodeIds === undefined && !shot.sketchSource && shot.imageAssetId !== assetId) {
             session.upsertProductionShot({ ...shot, imageAssetId: assetId })
           }
           continue
         }
-        if (shot.sceneId !== binding.sceneId || productionShotImageState(session, shot).revision !== binding.expectedImageRevision) continue
+        if (productionShotImageState(session, shot).revision !== binding.expectedImageRevision) continue
         const roll = shot.rollId ? session.getProductionRoll(shot.rollId) : undefined
         if (!roll) continue
         const replacement = createProductionShotOpeningImage(shot, assetId, {

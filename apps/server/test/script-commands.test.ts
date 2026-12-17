@@ -447,6 +447,29 @@ describe('server script commands', () => {
     expect(shots[2]?.text).toBe('手提灯在雾中摇晃')
   })
 
+  test('导入到空镜头时同时带入截图和成图，仅有截图时用截图作为起幅', async () => {
+    const runtime = makeRuntime()
+    const { session } = runtime
+    const roll = addProductionRoll(runtime)
+    const common = { sceneId: roll.sceneId, episodeId: roll.episodeId, createdAt: 1 }
+    session.upsertShot({ ...common, id: 'shot_both', order: 0, description: '正面', assetId: 'rendered', stageReferenceAssetId: 'front' })
+    session.upsertShot({ ...common, id: 'shot_still', order: 1, description: '反打', stageReferenceAssetId: 'reverse' })
+    session.upsertProductionShot({ ...common, id: 'pshot_blank', rollId: roll.id, order: 0, text: '' })
+    session.setShotStageReference('pshot_blank', { stageReferenceAssetId: null })
+    const input = { rollId: roll.id, sketches: [
+      { sourceShotId: 'shot_both', productionShotId: 'pshot_blank' }, { sourceShotId: 'shot_still' },
+    ] }
+    await dispatchClientToolCall(runtime, 'import_production_sketches', input)
+    await dispatchClientToolCall(runtime, 'import_production_sketches', input)
+    session.upsertShot({ ...session.getShot('shot_still')!, assetId: 'later-render' })
+    await expect(dispatchClientToolCall(runtime, 'get_production_rolls_by_scene', { sceneId: roll.sceneId })).resolves.toMatchObject({
+      rolls: [{ shots: [
+        { id: 'pshot_blank', text: '正面', stageReferenceAssetId: 'front', renderedImageAssetId: 'rendered', openingImageAssetId: 'rendered' },
+        { text: '反打', stageReferenceAssetId: 'reverse', renderedImageAssetId: null, openingImageAssetId: 'reverse' },
+      ] }],
+    })
+  })
+
   test('import_production_sketches 只导入 Agent 指定的草图，保留已有文字并支持重试', async () => {
     const runtime = makeRuntime()
     const { session } = runtime
@@ -500,6 +523,9 @@ describe('server script commands', () => {
     expect(session.getProductionShotsByRoll(otherRoll.id)).toEqual([otherShot])
     await dispatchClientToolCall(runtime, 'import_production_sketches', input)
     expect(session.getProductionShotsByRoll(roll.id)).toEqual(imported)
+    session.setShotStageReference(third!.id, { stageReferenceAssetId: 'new-still' })
+    await dispatchClientToolCall(runtime, 'import_production_sketches', input)
+    expect(session.getProductionShotsByRoll(roll.id)[2]).toEqual({ ...imported[2], stageReferenceAssetId: 'new-still' })
 
     const replacement = { rollId: roll.id, sketches: [{ sourceShotId: first!.id, productionShotId: target.id }] }
     const pending = await dispatchClientToolCall(runtime, 'import_production_sketches', replacement) as {
@@ -619,7 +645,7 @@ describe('server script commands', () => {
           rollId: roll.id,
           order: 0,
           budgetSec: 15,
-          shots: [{ ...first, openingImageAssetId: null }, { ...second, openingImageAssetId: null }],
+          shots: [first, second].map((shot) => ({ ...shot, renderedImageAssetId: null, openingImageAssetId: null })),
         }]),
       })
     await expect(dispatchClientToolCall(runtime, 'delete_production_shot', { rollId: other.id, shotId: first!.id }))

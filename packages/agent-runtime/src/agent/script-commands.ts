@@ -16,6 +16,8 @@ import {
   parseMentionMarkers,
   pickCharacterColor,
   productionShotImageState,
+  productionShotReferenceFrames,
+  productionShotStageOpening,
   renameEpisode,
   ROLL_MAX_SEC,
   setSceneOmitted,
@@ -58,6 +60,8 @@ type ProductionShotUpdate = {
   rollId?: string
   description?: string
   imageAssetId?: string
+  stageReferenceAssetId?: string | null
+  openingImageSource?: ProductionShot['openingImageSource']
   confirmedImageRevision?: string
 }
 
@@ -104,14 +108,22 @@ function updateProductionShotInPlace(
   if (!shot || !roll || (input.rollId !== undefined && roll.id !== input.rollId)) {
     throw new ScriptCommandError('update_production_shot failed: shot not found in roll')
   }
-  const { description, imageAssetId, confirmedImageRevision } = input
-  if (description === undefined && imageAssetId === undefined) {
-    throw new ScriptCommandError('update_production_shot requires description or imageAssetId')
+  const { description, imageAssetId, confirmedImageRevision, stageReferenceAssetId, openingImageSource } = input
+  if (description === undefined && imageAssetId === undefined && stageReferenceAssetId === undefined && openingImageSource === undefined) {
+    throw new ScriptCommandError('update_production_shot requires description, imageAssetId, stageReferenceAssetId, or openingImageSource')
   }
   const parsed = description === undefined ? undefined : parseShotDescription(ctx, description)
+  const nextStageReference = stageReferenceAssetId === undefined ? shot.stageReferenceAssetId : stageReferenceAssetId
+  if (openingImageSource === 'stage' && !nextStageReference) {
+    throw new ScriptCommandError(pick({
+      'zh-CN': '请先为该分镜绑定 3D 截图。',
+      en: 'Bind a 3D still to the shot before selecting it as the opening image.',
+    }, ctx.locale))
+  }
   if (imageAssetId !== undefined && wiredOpeningAssetId(ctx.session, shot) !== imageAssetId) {
     const { confirmation } = planProductionShotImage(
-      ctx.session, shot, ['asset', imageAssetId], confirmedImageRevision, ctx.offeredImageRevisions,
+      ctx.session, shot, ['asset', imageAssetId, ...(stageReferenceAssetId !== undefined || openingImageSource !== undefined
+        ? [stageReferenceAssetId, openingImageSource] : [])], confirmedImageRevision, ctx.offeredImageRevisions,
     )
     if (confirmation) return productionShotImageConfirmation(roll.id, [{ ...confirmation, imageAssetId }], ctx.locale)
     const replacement = createProductionShotOpeningImage({ ...shot, ...parsed }, imageAssetId)
@@ -119,16 +131,32 @@ function updateProductionShotInPlace(
   } else if (parsed) {
     ctx.session.upsertProductionShot({ ...shot, ...parsed })
   }
-  return { updated: true as const, shotId: shot.id, ...(imageAssetId !== undefined ? { imageAssetId } : {}) }
+  if (stageReferenceAssetId !== undefined || openingImageSource !== undefined) {
+    ctx.session.setShotStageReference(shot.id, {
+      ...(stageReferenceAssetId !== undefined ? { stageReferenceAssetId } : {}),
+      openingImageSource,
+    })
+  }
+  return {
+    updated: true as const, shotId: shot.id, ...(imageAssetId !== undefined ? { imageAssetId } : {}),
+    ...(stageReferenceAssetId !== undefined ? { stageReferenceAssetId } : {}),
+    ...(openingImageSource !== undefined ? { openingImageSource } : {}),
+  }
 }
 
 function isEmptyProductionShot(session: DramaSession, shot: ProductionShot): boolean {
-  return !shot.text.trim() && !shot.mentions?.length && !shot.sourceShotId &&
+  return !shot.text.trim() && !shot.mentions?.length && !shot.sourceShotId && !shot.stageReferenceAssetId &&
     !productionShotImageState(session, shot).configured
 }
 
 function productionShotProjection(session: DramaSession, shot: ProductionShot) {
-  return { ...shot, openingImageAssetId: productionShotImageState(session, shot).assetId ?? null }
+  const renderedImageAssetId = productionShotImageState(session, shot).assetId ?? null
+  const nodes = shot.rollId ? session.getProductionRoll(shot.rollId)?.imageNodes : undefined
+  const orderedFrameAssetIds = productionShotReferenceFrames(shot, nodes ?? [], session).map(({ assetId }) => assetId)
+  return {
+    ...shot, renderedImageAssetId, openingImageAssetId: productionShotStageOpening(shot) ?? renderedImageAssetId,
+    ...(orderedFrameAssetIds.length ? { orderedFrameAssetIds } : {}),
+  }
 }
 
 function productionRollProjection(session: DramaSession, roll: ProductionRoll) {
@@ -138,6 +166,10 @@ function productionRollProjection(session: DramaSession, roll: ProductionRoll) {
     order: roll.order,
     budgetSec: roll.budgetSec ?? ROLL_MAX_SEC,
     ...(roll.stageNodes?.length ? { stageNodes: roll.stageNodes } : {}),
+    ...(roll.imageNodes?.some((node) => node.sourceStageId && node.imageAssetId) ? {
+      stageStills: roll.imageNodes.flatMap(({ sourceStageId, imageAssetId, name }) =>
+        sourceStageId && imageAssetId ? [{ sceneId: sourceStageId, assetId: imageAssetId, name }] : []),
+    } : {}),
     shots: session.getProductionShotsByRoll(roll.id).map((shot) => productionShotProjection(session, shot)),
   }
 }
@@ -550,13 +582,14 @@ const executors: Record<ScriptCommandName, (ctx: Ctx, input: never) => unknown> 
 
     const existing = session.getProductionShotsByRoll(roll.id)
     const byId = new Map(existing.map((shot) => [shot.id, shot]))
-    const updates: { shot: ProductionShot; assetId: string }[] = []
+    const updates: { shot: ProductionShot; assetId: string | undefined }[] = []
+    const stills = new Map<ProductionShotId, { stageReferenceAssetId: string; openingImageSource?: 'stage' }>()
     const replacements = []
     const targeted = new Set<string>()
     let nextOrder = (existing.at(-1)?.order ?? -1) + 1
     for (const { sourceShotId, productionShotId, confirmedImageRevision } of input.sketches) {
       const source = session.getShot(sourceShotId as ShotId)
-      if (source?.sceneId !== roll.sceneId || !source.assetId) {
+      if (source?.sceneId !== roll.sceneId || (!source.assetId && !source.stageReferenceAssetId)) {
         throw new ScriptCommandError(`import_production_sketches: ${sourceShotId} has no sketch in this scene`)
       }
       const target = productionShotId === undefined ? undefined : byId.get(productionShotId as ProductionShotId)
@@ -570,11 +603,18 @@ const executors: Record<ScriptCommandName, (ctx: Ctx, input: never) => unknown> 
         targeted.add(target.id)
       }
       const linked = [...byId.values()].find((shot) => shot.sourceShotId === source.id)
+      if (linked && source.stageReferenceAssetId && !linked.stageReferenceAssetId) {
+        stills.set(linked.id, { stageReferenceAssetId: source.stageReferenceAssetId })
+      }
       if (linked && linked.id !== target?.id) {
         if (!target) continue
         throw new ScriptCommandError(`import_production_sketches: ${source.id} is already linked to ${linked.id}`)
       }
-      if (target) {
+      if (target && !source.assetId && (target.stageReferenceAssetId || productionShotImageState(session, target).configured)) {
+        if (target.sourceShotId === source.id) continue
+        throw new ScriptCommandError('import_production_sketches: use update_production_shot to bind a still to an existing image')
+      }
+      if (target && source.assetId) {
         if (target.sourceShotId === source.id && (
           wiredOpeningAssetId(session, target) === source.assetId ||
           (target.referenceFrameNodeIds === undefined && target.sketchSource?.kind === 'storyboard' &&
@@ -604,14 +644,24 @@ const executors: Record<ScriptCommandName, (ctx: Ctx, input: never) => unknown> 
           ...(source.mentions ? { mentions: source.mentions } : {}),
         } : {}),
         sourceShotId: source.id,
+        ...(!source.assetId ? { referenceFrameNodeIds: [] } : {}),
       }
       byId.set(shot.id, shot)
       updates.push({ shot, assetId: source.assetId })
+      if (!target?.stageReferenceAssetId && source.stageReferenceAssetId) {
+        stills.set(shot.id, {
+          stageReferenceAssetId: source.stageReferenceAssetId,
+          ...(!source.assetId ? { openingImageSource: 'stage' } : {}),
+        })
+      }
     }
     if (replacements.length) return productionShotImageConfirmation(roll.id, replacements, ctx.locale)
-    const imports = updates.map(({ shot, assetId }) => createProductionShotOpeningImage(shot, assetId))
-    if (imports.length) session.upsertProductionShotReferenceImages(roll.id, imports)
-    return { rollId: roll.id, shotIds: imports.map(({ shot }) => shot.id) }
+    const imports = updates.map(({ shot, assetId }) => assetId
+      ? createProductionShotOpeningImage(shot, assetId)
+      : { shot, nodes: [] })
+    session.upsertProductionShotReferenceImages(roll.id, imports)
+    for (const [shotId, reference] of stills) session.setShotStageReference(shotId, reference)
+    return { rollId: roll.id, shotIds: [...new Set([...imports.map(({ shot }) => shot.id), ...stills.keys()])] }
   },
 
   update_production_shot: (ctx, input: ProductionShotUpdate) =>
@@ -649,7 +699,7 @@ const executors: Record<ScriptCommandName, (ctx: Ctx, input: never) => unknown> 
 
   update_storyboard_shot: (
     ctx,
-    input: { shotId: string; description?: string; framing?: string; angle?: string; movement?: string; lens?: string; durationMs?: number },
+    input: { shotId: string; description?: string; framing?: string; angle?: string; movement?: string; lens?: string; durationMs?: number; stageReferenceAssetId?: string | null },
   ) => {
     const shot = ctx.session.getShot(input.shotId as ShotId)
     if (!shot) {
@@ -658,7 +708,8 @@ const executors: Record<ScriptCommandName, (ctx: Ctx, input: never) => unknown> 
       // 直接以 shot not found 失败。镜头参数只属于场次分镜，不能静默忽略。
       if (ctx.session.getProductionShot(input.shotId as ProductionShotId)) {
         const hasStoryboardOnlyField = input.framing !== undefined || input.angle !== undefined ||
-          input.movement !== undefined || input.lens !== undefined || input.durationMs !== undefined
+          input.movement !== undefined || input.lens !== undefined || input.durationMs !== undefined ||
+          input.stageReferenceAssetId !== undefined
         if (input.description === undefined || hasStoryboardOnlyField) throw productionShotRouteError(ctx.locale)
         return updateProductionShotInPlace(ctx, {
           shotId: input.shotId,
@@ -670,7 +721,8 @@ const executors: Record<ScriptCommandName, (ctx: Ctx, input: never) => unknown> 
     // 局部更新:assetId/canvas 坐标等未传字段原样保留——重建会丢镜头图。
     // 传了 description 就重解析 @角色 标记并整体替换 mentions。
     const parsed = input.description !== undefined ? parseShotDescription(ctx, input.description) : undefined
-    ctx.session.upsertShot({
+    if (parsed || input.framing !== undefined || input.angle !== undefined || input.movement !== undefined ||
+        input.lens !== undefined || input.durationMs !== undefined) ctx.session.upsertShot({
       ...shot,
       ...(parsed ? { description: parsed.text, mentions: parsed.mentions } : {}),
       ...(input.framing !== undefined
@@ -683,7 +735,10 @@ const executors: Record<ScriptCommandName, (ctx: Ctx, input: never) => unknown> 
       ...(input.lens !== undefined ? { lens: canonicalShotSetting('lens', input.lens) } : {}),
       ...(input.durationMs !== undefined ? { durationMs: input.durationMs } : {}),
     })
-    return { updated: true, shotId: input.shotId }
+    if (input.stageReferenceAssetId !== undefined) {
+      ctx.session.setShotStageReference(shot.id, { stageReferenceAssetId: input.stageReferenceAssetId })
+    }
+    return { updated: true, shotId: input.shotId, ...(input.stageReferenceAssetId !== undefined ? { stageReferenceAssetId: input.stageReferenceAssetId } : {}) }
   },
 
   delete_storyboard_shot: (ctx, input: { shotId: string }) => {

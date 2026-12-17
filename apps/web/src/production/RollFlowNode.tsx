@@ -1,16 +1,24 @@
 import { useEffect, useState } from 'react'
+import { toast } from 'sonner'
 import { arrayMove } from '@dnd-kit/sortable'
 import { useNodeId, useUpdateNodeInternals } from '@xyflow/react'
-import { Image as ImageIcon, Images, LinkSimple, Plus, Trash } from '@phosphor-icons/react'
+import { Cube, Image as ImageIcon, Images, LinkSimple, Plus, Trash } from '@phosphor-icons/react'
 import {
-  createId, createProductionShotOpeningImage, MAX_PRODUCTION_SHOT_REFERENCE_FRAMES, MAX_PRODUCTION_SHOTS_PER_ROLL,
+  createId, createProductionShotOpeningImage, productionShotStageOpening, MAX_PRODUCTION_SHOT_REFERENCE_FRAMES, MAX_PRODUCTION_SHOTS_PER_ROLL,
   type InlineMention, type ProductionImageNode, type ProductionShot,
 } from '@dreamloom/script-core'
 import { Button, destructiveActionClassName } from '@/components/ui/button'
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { useTranslation } from '@/i18n'
+import { errorText } from '@/i18n/ui-error.js'
 import { syncCanvasWheelScroll } from '@/lib/wheel-scroll.js'
 import { requestAgentPrompt, type AgentNodeReference } from '../agent/prompt-request.js'
 import { ShotDescriptionEditor } from '../components/ShotDescriptionEditor.js'
+import { ShotStageReference } from '../components/ShotStageReference.js'
+import { ImageAssetPicker } from '../components/ImageEditReferences.js'
+import { ImageSourceMenu } from '../components/ImageSourceMenu.js'
+import { ImageViewTabs } from '../components/ImageViewTabs.js'
+import { useAppRuntime } from '../runtime.js'
 import { NodeShell } from './FlowNodeFrame.js'
 import { FlowSourceHandle, NodeInputPort, nodeInputPortRail } from './NodePorts.js'
 import { useProductionFlow } from './flow-context.js'
@@ -24,11 +32,15 @@ function ShotCard({ shot, index }: {
   index: number
 }) {
   const { session, entityStore, assetStore, currentRoll, nearNodeId, connecting } = useProductionFlow()
+  const runtime = useAppRuntime()
   const { t } = useTranslation()
   const [frameSelection, setFrameSelection] = useState<string>()
+  const [renderedPickerOpen, setRenderedPickerOpen] = useState(false)
+  const [stageReferenceOpen, setStageReferenceOpen] = useState(false)
   const { roll } = currentRoll
   const imageNodes = roll.imageNodes ?? []
   const sketch = resolveShotSketch(shot, imageNodes, session)
+  const stageOpening = productionShotStageOpening(shot)
   const frames = sketch.frames
   const selectedFrame = frameSelection && frames.some(({ id }) => id === frameSelection)
     ? frameSelection
@@ -42,6 +54,21 @@ function ShotCard({ shot, index }: {
     }
   }
 
+  const setOpeningSource = (openingImageSource: NonNullable<ProductionShot['openingImageSource']>) => {
+    const current = session.getProductionShot(shot.id)
+    if (current && (openingImageSource === 'rendered' || current.stageReferenceAssetId)) {
+      session.setShotStageReference(current.id, { openingImageSource })
+      setFrameSelection(undefined)
+    }
+  }
+
+  const applyRenderedImage = (assetId: string) => {
+    const current = session.getProductionShot(shot.id)
+    if (!current || current.rollId !== roll.id || !session.getProductionRoll(roll.id)) return
+    session.upsertProductionShotReferenceImages(roll.id, [createProductionShotOpeningImage(current, assetId)])
+    setFrameSelection(undefined)
+  }
+
   const reorderFrames = (frameId: string, targetId: string) => {
     const current = session.getProductionShot(shot.id)
     if (!current || current.rollId !== shot.rollId) return false
@@ -50,6 +77,7 @@ function ShotCard({ shot, index }: {
     const from = latestFrames.findIndex(({ id }) => id === frameId)
     const to = latestFrames.findIndex(({ id }) => id === targetId)
     if (from === to || from < 0 || to < 0) return false
+    if (productionShotStageOpening(current) && (from === 0 || to === 0)) return false
     if (current.referenceFrameNodeIds !== undefined) {
       const nodeOrder = current.referenceFrameNodeIds
       const next = arrayMove(nodeOrder, nodeOrder.indexOf(frameId), nodeOrder.indexOf(targetId))
@@ -103,20 +131,79 @@ function ShotCard({ shot, index }: {
         />
       </div>
       <div data-testid={`flow-shot-image-${shot.id}`}>
-        {selectedFrame ? (
-          <ShotReferenceGallery
-            frames={frames}
-            selected={selectedFrame}
-            assetUrl={(assetId) => assetStore.url(assetId)}
-            alt={t('production.nodes.shotImageAlt', { index })}
-            onSelect={setFrameSelection}
-            onReorder={reorderFrames}
+        <div className="relative">
+          {shot.stageReferenceAssetId && (
+            <ImageViewTabs
+              value={stageOpening ? 'stage' : 'rendered'}
+              label={t('storyboard.card.openingImageSource')}
+              options={[
+                { value: 'rendered', label: t('storyboard.card.renderedImage') },
+                { value: 'stage', label: t('storyboard.card.stageReference') },
+              ]}
+              onChange={setOpeningSource}
+            />
+          )}
+          {selectedFrame ? (
+            <ShotReferenceGallery
+              frames={frames}
+              selected={selectedFrame}
+              lockedOpening={!!stageOpening}
+              assetUrl={(assetId) => assetStore.url(assetId)}
+              alt={stageOpening && selectedFrame === frames[0]?.id ? t('storyboard.card.stageReference') : t('production.nodes.shotImageAlt', { index })}
+              onSelect={setFrameSelection}
+              onReorder={reorderFrames}
+            />
+          ) : (
+            <div className="flex aspect-video w-full flex-col items-center justify-center gap-2 rounded-md border border-dashed border-border bg-muted/15 px-3 text-center text-xs text-muted-foreground">
+              <ImageIcon className="size-6" aria-hidden />
+              {t('shotSketch.connectFrames')}
+            </div>
+          )}
+        </div>
+        <div className="nodrag mt-2 flex items-center gap-1">
+          <ImageSourceMenu
+            trigger={<Button variant="outline" size="icon-sm" className="overflow-hidden" aria-label={t('storyboard.table.headers.image')}>
+              {sketch.assetId ? <img src={assetStore.url(sketch.assetId)} alt="" className="size-full object-cover" draggable={false} /> : <ImageIcon />}
+            </Button>}
+            tooltip={t('storyboard.table.headers.image')}
+            onSelectResources={() => setRenderedPickerOpen(true)}
+            onSelectFiles={([file]) => {
+              if (file) void assetStore.upload(file, 'production_image').then(({ assetId }) => applyRenderedImage(assetId))
+                .catch((error: unknown) => toast.error(errorText(error, t)))
+            }}
+          >
+            <DropdownMenuItem onClick={() => setStageReferenceOpen(true)}>
+              <Cube aria-hidden />
+              {t('storyboard.card.stageReference')}
+            </DropdownMenuItem>
+          </ImageSourceMenu>
+        </div>
+        <ShotStageReference
+          assetId={shot.stageReferenceAssetId}
+          open={stageReferenceOpen}
+          onOpenChange={setStageReferenceOpen}
+          onChange={(assetId) => {
+            session.setShotStageReference(shot.id, {
+              stageReferenceAssetId: assetId ?? null,
+              ...(assetId && !sketch.assetId ? { openingImageSource: 'stage' } : {}),
+            })
+            setFrameSelection(undefined)
+          }}
+        />
+        {renderedPickerOpen && (
+          <ImageAssetPicker
+            runtime={runtime}
+            target={{ kind: 'production-shot', rollId: roll.id, sceneId: shot.sceneId, sourceShotId: shot.sourceShotId, assetId: sketch.assetId ?? '' }}
+            contextLabel={t('storyboard.card.chooseRenderedImage')}
+            mode="rendered"
+            references={[]}
+            limit={1}
+            onConfirm={([image]) => {
+              if (image) applyRenderedImage(image.assetId)
+              setRenderedPickerOpen(false)
+            }}
+            onClose={() => setRenderedPickerOpen(false)}
           />
-        ) : (
-          <div className="flex aspect-video w-full flex-col items-center justify-center gap-2 rounded-md border border-dashed border-border bg-muted/15 px-3 text-center text-xs text-muted-foreground">
-            <ImageIcon className="size-6" aria-hidden />
-            {t('shotSketch.connectFrames')}
-          </div>
         )}
       </div>
       <div className="flex min-w-0 flex-col gap-2 self-stretch">
@@ -130,10 +217,10 @@ function ShotCard({ shot, index }: {
           </span>
           <span className="h-4 w-px shrink-0 bg-border" aria-hidden />
           <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-            {sketch.node && <LinkSimple className="size-3.5 shrink-0" aria-hidden />}
+            {!stageOpening && sketch.node && <LinkSimple className="size-3.5 shrink-0" aria-hidden />}
             <span className="min-w-0 truncate">
-              {t(`shotSketch.${sketch.kind}`)}
-              {sketch.node && sketch.assetId && ` · ${imageNodeDisplayName(imageNodes, sketch.node, t)}`}
+              {stageOpening ? t('storyboard.card.stageReference') : t(`shotSketch.${sketch.kind}`)}
+              {!stageOpening && sketch.node && sketch.assetId && ` · ${imageNodeDisplayName(imageNodes, sketch.node, t)}`}
             </span>
           </span>
           <div className="ml-auto flex shrink-0 items-center gap-1">

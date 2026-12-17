@@ -2,6 +2,131 @@ import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 import { createDramaSession, createHttpDramaStore, restoreDrama, seedFeatureFilm, snapshotRowFromSession } from '@dreamloom/script-core'
 
+test('剧本与制片分镜分别保存 3D 截图和成图，制片可切换起幅', async ({ page, request, baseURL }) => {
+  test.setTimeout(90_000)
+  const created = await request.post('/api/dramas', { data: { name: '3D 截图分镜验收', medium: 'film' } })
+  expect(created.ok()).toBe(true)
+  const { id: dramaId } = await created.json() as { id: string }
+  const root = `/api/dramas/${dramaId}`
+  const store = createHttpDramaStore(new URL('/api', baseURL).href, dramaId)
+  try {
+    const upload = async (name: string) => {
+      const buffer = await readFile(new URL(`../public/production/styles/${name}.webp`, import.meta.url))
+      const response = await request.post(`${root}/assets?type=production_image`, {
+        multipart: { file: { name: `${name}.webp`, mimeType: 'image/webp', buffer } },
+      })
+      expect(response.ok()).toBe(true)
+      return (await response.json() as { assetId: string }).assetId
+    }
+    const [stage, rendered] = await Promise.all([upload('symmetry'), upload('retro')])
+    const savedSet = await request.put(`${root}/sets/set_001`, { data: { id: 'set_001', name: '旧货码头', createdAt: 1 } })
+    expect(savedSet.ok()).toBe(true)
+    const session = createDramaSession({ ...seedFeatureFilm(), dramaId })
+    const sceneId = 'scene_001'
+    const episodeId = 'episode_001'
+    const shotId = 'shot_stage_reference'
+    const productionId = 'pshot_stage_reference'
+    const rollId = 'proll_stage_reference'
+    session.upsertShot({ id: shotId, episodeId, sceneId, order: 0, description: '雨光落在她的衣袖上。', assetId: rendered, createdAt: 1 })
+    session.upsertProductionRoll({
+      id: rollId, episodeId, sceneId, order: 0, createdAt: 1,
+      imageNodes: [{
+        id: 'pimage_stage_still', kind: 'upload', name: '机位 A', sourceStageId: 'studio_reference',
+        prompt: '', imageAssetId: stage, createdAt: 1, updatedAt: 1,
+      }],
+    })
+    session.upsertProductionShot({
+      id: productionId, episodeId, sceneId, rollId, order: 0, text: '她将手伸入光线中。', imageAssetId: rendered, createdAt: 1,
+    })
+    await store.writeSnapshot(snapshotRowFromSession(session))
+    await page.addInitScript(() => localStorage.setItem('dreamloom-language', 'zh-CN'))
+    await page.goto(`/#/dramas/${dramaId}/storyboard/${episodeId}/canvas/${sceneId}`)
+    const screenplay = page.getByTestId(`canvas-card-${shotId}`)
+    await screenplay.getByRole('button', { name: '更多' }).click()
+    await page.getByRole('menuitem', { name: '3D 截图' }).click()
+    const picker = page.getByRole('dialog', { name: '3D 截图', exact: true })
+    await picker.getByRole('button', { name: '机位 A' }).click()
+    await expect(screenplay.getByRole('img', { name: 'SHOT 01' })).toHaveAttribute('src', `${root}/assets/${rendered}`)
+    await expect.poll(async () => (await restoreDrama(store, dramaId)).getShot(shotId))
+      .toMatchObject({ assetId: rendered, stageReferenceAssetId: stage })
+    const storyboardTabs = screenplay.getByRole('tablist', { name: '分镜图' })
+    await storyboardTabs.getByRole('tab', { name: '3D 截图' }).click()
+    await expect(screenplay.getByRole('img', { name: '3D 截图' })).toHaveAttribute('src', `${root}/assets/${stage}`)
+    await storyboardTabs.getByRole('tab', { name: '成图' }).click()
+    await expect(screenplay.getByRole('img', { name: 'SHOT 01' })).toHaveAttribute('src', `${root}/assets/${rendered}`)
+
+    await screenplay.getByRole('button', { name: '更多' }).click()
+    await page.getByRole('menuitem', { name: '高级生成' }).click()
+    const advanced = page.getByRole('dialog', { name: '高级生成' })
+    const references = advanced.getByRole('group', { name: '参考图' })
+    await expect(references.locator('img').first()).toHaveAttribute('src', `${root}/assets/${stage}`)
+    const prompt = '她的眼睛泛红，袖口有雨滴。'
+    await advanced.getByRole('textbox').fill(prompt)
+    const submitted = page.waitForResponse((response) => response.url().endsWith('/image-gen/jobs') && response.request().method() === 'POST')
+    await advanced.getByRole('button', { name: '生成', exact: true }).click()
+    const jobResponse = await submitted
+    expect(jobResponse.ok(), await jobResponse.text()).toBe(true)
+    const { job } = await jobResponse.json()
+    expect(job.request).toMatchObject({ mode: 'image_to_image', referenceAssetIds: [stage, rendered] })
+    expect(job.request.composedPrompt).toMatch(/^以参考图 1 的 3D 场景截图确定机位/)
+    expect(job.request.composedPrompt).toContain(prompt)
+
+    await page.goto(`/#/dramas/${dramaId}/production`)
+    const production = page.getByTestId(`flow-shot-${productionId}`)
+    await production.getByRole('button', { name: '分镜图', exact: true }).click()
+    await page.getByRole('menuitem', { name: '3D 截图' }).click()
+    await picker.getByRole('button', { name: '机位 A' }).click()
+    const sources = production.getByRole('tablist', { name: '起幅图来源' })
+    const stageTab = sources.getByRole('tab', { name: '3D 截图' })
+    const renderedTab = sources.getByRole('tab', { name: '成图' })
+    const checkOpening = (assetId: string) => page.waitForResponse((response) => {
+      if (!response.url().endsWith('/video-gen/preflight') || response.request().method() !== 'POST') return false
+      const body = response.request().postDataJSON()
+      return (body.firstFrameAssetId ?? body.storyboardAssetIds?.[0]) === assetId
+    }, { timeout: 12_000 })
+    const stageCheck = checkOpening(stage)
+    await renderedTab.focus()
+    await page.keyboard.press('ArrowRight')
+    await expect(stageTab).toBeFocused()
+    await page.keyboard.press('Enter')
+    expect((await stageCheck).ok()).toBe(true)
+    await expect(production.getByRole('img', { name: '3D 截图' })).toHaveAttribute('src', `${root}/assets/${stage}`)
+    await expect.poll(async () => (await restoreDrama(store, dramaId)).getProductionShot(productionId))
+      .toMatchObject({ imageAssetId: rendered, stageReferenceAssetId: stage, openingImageSource: 'stage' })
+    await page.reload()
+    await expect(stageTab).toHaveAttribute('aria-selected', 'true')
+    const chooseRendered = production.getByRole('button', { name: '分镜图' })
+    await chooseRendered.click()
+    const choosing = page.waitForEvent('filechooser')
+    await page.getByRole('menuitem', { name: '直接上传附件' }).click()
+    const uploadResponse = page.waitForResponse((response) => response.url().includes(`${root}/assets?`) && response.request().method() === 'POST')
+    await (await choosing).setFiles({
+      name: 'updated.webp', mimeType: 'image/webp',
+      buffer: await readFile(new URL('../public/production/styles/retro.webp', import.meta.url)),
+    })
+    const { assetId: updated } = await (await uploadResponse).json()
+    await expect(chooseRendered.locator('img')).toHaveAttribute('src', `${root}/assets/${updated}`)
+    await expect(stageTab).toHaveAttribute('aria-selected', 'true')
+    const renderedCheck = checkOpening(updated)
+    await renderedTab.click()
+    expect((await renderedCheck).ok()).toBe(true)
+    await expect(production.getByRole('img', { name: '镜头 1 的配图' })).toHaveAttribute('src', `${root}/assets/${updated}`)
+    await chooseRendered.click()
+    await page.getByRole('menuitem', { name: '选择资源' }).click()
+    const resources = page.getByRole('dialog', { name: '选择成图' })
+    await resources.getByRole('button', { name: '镜头 1', exact: true }).click()
+    await resources.getByRole('button', { name: '确认' }).click()
+    await expect(production.getByRole('img', { name: '镜头 1 的配图' })).toHaveAttribute('src', `${root}/assets/${rendered}`)
+    await chooseRendered.click()
+    await page.getByRole('menuitem', { name: '3D 截图' }).click()
+    await expect(picker.getByRole('img', { name: '3D 截图' })).toHaveAttribute('src', `${root}/assets/${stage}`)
+    await page.keyboard.press('Escape')
+  } finally {
+    await page.goto('about:blank')
+    await request.delete(root)
+  }
+})
+
 test('制片文本卡片在卡片和放大编辑框中即时排版并保存 Markdown', async ({ page, request, baseURL }) => {
   const created = await request.post('/api/dramas', { data: { name: '文本卡片验收', medium: 'film' } })
   expect(created.ok()).toBe(true)

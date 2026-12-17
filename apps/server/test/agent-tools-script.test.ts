@@ -12,6 +12,10 @@ import { buildServer } from '../src/server.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import { createScriptRunner } from '@dreamloom/agent-runtime/agent/script-runner'
 import { createInjectAgentApi } from '../src/agent/tools/api.js'
+import { createAssetCatalog } from '../src/agent/asset-catalog.js'
+import { createAssetImageTurn } from '@dreamloom/agent-runtime/agent/tools/asset-images'
+import { LOCAL_USER_ID } from '../src/identity.js'
+import { storeAsset } from '../src/storage/assets.js'
 import { buildAgentTools } from '@dreamloom/agent-runtime/agent/tools/registry'
 import type { AgentLlmProvider } from '@dreamloom/agent-runtime'
 import { unusedAgentApi } from './fixtures/unused-agent-api.js'
@@ -870,6 +874,65 @@ describe('server script tools in chat', () => {
       firstShot,
       { ...targetShot, text: '特写： 握紧门把手', mentions: [{ characterId, index: 3 }] },
     ])
+  })
+
+  test('Agent binds and reads a 3D still separately from each shot’s rendered image', async () => {
+    const dramaId = 'shot-stage-references'
+    const otherDrama = 'shot-stage-references-other'
+    await registerTestDramas(app, [dramaId, otherDrama])
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64')
+    const saveImage = (project: string) => storeAsset({ db: app.db, storage: app.storage }, {
+      dramaId: project, type: 'production_image', mimeType: 'image/png', buffer: png,
+    })
+    const stage = await saveImage(dramaId)
+    const rendered = await saveImage(dramaId)
+    const foreign = await saveImage(otherDrama)
+    const store = scriptStore(dramaId)
+    const draft = createDramaSession({ dramaId, episodes: {} })
+    const episodeId = createEpisode(draft, { title: '第一集' })
+    const sceneId = draft.getEpisodeBlocks(episodeId).find((block) => block.type === 'sceneHeading')!.sceneId
+    const roll = draft.addProductionRoll(sceneId)!
+    const production = draft.getProductionShotsByRoll(roll.id)[0]!
+    const shotId = createId('shot') as Shot['id']
+    draft.upsertShot({ id: shotId, episodeId, sceneId, order: 0, description: '门口全景', assetId: rendered.assetId, createdAt: 1 })
+    draft.upsertProductionShot({ ...production, imageAssetId: rendered.assetId })
+    await store.writeSnapshot(snapshotRowFromSession(draft))
+
+    const agentApi = createInjectAgentApi(app, dramaId)
+    const listAssets = createAssetCatalog(app.db, dramaId, LOCAL_USER_ID)
+    const execute = createScriptRunner()({
+      dramaId, agentApi, listAssets, locale: 'zh-CN', agentMessageId: 'stage-reference',
+      onHistoryError: (error) => { throw error },
+    })
+    const tools = buildAgentTools({ agentApi, listAssets, executeScript: execute, locale: 'zh-CN' })
+    const run = (name: string, input: unknown) =>
+      tools[name]!.execute!(input as never, { toolCallId: name, messages: [], context: {} })
+    const signal = new AbortController().signal
+    const target = await execute('attach_production_stage', { rollId: roll.id, stage: { id: 'stage_3d', name: '棚内' }, signal })
+    await execute('append_production_stage_export', { target, kind: 'image', assetId: stage.assetId, name: '机位 A', signal })
+    const vision = createAssetImageTurn(agentApi, 'zh-CN', { supportedMediaTypes: ['image/png'] })
+    await expect(vision.tool.execute!({ assetId: stage.assetId }, { toolCallId: 'still', messages: [], context: {} }))
+      .resolves.toMatchObject({ assetId: stage.assetId, mimeType: 'image/png', width: 1, height: 1 })
+    await expect(run('update_storyboard_shot', { shotId, stageReferenceAssetId: foreign.assetId })).rejects.toThrow(/当前剧目/)
+    await run('update_storyboard_shot', { shotId, stageReferenceAssetId: stage.assetId })
+    await run('update_production_shot', { shotId: production.id, stageReferenceAssetId: stage.assetId, openingImageSource: 'stage' })
+    await expect(run('get_shots_by_scene', { sceneId })).resolves.toMatchObject({
+      shots: [{ id: shotId, stageReferenceAssetId: stage.assetId, assetId: rendered.assetId }],
+    })
+    const inspect = () => run('get_production_rolls_by_scene', { sceneId, rollId: roll.id })
+    await expect(inspect()).resolves.toMatchObject({
+      rolls: [{
+        stageStills: [{ sceneId: 'stage_3d', assetId: stage.assetId, name: '机位 A' }],
+        shots: [{ stageReferenceAssetId: stage.assetId, renderedImageAssetId: rendered.assetId, openingImageAssetId: stage.assetId, orderedFrameAssetIds: [stage.assetId] }],
+      }],
+    })
+    await run('update_production_shot', { shotId: production.id, openingImageSource: 'rendered' })
+    await expect(inspect()).resolves.toMatchObject({
+      rolls: [{ shots: [{ stageReferenceAssetId: stage.assetId, openingImageAssetId: rendered.assetId }] }],
+    })
+    await run('update_production_shot', { shotId: production.id, stageReferenceAssetId: null })
+    await expect(inspect()).resolves.not.toHaveProperty('rolls.0.shots.0.stageReferenceAssetId')
+    await expect(inspect()).resolves.toMatchObject({ rolls: [{ shots: [{ openingImageAssetId: rendered.assetId }] }] })
   })
 
   test('an Agent command persists the recovery operations its update depends on', async () => {

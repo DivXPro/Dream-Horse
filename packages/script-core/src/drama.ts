@@ -182,6 +182,31 @@ function getProductionShotsMap(doc: LoroDoc): LoroMap {
   return doc.getMap(DRAMA_KEY).ensureMergeableMap('productionShots')
 }
 
+type ShotStageReferencePatch = {
+  stageReferenceAssetId?: string | null
+  openingImageSource?: ProductionShot['openingImageSource']
+}
+
+function projectShotStageReference<T extends Shot | ProductionShot>(doc: LoroDoc, shot: T): T {
+  const refs = doc.getMap(DRAMA_KEY).get('shotStageReferences')
+  const fields = refs instanceof LoroMap ? refs.get(shot.id) : undefined
+  if (!(fields instanceof LoroMap)) return { ...shot }
+  const assetId = fields.get('stageReferenceAssetId')
+  const source = fields.get('openingImageSource')
+  const projected = { ...shot }
+  if (assetId === null) delete projected.stageReferenceAssetId
+  else if (typeof assetId === 'string') projected.stageReferenceAssetId = assetId
+  if (source === 'rendered' || source === 'stage') {
+    Object.assign(projected, { openingImageSource: projected.stageReferenceAssetId ? source : 'rendered' })
+  }
+  return projected
+}
+
+function deleteShotStageReference(doc: LoroDoc, shotId: ShotId | ProductionShotId): void {
+  const refs = doc.getMap(DRAMA_KEY).get('shotStageReferences')
+  if (refs instanceof LoroMap) refs.delete(shotId)
+}
+
 /** The shared cross-peer map of all production rolls, keyed by ProductionRollId. */
 function getProductionRollsMap(doc: LoroDoc): LoroMap {
   return doc.getMap(DRAMA_KEY).ensureMergeableMap('productionRolls')
@@ -584,14 +609,16 @@ export class DramaSession {
 
     const shotsRaw = this.doc.getMap(DRAMA_KEY).get('shots') as LoroMap | undefined
     const shotsRecord = shotsRaw
-      ? (shotsRaw.toJSON() as Record<string, Shot>)
+      ? Object.fromEntries(Object.entries(shotsRaw.toJSON() as Record<string, Shot>)
+        .map(([id, shot]) => [id, projectShotStageReference(this.doc, shot)]))
       : undefined
     const storyboardSketchByScene = (drama.get('storyboardSketchByScene') as LoroMap | undefined)
       ?.toJSON() as DramaSnapshot['storyboardSketchByScene']
 
     const productionShotsRaw = drama.get('productionShots') as LoroMap | undefined
     const productionShotsRecord = productionShotsRaw
-      ? (productionShotsRaw.toJSON() as Record<string, ProductionShot>)
+      ? Object.fromEntries(Object.entries(productionShotsRaw.toJSON() as Record<string, ProductionShot>)
+        .map(([id, shot]) => [id, projectShotStageReference(this.doc, shot)]))
       : undefined
 
     const productionRollsRaw = drama.get('productionRolls') as LoroMap | undefined
@@ -1266,10 +1293,24 @@ export class DramaSession {
     }, 'setSceneStoryboardSketch')
   }
 
+  setShotStageReference(shotId: ShotId | ProductionShotId, { stageReferenceAssetId, openingImageSource }: ShotStageReferencePatch): void {
+    const drama = this.doc.getMap(DRAMA_KEY)
+    const shots = drama.get('shots')
+    const productionShots = drama.get('productionShots')
+    const production = productionShots instanceof LoroMap && productionShots.get(shotId) !== undefined
+    if (!production && !(shots instanceof LoroMap && shots.get(shotId) !== undefined)) return
+    this.transaction(() => {
+      const fields = drama.ensureMergeableMap('shotStageReferences').ensureMergeableMap(shotId)
+      if (stageReferenceAssetId !== undefined) fields.set('stageReferenceAssetId', stageReferenceAssetId)
+      if (production && stageReferenceAssetId === null) fields.set('openingImageSource', 'rendered')
+      else if (production && openingImageSource !== undefined) fields.set('openingImageSource', openingImageSource)
+    }, 'setShotStageReference')
+  }
+
   getShot(shotId: ShotId): Shot | undefined {
     const shots = this.doc.getMap(DRAMA_KEY).get('shots') as LoroMap | undefined
     const raw = shots?.get(shotId) as Shot | undefined
-    return raw ? { ...raw } : undefined
+    return raw ? projectShotStageReference(this.doc, raw) : undefined
   }
 
   /** Shots of one scene, sorted by `order`. */
@@ -1278,7 +1319,7 @@ export class DramaSession {
     const json = (shots?.toJSON() ?? {}) as Record<string, Shot>
     return Object.values(json)
       .filter((shot) => shot.sceneId === sceneId)
-      .map((shot) => ({ ...shot }))
+      .map((shot) => projectShotStageReference(this.doc, shot))
       .sort((a, b) => a.order - b.order)
   }
 
@@ -1288,7 +1329,7 @@ export class DramaSession {
     const json = (shots?.toJSON() ?? {}) as Record<string, Shot>
     return Object.values(json)
       .filter((shot) => shot.episodeId === episodeId)
-      .map((shot) => ({ ...shot }))
+      .map((shot) => projectShotStageReference(this.doc, shot))
   }
 
   upsertShot(shot: Shot): void {
@@ -1302,6 +1343,7 @@ export class DramaSession {
     this.transaction(() => {
       const map = getShotsMap(this.doc)
       map.delete(shotId)
+      deleteShotStageReference(this.doc, shotId)
       if (shot) {
         const siblings = this.getShotsByScene(shot.sceneId)
         for (let i = 0; i < siblings.length; i++) {
@@ -1496,6 +1538,7 @@ export class DramaSession {
       const shotsMap = getProductionShotsMap(this.doc)
       for (const shot of this.getProductionShotsByRoll(rollId)) {
         shotsMap.delete(shot.id)
+        deleteShotStageReference(this.doc, shot.id)
       }
       const siblings = this.getProductionRollsByScene(roll.sceneId)
       for (let i = 0; i < siblings.length; i++) {
@@ -1512,7 +1555,7 @@ export class DramaSession {
   getProductionShot(shotId: ProductionShotId): ProductionShot | undefined {
     const shots = this.doc.getMap(DRAMA_KEY).get('productionShots') as LoroMap | undefined
     const raw = shots?.get(shotId) as ProductionShot | undefined
-    return raw ? { ...raw } : undefined
+    return raw ? projectShotStageReference(this.doc, raw) : undefined
   }
 
   /** Production shots of one scene, sorted by `order`. */
@@ -1521,7 +1564,7 @@ export class DramaSession {
     const json = (shots?.toJSON() ?? {}) as Record<string, ProductionShot>
     return Object.values(json)
       .filter((shot) => shot.sceneId === sceneId)
-      .map((shot) => ({ ...shot }))
+      .map((shot) => projectShotStageReference(this.doc, shot))
       .sort((a, b) => a.order - b.order)
   }
 
@@ -1531,7 +1574,7 @@ export class DramaSession {
     const json = (shots?.toJSON() ?? {}) as Record<string, ProductionShot>
     return Object.values(json)
       .filter((shot) => shot.rollId === rollId)
-      .map((shot) => ({ ...shot }))
+      .map((shot) => projectShotStageReference(this.doc, shot))
       .sort((a, b) => a.order - b.order)
   }
 
@@ -1572,6 +1615,7 @@ export class DramaSession {
     this.transaction(() => {
       const map = getProductionShotsMap(this.doc)
       map.delete(shotId)
+      deleteShotStageReference(this.doc, shotId)
       if (shot) {
         // order 语义是卷内顺序:重排只看同卷兄弟;无 rollId 的旧数据退回场级。
         const siblings = shot.rollId
