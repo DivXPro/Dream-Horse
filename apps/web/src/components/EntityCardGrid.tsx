@@ -109,7 +109,7 @@ export type EntityCardItem = {
   imageHistory?: Partial<Record<ReplaceEntityImageCommand['slot'], EntityCardImageHistory>>
   look?: EntityCardLook
   topView?: EntityCardMultiView
-  stage?: (referenceAction: React.ReactNode) => React.ReactNode
+  stage?: (onReference: (() => void) | undefined) => React.ReactNode
   /** Main-image 生图 chain (角色形象 / 布景堪景图). */
   gen?: EntityCardGen
   /**
@@ -657,12 +657,7 @@ export function EntityCard({
           stageActive && 'flex-1',
         )}
       >
-        {stageActive ? item.stage?.(reference && (
-          <Button variant="outline" size="xs" className="flex-1" onClick={() => openAgentPanel(reference)}>
-            <ChatCircleDots data-icon="inline-start" />
-            {t('stage.editor.referenceInChat')}
-          </Button>
-        )) : <>
+        {stageActive ? item.stage?.(reference ? () => openAgentPanel(reference) : undefined) : <>
         <div className="p-2">
           <div
             data-busy={busy}

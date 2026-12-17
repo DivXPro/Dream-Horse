@@ -154,7 +154,7 @@ export function SetsView() {
           ],
           placeholderVariant: 'icon',
           placeholderIcon: Park,
-          stage: (referenceAction) => <SetStageBinding setId={set.id} sceneId={set.stageSceneId} referenceAction={referenceAction} />,
+          stage: (onReference) => <SetStageBinding setId={set.id} sceneId={set.stageSceneId} onReference={onReference} />,
           ...(set.imageAssetId !== undefined
             ? { imageUrl: assetStore.url(set.imageAssetId) }
             : {}),

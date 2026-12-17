@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { ArrowUpRight, ArrowsLeftRight, Cube, DotsThree, LinkBreak, Plus } from '@phosphor-icons/react'
+import { ArrowUpRight, ChatCircleDots, Cube, DotsThree, LinkBreak } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import type { SetId } from '@dreamloom/script-core'
 import { CardContent, CardFooter } from '@/components/ui/card'
@@ -15,10 +15,10 @@ import { SceneNameDialog } from '../stage/SceneNameDialog.js'
 import { createStageScene } from '../stage/api.js'
 import { StageScenePicker, useStageSceneOptions } from '../stage/StageScenePicker.js'
 
-export function SetStageBinding({ setId, sceneId, referenceAction }: {
+export function SetStageBinding({ setId, sceneId, onReference }: {
   setId: SetId
   sceneId?: string | undefined
-  referenceAction: React.ReactNode
+  onReference?: (() => void) | undefined
 }) {
   const { t } = useTranslation()
   const { dramaId, entityStore, assetStore } = useAppRuntime()
@@ -93,28 +93,64 @@ export function SetStageBinding({ setId, sceneId, referenceAction }: {
           <p className="truncate text-[13px] text-muted-foreground" title={scene.name}>{scene.name}</p>
         )}
       </CardContent>
-      <CardFooter className="nodrag flex-wrap justify-end gap-2">
-        {referenceAction}
-        {scene && (
-          <a className={buttonVariants({ size: 'xs', variant: 'default', className: 'flex-1' })}
-            href={buildHash({ name: 'stageEditor', dramaId, sceneId: scene.id })}
-            aria-label={t('stage.views.drama.openSceneAria', { name: scene.name })}
-          >
-            {t('stage.views.drama.menuOpen')}
-            <ArrowUpRight data-icon="inline-end" />
-          </a>
+      <CardFooter className="nodrag flex-wrap gap-2">
+        {bound ? (
+          <>
+            {scene ? (
+              <a
+                className={buttonVariants({ size: 'xs', variant: 'default', className: 'min-w-0 flex-1' })}
+                href={buildHash({ name: 'stageEditor', dramaId, sceneId: scene.id })}
+                aria-label={t('stage.views.drama.openSceneAria', { name: scene.name })}
+              >
+                {t('stage.views.drama.menuOpen')}
+                <ArrowUpRight data-icon="inline-end" />
+              </a>
+            ) : (
+              <Button
+                size="xs"
+                variant="default"
+                className="min-w-0 flex-1"
+                disabled
+                title={t(options.error || options.scenes ? 'entity.setStage.unavailable' : 'stage.views.drama.loading')}
+              >
+                {t('stage.views.drama.menuOpen')}
+              </Button>
+            )}
+            <Button size="xs" variant="outline" className="min-w-0 flex-1" disabled={saving} onClick={() => setSelecting(true)}>
+              {bindLabel}
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button size="xs" variant="default" className="min-w-0 flex-1" disabled={saving} onClick={() => setSelecting(true)}>
+              {bindLabel}
+            </Button>
+            <Button size="xs" variant="outline" className="min-w-0 flex-1" disabled={saving} onClick={() => setCreating(true)}>
+              {t('stage.views.drama.newScene')}
+            </Button>
+          </>
         )}
-        {!bound && <Button size="xs" variant="default" className="flex-1" disabled={saving} onClick={() => setSelecting(true)}>{bindLabel}</Button>}
-        <DropdownMenu>
-          <DropdownMenuTrigger render={<Button size="xs" variant="outline" className="w-7 px-0" disabled={saving} aria-label={t('entity.setStage.tab')} />}>
-            <DotsThree className="size-4" weight="bold" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" data-dl-mention-aux="">
-            {bound && <DropdownMenuItem onClick={() => setSelecting(true)}><ArrowsLeftRight />{bindLabel}</DropdownMenuItem>}
-            {!bound && <DropdownMenuItem onClick={() => setCreating(true)}><Plus />{t('stage.views.drama.createTitle')}</DropdownMenuItem>}
-            {bound && <DropdownMenuItem variant="destructive" onClick={() => void bind(null)}><LinkBreak />{t('entity.setStage.unbind')}</DropdownMenuItem>}
-          </DropdownMenuContent>
-        </DropdownMenu>
+        {(bound || onReference) && (
+          <DropdownMenu>
+            <DropdownMenuTrigger render={<Button size="xs" variant="outline" className="w-7 shrink-0 px-0" disabled={saving} aria-label={t('entity.setStage.tab')} />}>
+              <DotsThree className="size-4" weight="bold" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-max" data-dl-mention-aux="">
+              {onReference && (
+                <DropdownMenuItem onClick={onReference}>
+                  <ChatCircleDots />
+                  {t('stage.editor.referenceInChat')}
+                </DropdownMenuItem>
+              )}
+              {bound && (
+                <DropdownMenuItem variant="destructive" onClick={() => void bind(null)}>
+                  <LinkBreak />
+                  {t('entity.setStage.unbind')}
+                </DropdownMenuItem>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </CardFooter>
       {selecting && (
         <StageScenePicker
