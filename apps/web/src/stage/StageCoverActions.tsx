@@ -3,6 +3,7 @@ import { ImageSquare, LockSimpleOpen, SpinnerGap } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { useTranslation } from '@/i18n'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { createSceneCover } from './sceneCover.js'
 
 export function StageCoverActions({ cover }: { cover: ReturnType<typeof createSceneCover> }) {
@@ -28,10 +29,14 @@ export function StageCoverActions({ cover }: { cover: ReturnType<typeof createSc
   const unlock = t('stage.editor.unlockCover')
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger data-stage-cover className="cs-toolbar-button cs-tooltip-trigger" aria-label={label} disabled={pending}>
-        {pending ? <SpinnerGap className="animate-spin" size={18} /> : <ImageSquare size={18} weight={locked ? 'fill' : 'regular'} />}
-        <span className="tip">{label}</span>
-      </DropdownMenuTrigger>
+      <Tooltip delay={150}>
+        <TooltipTrigger render={
+          <DropdownMenuTrigger data-stage-cover className="cs-toolbar-button" aria-label={label} disabled={pending} />
+        }>
+          {pending ? <SpinnerGap className="animate-spin" size={18} /> : <ImageSquare size={18} weight={locked ? 'fill' : 'regular'} />}
+        </TooltipTrigger>
+        <TooltipContent>{label}</TooltipContent>
+      </Tooltip>
       <DropdownMenuContent align="center" className="w-10 min-w-0">
         <DropdownMenuItem className="justify-center p-2" aria-label={label} title={label} onClick={() => void save(true)}>
           <ImageSquare size={18} />
