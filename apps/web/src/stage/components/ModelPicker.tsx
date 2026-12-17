@@ -1,18 +1,9 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { ArrowLeft, FolderSimple, Package, UploadSimple as Upload } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import type { ModelPickerProps } from '@dreamerbird/workbench'
 import { translate } from '@dreamerbird/workbench/i18n'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
 import {
   Dialog,
   DialogContent,
@@ -44,6 +35,8 @@ export function DreamLoomModelPicker({
   const [folderQuery, setFolderQuery] = useState('')
   const fileInput = useRef<HTMLInputElement>(null)
   const searchInput = useRef<HTMLInputElement>(null)
+  const cancelGesture = useRef<(() => void) | null>(null)
+  useEffect(() => () => cancelGesture.current?.(), [])
   const [files, setFiles] = useState<File[]>([])
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -67,6 +60,33 @@ export function DreamLoomModelPicker({
     setFolder(next)
     setFolderQuery('')
     searchInput.current?.focus()
+  }
+
+  const startGesture = (event: ReactPointerEvent<HTMLButtonElement>, entry: (typeof models)[number]['entry']) => {
+    if (event.button !== 0 || pending) return
+    cancelGesture.current?.()
+    const { clientX, clientY, pointerId } = event
+    const cleanup = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', finish)
+      window.removeEventListener('pointercancel', finish)
+      window.removeEventListener('blur', cleanup)
+      cancelGesture.current = null
+    }
+    const finish = (next: PointerEvent) => {
+      if (next.pointerId === pointerId) cleanup()
+    }
+    const move = (next: PointerEvent) => {
+      if (next.pointerId !== pointerId || Math.hypot(next.clientX - clientX, next.clientY - clientY) < 6) return
+      cleanup()
+      onDragStart(entry)
+      onClose()
+    }
+    cancelGesture.current = cleanup
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', finish)
+    window.addEventListener('pointercancel', finish)
+    window.addEventListener('blur', cleanup)
   }
 
   const importModel = async () => {
@@ -169,49 +189,29 @@ export function DreamLoomModelPicker({
               {visibleModels.map(({ entry, label }) => {
                 const thumbUrl = getThumbUrl(entry)
                 return (
-                  <Card
+                  <button
                     key={entry.id}
-                    size="sm"
-                    draggable={!pending}
+                    type="button"
+                    disabled={pending}
+                    draggable={false}
                     data-testid={`native-model-entry-${entry.id}`}
-                    className="cursor-grab active:cursor-grabbing"
-                    onDragStart={(event) => {
-                      if (event.dataTransfer) event.dataTransfer.effectAllowed = 'copy'
-                      onDragStart(entry)
+                    aria-label={t('stage.modelPicker.place', { name: label })}
+                    className="flex cursor-grab flex-col gap-2 rounded-xl bg-card p-2 text-left ring-1 ring-foreground/10 hover:ring-foreground/30 focus-visible:outline-2 focus-visible:outline-ring active:cursor-grabbing"
+                    onPointerDown={(event) => startGesture(event, entry)}
+                    onClick={() => {
+                      onPlace(entry)
+                      onClose()
                     }}
-                    onDragEnd={onClose}
                   >
-                    <CardHeader>
-                      <div className="mb-1 grid aspect-video place-items-center overflow-hidden rounded-lg bg-muted">
-                        {thumbUrl ? (
-                          <img className="size-full object-cover" src={thumbUrl} alt={t('stage.modelPicker.thumbnailAlt', { name: label })} />
-                        ) : (
-                          <Package className="size-8 text-muted-foreground" />
-                        )}
-                      </div>
-                      <CardTitle className="truncate" title={entry.name}>{label}</CardTitle>
-                      <CardDescription className="flex items-center gap-2">
-                        <Badge variant="secondary">{entry.rig}</Badge>
-                        <span>{t('stage.modelPicker.vertexCount', { count: entry.vertexCount.toLocaleString(locale) })}</span>
-                      </CardDescription>
-                    </CardHeader>
-                    <CardContent className="text-xs text-muted-foreground">
-                      {t('stage.modelPicker.placeHint')}
-                    </CardContent>
-                    <CardFooter>
-                      <Button
-                        className="w-full"
-                        size="sm"
-                        disabled={pending}
-                        onClick={() => {
-                          onPlace(entry)
-                          onClose()
-                        }}
-                      >
-                        {t('stage.modelPicker.place', { name: label })}
-                      </Button>
-                    </CardFooter>
-                  </Card>
+                    <div className="grid aspect-video w-full place-items-center overflow-hidden rounded-lg bg-muted">
+                      {thumbUrl ? (
+                        <img draggable={false} className="size-full object-cover" src={thumbUrl} alt="" />
+                      ) : (
+                        <Package className="size-8 text-muted-foreground" />
+                      )}
+                    </div>
+                    <span className="max-w-full truncate px-1 text-sm font-medium">{label}</span>
+                  </button>
                 )
               })}
             </div>

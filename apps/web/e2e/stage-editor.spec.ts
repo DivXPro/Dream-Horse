@@ -121,17 +121,19 @@ async function importModel(
   // 的 entry id 精确定位新条目,避免 strict mode 同时命中库条目和新条目。
   const written = await entryWrite
   const entryId = decodeURIComponent(new URL(written.url()).pathname.split('/').pop()!)
-  const importedEntry = page.getByTestId(`native-model-entry-${entryId}`)
-  const place = importedEntry.getByRole('button', { name: `放置 ${name}`, exact: true })
+  const place = page.getByTestId(`native-model-entry-${entryId}`)
   await expect(place).toBeVisible({ timeout: 30_000 })
+  await expect(place).toHaveAccessibleName(`放置 ${name}`)
   const canvas = stage.locator('canvas').first()
   if (placement === 'drag') {
-    const card = place.locator('xpath=ancestor::div[@data-slot="card"]')
-    await expect(card).toHaveAttribute('draggable', 'true')
-    const cardBox = await card.boundingBox()
+    await place.hover()
+    const cardBox = await place.boundingBox()
+    expect(cardBox).not.toBeNull()
+    await page.mouse.down()
+    await page.mouse.move(cardBox!.x + cardBox!.width / 2 + 10, cardBox!.y + cardBox!.height / 2)
+    await expect(page.getByRole('dialog')).toBeHidden()
     const dropPoint = await canvas.evaluate((element) => {
       const { left, top, width, height } = element.getBoundingClientRect()
-      // The open picker and Studio panels can cover the canvas center.
       for (let y = top + height * 0.65; y < top + height * 0.9; y += 24) {
         for (let x = left + width * 0.1; x < left + width * 0.9; x += 24) {
           if (document.elementFromPoint(x, y) === element) return { x, y }
@@ -139,10 +141,7 @@ async function importModel(
       }
       return null
     })
-    expect(cardBox).not.toBeNull()
     expect(dropPoint, 'an unobstructed drop target on the canvas').not.toBeNull()
-    await page.mouse.move(cardBox!.x + cardBox!.width / 2, cardBox!.y + cardBox!.height / 2)
-    await page.mouse.down()
     await page.mouse.move(dropPoint!.x, dropPoint!.y, { steps: 20 })
     await page.mouse.up()
   } else {
@@ -203,7 +202,9 @@ test('Theatre characters can be placed and restored alongside legacy mannequins'
   ]) {
     await addFromToolbar(page, 'model')
     await page.getByRole('button', { name: /人物.*2/ }).click()
-    await page.getByTestId(`native-model-entry-${id}`).getByRole('button', { name: `放置 ${label}`, exact: true }).click()
+    const model = page.getByTestId(`native-model-entry-${id}`)
+    await expect(model).toHaveAccessibleName(`放置 ${label}`)
+    await model.click()
     await expect(stage.getByText(`${name} · 点击视口放置 · Esc 取消`, { exact: true })).toBeVisible()
     await stage.locator('canvas').first().click({ position: { x: 480, y: 260 } })
     await expect(sceneObject(page, name)).toBeVisible({ timeout: 30_000 })

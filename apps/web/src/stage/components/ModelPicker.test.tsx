@@ -74,13 +74,14 @@ describe('DreamLoomModelPicker', () => {
     expect(screen.queryByRole('button', { name: '放置 Quinn' })).not.toBeInTheDocument()
   })
 
-  test('uses DreamHorse dialog and cards to place a model', () => {
+  test('clicking the model card places the model and closes the dialog', () => {
     const props = renderPicker()
 
     expect(screen.getByRole('dialog')).toHaveAttribute('data-slot', 'dialog-content')
     fireEvent.click(screen.getByRole('button', { name: '导入模型 1 个模型' }))
-    expect(screen.getByTestId(`native-model-entry-${entry.id}`)).toHaveAttribute('data-slot', 'card')
-    fireEvent.click(screen.getByRole('button', { name: '放置 椅子' }))
+    const card = screen.getByTestId(`native-model-entry-${entry.id}`)
+    expect(card).toBe(screen.getByRole('button', { name: '放置 椅子' }))
+    fireEvent.click(card)
     expect(props.onPlace).toHaveBeenCalledWith(entry)
     expect(props.onClose).toHaveBeenCalledTimes(1)
   })
@@ -181,16 +182,15 @@ describe('DreamLoomModelPicker', () => {
     expect(props.onImport).not.toHaveBeenCalled()
   })
 
-  test('keeps the non-modal picker open during drag and closes on drag end', () => {
+  test('closes the picker when dragging a model into the scene', () => {
     const props = renderPicker()
 
     fireEvent.click(screen.getByRole('button', { name: '导入模型 1 个模型' }))
-    fireEvent.dragStart(screen.getByTestId(`native-model-entry-${entry.id}`))
+    const card = screen.getByTestId(`native-model-entry-${entry.id}`)
+    fireEvent(card, new MouseEvent('pointerdown', { button: 0, clientX: 10, clientY: 10, bubbles: true }))
+    fireEvent(window, new MouseEvent('pointermove', { clientX: 20, clientY: 10, bubbles: true }))
 
     expect(props.onDragStart).toHaveBeenCalledWith(entry)
-    expect(props.onClose).not.toHaveBeenCalled()
-    expect(document.querySelector('[data-slot="dialog-overlay"]')).toHaveClass('pointer-events-none')
-    fireEvent.dragEnd(screen.getByTestId(`native-model-entry-${entry.id}`))
     expect(props.onClose).toHaveBeenCalledTimes(1)
   })
 })
