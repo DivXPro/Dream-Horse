@@ -1,7 +1,7 @@
 import { CameraAgentError } from '@dreamloom/script-core'
 import type { Tool } from 'ai'
 import { expect, test, vi } from 'vitest'
-import { buildAgentTools, createAgentApi } from '../src/index.js'
+import { buildAgentTools, createAgentApi, mcpCameraTimeoutMs } from '../src/index.js'
 import { cameraStudioDirective } from '../src/agent/tools/camera-studio.js'
 
 const execution = {
@@ -330,4 +330,35 @@ test('the Agent receives the failing Pipe step and its validation reason', async
   const script = 'a = solid("result = box(1, 2, 3)") | material("#ffffff", opacityTypo=0.3)'
   expect(await callTool(tools, 'validate_camera_studio_pipe', { sceneId: 'stage', script }))
     .toMatchObject({ error: { code: 'INVALID_STAGE_EDIT', pipe } })
+})
+
+test.each(['zh-CN', 'en'] as const)('models retain nested provenance and incomplete diagnostics in %s', async locale => {
+  const sceneId = 'scene-1'
+  const objectId = 'model:Wall'
+  const view = {
+    type: 'inspectModel', sceneId, objectId, revision: 5, inputHash: 'hash', modifiers: [],
+    stats: { vertices: 8, edges: 12, faces: 6, triangles: 12 },
+    placementId: 'wall', sourceId: 'wall-geo',
+    sources: { depth: 2, units: 3, parts: [{ key: 'frame', sourceId: 'frame-geo' }], issue: 'SOURCE_CHANGED' },
+    topology: { generation: 3, offset: 0, totals: { vertices: 8, edges: 12, faces: 6 },
+      vertices: [], edges: [], faces: [],
+      diagnostics: { solid: false, boundary: [], nonManifold: [], intersections: [[3, 5]], incomplete: true } },
+  }
+  const tools = buildAgentTools({ ...execution, locale, cameraStudio: vi.fn().mockResolvedValue(view) })
+  expect(await callTool(tools, 'inspect_camera_studio_model', { sceneId, objectId, topology: true })).toEqual(view)
+  expect(tools.inspect_camera_studio_context?.description).toContain('modeling.capabilities')
+  expect(tools.edit_camera_studio_stage?.description).toContain('modeling.applyMulti')
+  expect(tools.validate_camera_studio_pipe?.description).toContain('meshKnife')
+  expect(cameraStudioDirective(locale, true, true)).toContain('focus')
+  expect(cameraStudioDirective(locale, false)).toContain('Scene Pipe')
+})
+
+
+test('MCP reserves modeling time only for the registered camera tools', () => {
+  const timeout = (name: string) => mcpCameraTimeoutMs({ method: 'tools/call', params: { name } })
+  expect(timeout('edit_camera_studio_stage')).toBeGreaterThan(120_000)
+  expect(timeout('inspect_camera_studio_model')).toBeGreaterThan(120_000)
+  expect(mcpCameraTimeoutMs({ method: 'tools/list' })).toBe(30_000)
+  expect(timeout('export_camera_studio_video')).toBeUndefined()
+  expect(timeout('list_props')).toBeUndefined()
 })

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseCameraAgentCommand, parseCameraAgentResult } from '../src/camera-agent.js'
+import { cameraCommandTimeoutMs, parseCameraAgentCommand, parseCameraAgentResult } from '../src/camera-agent.js'
 
 describe('Camera Studio Agent contract', () => {
   it('validates native model baking and requires a saved asset in the result', () => {
@@ -214,5 +214,97 @@ describe('DreamBird 2.4 stage protocol', () => {
       ] }] }
     expect(parseCameraAgentResult(result)).toEqual(result)
     expect(() => edit({ type: 'setClipBlend', objectId: 'model:A', clipId: 'clip', influence: 2 })).toThrow()
+  })
+})
+
+describe('DreamBird 2.7 modeling protocol', () => {
+  const sceneId = 'workshop'
+  const model = { objectId: 'model:Wall', expectedInputHash: 'input', expectedGeneration: 0 }
+  const other = { ...model, objectId: 'model:Frame' }
+  const edit = (operation: object) => parseCameraAgentCommand({ type: 'editStage', sceneId, expectedRevision: 7, operation })
+  const topology = (...ops: object[]) => edit({ ...model, type: 'editTopology', ops })
+
+  it('guards all join participants and isolates source recovery from other changes', () => {
+    const join = { op: 'join', targets: [other] }
+    const separate = { op: 'separate', mode: 'sources' }
+    expect(edit({ type: 'selectModels', objectIds: [model.objectId, other.objectId] })).toHaveProperty('operation.type', 'selectModels')
+    expect(() => edit({ type: 'selectModels', objectIds: [model.objectId, model.objectId] })).toThrow()
+    expect(topology(join)).toMatchObject({ operation: { ops: [join] } })
+    expect(topology(separate)).toMatchObject({ operation: { ops: [separate] } })
+    for (const targets of [[], [model], [other, other], [{ ...other, expectedGeneration: undefined }], [{ ...other, expectedInputHash: '' }]]) {
+      expect(() => topology({ ...join, targets })).toThrow()
+    }
+    expect(() => topology(join, separate)).toThrow()
+    expect(() => edit({ type: 'editMeshes', targets: [{ ...model, ops: [join] }, { ...other, ops: [separate] }] })).toThrow()
+  })
+
+  it('matches a modeling receipt to the guarded input and every nested participant', () => {
+    const ops = [{ op: 'join', targets: [other] }]
+    const request = topology(...ops)
+    const operation = { ...model, type: 'editTopology', ops, inputHash: 'changed', generation: 2,
+      stats: { vertices: 16, edges: 24, faces: 12, triangles: 24 } }
+    const receipt = (changes: object) => parseCameraAgentResult({
+      type: 'editStage', sceneId, revision: 8, operation: { ...operation, ...changes },
+    }, request)
+    expect(receipt({})).toHaveProperty('operation.generation', 2)
+    for (const change of [
+      { expectedGeneration: 1 }, { expectedInputHash: 'stale' },
+      { ops: [{ op: 'join', targets: [{ ...other, objectId: 'model:Other' }] }] },
+      { ops: [{ op: 'separate', mode: 'sources' }] },
+    ]) expect(() => receipt(change)).toThrow('COMMAND_FAILED')
+  })
+
+  it('retains reference recovery, modifier paths, semantic faces and detailed topology diagnostics', () => {
+    const anchors = [0, 0, 0, 1, 0, 0]
+    const modifier = { id: 'op1', kind: 'meshEdit', enabled: true, op: 'knife', anchors }
+    const longRef = 'box:1' + Array.from({ length: 18 }, (_, i) => '/op' + (i + 1) + ':linearArray:2').join('')
+    const ops = [{ op: 'append', modifier }, { op: 'reselect', id: 'op2', anchors, refs: ['box:0', longRef] }]
+    expect(edit({ type: 'editModifiers', objectId: model.objectId, expectedInputHash: model.expectedInputHash, ops }))
+      .toMatchObject({ operation: { ops } })
+    for (const invalid of [{ ...modifier, id: 'knife' }, { ...modifier, enabled: undefined },
+      { ...modifier, refs: ['box:0', 'a'.repeat(1025)] }]) {
+      expect(() => edit({ type: 'editModifiers', objectId: model.objectId, expectedInputHash: model.expectedInputHash,
+        ops: [{ op: 'append', modifier: invalid }] })).toThrow()
+    }
+    const read = { type: 'inspectModel', sceneId, objectId: model.objectId, topology: true, faces: true, limit: 128 }
+    expect(parseCameraAgentCommand(read)).toEqual(read)
+    expect(() => parseCameraAgentCommand({ ...read, limit: 129 })).toThrow()
+    const totals = { vertices: 3, edges: 3, faces: 1 }
+    const result = { type: read.type, sceneId, objectId: model.objectId, revision: 8, inputHash: 'next',
+      stats: { ...totals, triangles: 1 }, placementId: 'placement', sourceId: 'source', modifiers: [modifier,
+        { id: 'op2', kind: 'boolean', operation: 'cut', enabled: true, triangleCount: 12 },
+        { id: 'op3', kind: 'fillet', enabled: true, radius: 0.1, segments: 2, refs: ['box:0', longRef], anchors }],
+      sources: { depth: 2, units: 420, parts: [{ key: 'Frame', sourceId: 'original' }], issue: 'SOURCE_CHANGED' },
+      warnings: ['selection changed'], offset: 0, totalFaces: 1, faces: [{ id: 0, owner: 'mesh', role: 'face-0', triangles: 1, anchors }],
+      topology: { generation: 2, offset: 0, totals, vertices: [{ id: 1, position: [0, 0, 0], color: [1, 0, 0, 1] }], edges: [],
+        faces: [{ id: 7, vertices: [1, 2, 3], material: 0, source: 'source', uv: [[0, 0], [1, 0], [0, 1]] }],
+        diagnostics: { solid: false, boundary: [1], nonManifold: [2], nonManifoldVertices: [1], inconsistent: [1],
+          intersections: [[7, 8]], incomplete: true } } }
+    expect(parseCameraAgentResult(result)).toEqual(result)
+    const request = parseCameraAgentCommand(read)
+    expect(cameraCommandTimeoutMs(request)).toBe(45_000)
+    expect(parseCameraAgentResult(result, request)).toEqual(result)
+    expect(() => parseCameraAgentResult({ ...result, offset: 1 }, request)).toThrow('COMMAND_FAILED')
+    expect(() => parseCameraAgentResult({ ...result, topology: { ...result.topology, offset: 1 } }, request)).toThrow('COMMAND_FAILED')
+    expect(() => parseCameraAgentResult({ ...result, faces: undefined }, request)).toThrow('COMMAND_FAILED')
+    result.topology.diagnostics.intersections = [[7]]
+    expect(() => parseCameraAgentResult(result)).toThrow()
+  })
+
+  it('accepts advanced operations on both batch paths and rejects invalid parameters before dispatch', () => {
+    const edges = [1, 2, 3, 4, 5, 6, 7]
+    const faces = [10, 11]
+    const bevel = { op: 'bevel', edges, amount: 0.1, segments: 32, profile: 0.4 }
+    const bridge = { op: 'bridge', edges, cuts: 32, twist: -1024 }
+    const grid = { op: 'gridFill', edges: edges.slice(1), span: 2, offset: -2 }
+    const region = { op: 'extrude', faces, mode: 'region', delta: [0, 1, 0] }
+    const normal = { op: 'extrude', faces, mode: 'normal', distance: -0.1 }
+    const ops = [bevel, bridge, grid, region, normal, { ...normal, mode: 'individual' }]
+    expect(topology(...ops)).toMatchObject({ operation: { ops } })
+    expect(edit({ type: 'editMeshes', targets: [{ ...model, ops }, { ...other, ops }] })).toHaveProperty('operation.type', 'editMeshes')
+    for (const bad of [{ ...bevel, segments: 33 }, { ...bevel, profile: -1 }, { ...bridge, twist: 1025 },
+      { ...bridge, cuts: -1 }, { ...grid, span: 0 }, { ...grid, offset: 2049 }, { ...region, distance: 1 }, { ...normal, distance: 0 }]) {
+      expect(() => topology(bad)).toThrow()
+    }
   })
 })

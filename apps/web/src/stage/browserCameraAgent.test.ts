@@ -95,3 +95,40 @@ test('keeps the tab connected, flushes the old editor, and waits for the copy to
     vi.unstubAllGlobals()
   }
 })
+
+test.each(['turnEnded', 'detach'])('%s revokes an active lease before unlock and prevents queued edits', async (event) => {
+  vi.stubGlobal('WebSocket', Socket)
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 204 })))
+  const editor = { flushState: vi.fn(), setReadOnly: vi.fn(async () => {}) }
+  const detach = attachBrowserCameraEditor({ dramaId: 'drama', sceneId: 'scene', name: 'Stage' },
+    () => editor as never, () => {}, {}, () => {})
+  const disconnect = connectBrowserCamera('drama', vi.fn())
+  let active: AbortSignal | undefined
+  const run = vi.mocked(runCameraAgentCommand).mockReset()
+  run.mockImplementation(async (_, __, ___, ____, signal) => {
+    active = signal
+    await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }))
+    throw new CameraAgentError('ABORTED')
+  })
+  try {
+    const socket = Socket.instances[0]!
+    socket.receive({ type: 'ready', editorId: 'tab-id' })
+    await browserCameraChatHeaders('drama')
+    for (const id of [1, 2]) socket.receive({ type: 'command', request: {
+      id, dramaId: 'drama', sceneId: 'scene', turnId: 'turn',
+      command: { type: 'validatePipe', sceneId: 'scene', script: 'a = mesh()' },
+    } })
+    await vi.waitFor(() => expect(active).toBeDefined())
+    socket.receive({ type: 'turnEnded', turnId: 'other' })
+    expect(active?.aborted).toBe(false)
+    if (event === 'detach') detach()
+    else socket.receive({ type: 'turnEnded', turnId: 'turn' })
+    expect(active?.aborted).toBe(true)
+    await vi.waitFor(() => expect(editor.setReadOnly.mock.calls).toEqual([[true], [false]]))
+    expect(run).toHaveBeenCalledOnce()
+  } finally {
+    disconnect?.()
+    detach()
+    vi.unstubAllGlobals()
+  }
+})

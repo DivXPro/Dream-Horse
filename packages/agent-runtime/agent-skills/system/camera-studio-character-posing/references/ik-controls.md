@@ -28,4 +28,4 @@
 
 ## 动画中的关节与接触
 
-DreamBird 2.4 的 adjustPose 继续接受 local 或 fullbody。需要直接旋转关节、镜像或在一个时间区间锁定手脚时，加载 camera-studio-production 的 references/workbench-24.md。使用 Scene Pipe 的 fk、mirror_pose、ik_contact 和 list_contacts。先核对人物 ID、控制点与时间范围，再预检脚本。不要向 adjustPose 传入 fk。自动插帧是会话状态，结束后恢复用户原有设置。
+DreamBird 2.7 的 adjustPose 继续接受 local 或 fullbody。需要直接旋转关节、镜像或在一个时间区间锁定手脚时，加载 camera-studio-production 的 references/workbench-24.md。使用 Scene Pipe 的 fk、mirror_pose、ik_contact 和 list_contacts。先核对人物 ID、控制点与时间范围，再预检脚本。不要向 adjustPose 传入 fk。自动插帧是会话状态，结束后恢复用户原有设置。

@@ -2,7 +2,7 @@ import { createPrivateKey } from 'node:crypto'
 import type { KeyObject } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import type { CameraAgentExecutor, CameraAgentScope } from '@dreamloom/script-core/camera-agent'
-import { AgentRequestError } from '@dreamloom/agent-runtime'
+import { AgentRequestError, mcpCameraTimeoutMs } from '@dreamloom/agent-runtime'
 import type { AgentModelSelection, CustomAgentLlmProviderConfig } from '@dreamloom/agent-runtime'
 import type { BuiltinAgentLlmProviderConfig } from '@dreamloom/agent-runtime/agent/llm/index'
 import type { parseAgentChatBody } from '@dreamloom/agent-runtime/chat-body'
@@ -78,11 +78,16 @@ export function createRemoteAgent(options: RemoteAgentOptions) {
       if (!target || (useSystemProviders && target.hostname !== '127.0.0.1')) throw unavailable()
       const ttl = purpose === 'chat' ? CHAT_DELEGATION_TTL_MS : AGENT_DELEGATION_TTL_MS
       const issuedAt = Date.now()
-      const expiresAt = issuedAt + ttl
-      const timeout = AbortSignal.timeout(purpose === 'chat' ? ttl : 30_000)
+      const cameraTimeout = purpose === 'mcp' && tenant.principal.scopes.includes('drama:write')
+        && (tenant.role === 'owner' || tenant.role === 'editor')
+        ? mcpCameraTimeoutMs(input?.body) : undefined
+      const expiresAt = issuedAt + (cameraTimeout ?? ttl)
+      const timeout = AbortSignal.timeout(purpose === 'chat' ? ttl : cameraTimeout ?? 30_000)
       const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout
       requestSignal.throwIfAborted()
-      const authorizedFetch = createDelegatedFetch(target, sign(purpose, scope, issuedAt, expiresAt), requestSignal)
+      // Only the service grant carries the host permission. MCP API callbacks remain isolated.
+      const serviceScope = cameraTimeout ? { ...scope, mcpCameraEditor: true as const } : scope
+      const authorizedFetch = createDelegatedFetch(target, sign(purpose, serviceScope, issuedAt, expiresAt), requestSignal)
       const headers = new Headers(input?.headers)
       if (input) {
         headers.set('content-type', 'application/json')

@@ -17,7 +17,8 @@ const seconds = z.number().finite().nonnegative().max(Number.MAX_SAFE_INTEGER / 
 const vector = z.object({ x: z.number().finite(), y: z.number().finite(), z: z.number().finite() }).strict()
 const previewView = z.object({ position: vector, target: vector, fov: z.number().finite().gt(0).lt(180).optional() }).strict()
 export type CameraPreviewView = z.infer<typeof previewView>
-const resourceId = z.string().min(1).max(255).regex(/^[^\u0000-\u001f\u007f]+$/)
+const safeText = z.string().min(1).regex(/^[^\u0000-\u001f\u007f]+$/)
+const resourceId = safeText.max(255)
 const resourceKind = z.enum(['model', 'pose', 'animation', 'path', 'poseControls', 'animationTracks', 'animationFrames', 'pathClips'])
 const progress = z.number().finite().min(0).max(100)
 const output = z.object({
@@ -202,21 +203,43 @@ const bakeModel = z.object({
   type: z.literal('bakeModel'), objectId: modelId, name: stageName.trim().min(1),
   frame: z.number().int().nonnegative().safe(),
 }).strict()
+const selectModels = z.object({
+  type: z.literal('selectModels'),
+  objectIds: z.array(modelId).min(1).max(64).refine(ids => new Set(ids).size === ids.length, 'Select each model once'),
+}).strict()
+const anchors = z.array(z.number().finite())
+const referenceFields = {
+  refs: z.array(safeText.max(1024)).optional(), parts: z.array(revision).optional(),
+  firstSize: revision.optional(), selector: z.string().optional(),
+}
+const modifierHeader = { id: z.string().regex(/^op[1-9][0-9]{0,8}$/), enabled: z.boolean() }
 const editModifiers = z.object({
   type: z.literal('editModifiers'), objectId: modelId, expectedInputHash: resourceId,
   ops: z.array(z.discriminatedUnion('op', [
+    z.object({ op: z.literal('reselect'), id: resourceId, anchors, ...referenceFields }).strict(),
+    z.object({ op: z.literal('append'), modifier: z.discriminatedUnion('kind', [
+      z.object({ ...modifierHeader, kind: z.literal('recipe'), code: z.string().min(1).max(8192) }).strict(),
+      z.object({ ...modifierHeader, kind: z.literal('meshEdit'), anchors,
+        op: z.enum(['deleteVertices', 'deleteEdges', 'deleteFaces', 'fill', 'gridFill', 'dissolveVertices',
+          'dissolveEdges', 'dissolveFaces', 'mergeDistance', 'subdivideEdges', 'vertexSlide', 'edgeSlide', 'knife']),
+        refs: referenceFields.refs, parts: referenceFields.parts, amount: z.number().finite().optional(),
+      }).strict(),
+    ]) }).strict(),
     z.object({ op: z.literal('setParam'), id: resourceId, field: resourceId,
       value: z.union([z.string().max(8192), z.number().finite(), z.boolean()]) }).strict(),
     z.object({ op: z.literal('setEnabled'), id: resourceId, enabled: z.boolean() }).strict(),
     z.object({ op: z.literal('move'), id: resourceId, direction: z.union([z.literal(-1), z.literal(1)]) }).strict(),
     z.object({ op: z.literal('remove'), id: resourceId }).strict(),
-  ])).min(1).max(32),
+  ])).min(1).max(64),
 }).strict()
 const ids = z.array(revision.min(1))
 const elements = z.object({ vertices: ids.optional(), edges: ids.optional(), faces: ids.optional() }).strict()
 const xyz = z.array(z.number().finite()).length(3)
 const matrix = z.array(z.number().finite()).length(16)
-const diagnostics = z.object({ solid: z.boolean(), boundary: ids, nonManifold: ids }).strict()
+const diagnostics = z.object({
+  solid: z.boolean(), boundary: ids, nonManifold: ids, inconsistent: ids.optional(),
+  nonManifoldVertices: ids.optional(), intersections: z.array(ids.length(2)).optional(), incomplete: z.boolean().optional(),
+}).strict()
 const createMesh = z.object({ type: z.literal('createMesh'), name: placementName.optional(), position: vector.optional() }).strict()
 const meshTarget = z.object({
   objectId: modelId, expectedInputHash: resourceId, expectedGeneration: revision,
@@ -227,6 +250,9 @@ const meshTarget = z.object({
     z.object({ op: z.literal('fill'), vertices: ids.min(3) }).strict(),
     z.object({ op: z.literal('fill'), edges: ids.min(3) }).strict(),
     z.object({ op: z.literal('extrude'), face: revision.min(1), delta: xyz }).strict(),
+    z.object({ op: z.literal('extrude'), faces: ids.min(1), mode: z.literal('region'), delta: xyz }).strict(),
+    z.object({ op: z.literal('extrude'), faces: ids.min(1), mode: z.enum(['normal', 'individual']),
+      distance: z.union([z.number().finite().negative(), z.number().finite().positive()]) }).strict(),
     z.object({ op: z.literal('delete'), mode: z.enum(['vertices','edges','faces','onlyFaces','onlyEdgesAndFaces','loose']), selection: elements }).strict(),
     z.object({ op: z.literal('duplicate'), selection: elements, matrix: matrix.optional() }).strict(),
     z.object({ op: z.literal('merge'), vertices: ids.min(2), distance: z.number().finite().nonnegative().optional() }).strict(),
@@ -234,10 +260,13 @@ const meshTarget = z.object({
     z.object({ op: z.literal('transform'), selection: elements, matrix, proportional: z.object({
       radius: z.number().min(0.001).max(10000), connected: z.boolean().optional(), falloff: z.enum(['smooth','linear','constant']).optional(),
     }).strict().optional() }).strict(),
-    z.object({ op: z.literal('bridge'), edges: ids.min(6) }).strict(),
-    z.object({ op: z.literal('gridFill'), edges: ids.min(4) }).strict(),
+    z.object({ op: z.literal('bridge'), edges: ids.min(6).max(2048),
+      cuts: revision.max(32).optional(), twist: z.number().int().min(-1024).max(1024).optional() }).strict(),
+    z.object({ op: z.literal('gridFill'), edges: ids.min(4).max(2048),
+      span: revision.min(1).max(1023).optional(), offset: z.number().int().min(-2048).max(2048).optional() }).strict(),
     z.object({ op: z.literal('dissolve'), edges: ids.min(1) }).strict(),
-    z.object({ op: z.literal('bevel'), edges: ids.min(1), amount: z.number().finite().positive() }).strict(),
+    z.object({ op: z.literal('bevel'), edges: ids.min(1), amount: z.number().finite().positive(),
+      segments: revision.min(1).max(32).optional(), profile: z.number().min(0).max(1).optional() }).strict(),
   ])).min(1).max(64),
 }).strict()
 const editTopology = meshTarget.extend({
@@ -245,7 +274,8 @@ const editTopology = meshTarget.extend({
   ops: z.array(z.union([
     meshTarget.shape.ops.element,
     z.object({ op: z.literal('separate'), selection: elements }).strict(),
-    z.object({ op: z.literal('separate'), mode: z.literal('loose') }).strict(),
+    z.object({ op: z.literal('separate'), mode: z.enum(['loose', 'sources']) }).strict(),
+    z.object({ op: z.literal('join'), targets: z.array(meshTarget.omit({ ops: true })).min(1).max(63) }).strict(),
   ])).min(1).max(64),
 }).strict()
 const editMeshes = z.object({
@@ -287,7 +317,7 @@ const editActionKeys = z.object({ type: z.literal('editActionKeys'), objectId: m
   ]),
 }).strict()
 const stageOperation = z.discriminatedUnion('type', [
-  bakeModel, editModifiers, createMesh, editTopology, editMeshes, setTrackBlend, setClipBlend, setActionCurve, editActionKeys,
+  selectModels, bakeModel, editModifiers, createMesh, editTopology, editMeshes, setTrackBlend, setClipBlend, setActionCurve, editActionKeys,
   z.object({ type: z.literal('executePipe'), script: pipeScript }).strict(),
   placeModel, placePrimitive, transformModel, deleteObject, renameObject, createGroup, updateGroup, deleteGroup, transformGroup,
   createPath, createCustomPath, bindPath, insertPathClip, updatePathClip, removePathClip, setRootMotion, applyAnimation, createAnimationTrack, removeAnimationTrack,
@@ -295,6 +325,15 @@ const stageOperation = z.discriminatedUnion('type', [
   setActionKeyframe, moveActionKeyframe, deleteActionKeyframe, bindCameraPath, unbindCameraPath, setCameraPathKeyframe,
   extendTimeline, seekTimeline,
 ]).refine(operation => {
+  const targets = operation.type === 'editMeshes' ? operation.targets : operation.type === 'editTopology' ? [operation] : []
+  return targets.every(({ objectId, ops }) => ops.every(op => {
+    if (op.op === 'join') return ops.length === 1 &&
+      new Set([objectId, ...op.targets.map(t => t.objectId)]).size === op.targets.length + 1
+    if (op.op === 'separate') return ops.length === 1
+    if (op.op === 'polyline') return ops.length === 1 && (!op.closed || op.points.length >= 3)
+    return true
+  }))
+}, { message: 'Submit join (distinct objects), separate or polyline alone. Closed polylines need three points.' }).refine(operation => {
   if (operation.type === 'setTrackBlend') return Object.keys(trackBlend).some(key => key in operation)
   if (operation.type === 'setClipBlend') return Object.keys(clipBlend).some(key => key in operation)
   return true
@@ -310,7 +349,7 @@ const stageOperation = z.discriminatedUnion('type', [
 
 export const cameraAgentInputs = {
   inspectContext: z.object({ sceneId }).strict(),
-  inspectModel: z.object({ sceneId, objectId: modelId, topology: z.boolean().optional(), offset: revision.optional(), limit: revision.min(1).max(256).optional() }).strict(),
+  inspectModel: z.object({ sceneId, objectId: modelId, topology: z.boolean().optional(), faces: z.boolean().optional(), offset: revision.optional(), limit: revision.min(1).max(256).optional() }).strict(),
   validatePipe: z.object({ sceneId, script: pipeScript }).strict(),
   inspect: z.object({ sceneId: sceneId.optional() }).strict(),
   getAction: z.object({ sceneId, objectId: modelId, clipId: resourceId, channel: actionChannel.optional(), timeMs: milliseconds.optional() }).strict(),
@@ -378,15 +417,9 @@ const command = z.discriminatedUnion('type', [
 }).refine((value) => value.type !== 'previewFrames' || hasOnePreviewCamera(value), {
   message: 'Use only one of cameraId, view or observe. Only observe accepts quality and a single time.',
 }).refine((value) => {
-  if (value.type !== 'editStage') return true
-  const operation = value.operation
-  const targets = operation.type === 'editMeshes' ? operation.targets : operation.type === 'editTopology' ? [operation] : []
-  return targets.every(({ ops }) => ops.every(op => {
-    if (op.op === 'separate') return ops.length === 1
-    if (op.op === 'polyline') return ops.length === 1 && (!op.closed || op.points.length >= 3)
-    return true
-  }))
-}, { message: 'Submit separate or polyline alone. Closed polylines need three points.' }).refine((value) => {
+  if (value.type === 'inspectModel' && value.faces) return (value.limit ?? 64) <= 128
+  return true
+}, { message: 'Semantic face pages contain at most 128 faces.' }).refine((value) => {
   if (value.type !== 'listResources') return true
   const { kind, objectId, poseAssetId, timeSeconds, animationAssetId, timesSeconds } = value
   if (kind === 'animationFrames') return Boolean(animationAssetId && timesSeconds) && !objectId && !poseAssetId && timeSeconds === undefined
@@ -401,6 +434,17 @@ const command = z.discriminatedUnion('type', [
 
 export type CameraAgentCommand = z.infer<typeof command>
 
+// Both transports must allow the modeling Worker to finish before cancelling its edit lease.
+export function cameraCommandTimeoutMs(command: CameraAgentCommand) {
+  if (command.type === 'exportStill' || command.type === 'exportVideo') return 15 * 60_000
+  if (command.type === 'inspectModel') return 45_000
+  if (command.type === 'editStage' &&
+      ['executePipe', 'bakeModel', 'editTopology', 'editMeshes', 'editModifiers', 'createMesh'].includes(command.operation.type)) {
+    return 120_000
+  }
+  return 30_000
+}
+
 export function parseCameraAgentCommand(value: unknown): CameraAgentCommand {
   return command.parse(value)
 }
@@ -408,17 +452,43 @@ export function parseCameraAgentCommand(value: unknown): CameraAgentCommand {
 const fileName = z.string().min(1).max(255)
   .regex(/^[^/\\\u0000-\u001f\u007f]+$/).refine((name) => name !== '.' && name !== '..')
 
+const modelingCapabilities = z.object({
+  version: revision, backend: resourceId, primitives: z.array(resourceId), operations: z.array(resourceId),
+  modifiers: z.array(resourceId), limits: z.record(resourceId, revision),
+}).strict()
+const sources = z.object({
+  depth: revision, units: revision,
+  parts: z.array(z.object({ key: resourceId, sourceId: resourceId.optional() }).strict()),
+  issue: z.enum(['MISSING_SOURCE', 'SOURCE_CHANGED', 'TRANSFORM_CHANGED', 'AMBIGUOUS_SOURCE', 'DOCUMENT_LIMIT']).optional(),
+}).strict()
+const semanticFace = z.object({
+  id: revision, owner: resourceId, role: resourceId, triangles: revision,
+  tags: z.array(z.string()).optional(), anchors: anchors.optional(),
+}).strict()
+const rgba = z.array(z.number().finite()).length(4)
+const warnings = z.array(z.string()).optional()
+const parameter = z.number().finite().optional()
+const inspectedModifier = z.object({
+  id: resourceId, kind: resourceId, enabled: z.boolean(), code: z.string().max(8192).optional(),
+  op: resourceId.optional(), anchors: anchors.optional(), ...referenceFields,
+  amount: parameter, segments: revision.optional(), width: parameter, radius: parameter, profile: parameter,
+  depth: parameter, inset: parameter, thickness: parameter, operation: resourceId.optional(), triangleCount: revision.optional(),
+}).strict()
 const result = z.union([
-  z.object({ type: z.literal('inspectContext'), sceneId, ...contextFields, topologyOperations: z.array(resourceId),
+  z.object({ type: z.literal('inspectContext'), sceneId, ...contextFields, modeling: modelingCapabilities.optional(), topologyOperations: z.array(resourceId),
     readOnlyReason: z.string().optional() }).strict(),
   z.object({ type: z.literal('inspectModel'), topology: z.object({
     generation: revision, offset: revision, totals: z.object({ vertices: revision, edges: revision, faces: revision }).strict(),
-    vertices: z.array(z.object({ id: revision, position: xyz })),
-    edges: z.array(z.object({ id: revision, vertices: ids })),
-    faces: z.array(z.object({ id: revision, vertices: ids })),
+    vertices: z.array(z.object({ id: revision, position: xyz, color: rgba.optional(), weights: z.array(z.number().finite()).optional() })),
+    edges: z.array(z.object({ id: revision, vertices: ids, sharp: z.boolean().optional(), seam: z.boolean().optional(), crease: z.number().finite().optional() })),
+    faces: z.array(z.object({ id: revision, vertices: ids, material: revision.optional(), smooth: z.boolean().optional(),
+      tags: z.array(z.string()).optional(), source: z.string().optional(), uv: z.array(z.array(z.number().finite()).length(2)).optional(),
+      normals: z.array(xyz).optional(), colors: z.array(rgba).optional() })),
     diagnostics,
   }).strict().optional(), sceneId, objectId: modelId, revision, inputHash: resourceId, stats: meshStats,
-    modifiers: z.array(z.object({ id: resourceId, kind: resourceId, enabled: z.boolean(), code: z.string().max(8192).optional() }).strict()),
+    placementId: resourceId.optional(), sourceId: resourceId.optional(), sources: sources.optional(), warnings,
+    faces: z.array(semanticFace).max(128).optional(), offset: revision.optional(), totalFaces: revision.optional(),
+    modifiers: z.array(inspectedModifier),
   }).strict(),
   z.object({ type: z.literal('validatePipe'), sceneId, revision, ...pipePlan }).strict(),
   z.object({ type: z.literal('getAction'), sceneId, objectId: modelId, clipId: resourceId,
@@ -487,10 +557,11 @@ const result = z.union([
         objectId: modelId, inputHash: resourceId, generation: revision, stats: meshStats,
         diagnostics, selection: elements, remap: z.record(z.string(), ids), warnings: z.array(z.string()),
       }).strict()).min(2).max(64) }).strict(),
-      editTopology.extend({ inputHash: resourceId, stats: meshStats, generation: revision.optional(),
+      selectModels,
+      editTopology.extend({ warnings, inputHash: resourceId, stats: meshStats, generation: revision.optional(),
         diagnostics: diagnostics.optional(), selection: elements.optional(), created: z.array(modelId).optional(),
         remap: z.record(z.string(), ids).optional(), remaps: z.array(z.record(z.string(), revision)).optional() }),
-      editModifiers.extend({ inputHash: resourceId, stats: meshStats }),
+      editModifiers.extend({ warnings, inputHash: resourceId, stats: meshStats }),
       z.object({ type: z.literal('executePipe'), ...pipePlan, objects: z.record(z.string(), objectId),
         motion: z.array(z.object({ tool: resourceId, data: z.record(z.string(), z.unknown()) }).strict()).optional(),
         stripIds: z.array(resourceId), clipIds: z.array(resourceId), jobIds: z.array(resourceId) }).strict(),
@@ -525,15 +596,37 @@ const result = z.union([
 
 export type CameraAgentResult = z.infer<typeof result>
 
+// Compare the echoed edit structurally. JSON transports can omit optional undefined fields
+// and reorder object keys, but must preserve the order of operations and join participants.
+function sameEditValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((item, i) => sameEditValue(item, b[i]))
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(b)) return false
+  const left = a as Record<string, unknown>
+  const right = b as Record<string, unknown>
+  return Object.keys(left).every(key => sameEditValue(left[key], right[key])) &&
+    Object.keys(right).every(key => right[key] === undefined || Object.hasOwn(left, key))
+}
+
 // Validate receipts at both IPC boundaries before the agent can reuse target IDs.
 export function matchesStageEdit(
   operation: Extract<CameraAgentCommand, { type: 'editStage' }>['operation'],
   receipt: Extract<CameraAgentResult, { type: 'editStage' }>['operation'],
 ): boolean {
   if (receipt.type !== operation.type) return false
+  if (operation.type === 'selectModels') {
+    return receipt.type === 'selectModels' && receipt.objectIds.length === operation.objectIds.length &&
+      receipt.objectIds.every((id, i) => id === operation.objectIds[i])
+  }
   if (operation.type === 'editMeshes') {
     return receipt.type === 'editMeshes' && receipt.results.length === operation.targets.length &&
       receipt.results.every((item, i) => item.objectId === operation.targets[i]?.objectId)
+  }
+  if (operation.type === 'editTopology' || operation.type === 'editModifiers') {
+    return (receipt.type === 'editTopology' || receipt.type === 'editModifiers') &&
+      receipt.objectId === operation.objectId && receipt.expectedInputHash === operation.expectedInputHash &&
+      (operation.type !== 'editTopology' || (receipt.type === 'editTopology' && receipt.expectedGeneration === operation.expectedGeneration)) &&
+      sameEditValue(operation.ops, receipt.ops)
   }
   if ('objectId' in operation && (!('objectId' in receipt) || receipt.objectId !== operation.objectId)) return false
   if ('groupId' in operation && (!('groupId' in receipt) || receipt.groupId !== operation.groupId)) return false
@@ -556,7 +649,20 @@ export function parseCameraAgentResult(value: unknown, request?: CameraAgentComm
       frames: z.array(z.object({ timeMs: milliseconds, data }).strict()).length(1),
     }).strict().parse(value)
   }
-  return result.parse(value)
+  const parsed = result.parse(value)
+  if (request?.type === 'editStage' && (parsed.type !== 'editStage' || !matchesStageEdit(request.operation, parsed.operation))) {
+    throw new CameraAgentError('COMMAND_FAILED')
+  }
+  if (request?.type === 'inspectModel') {
+    const { offset = 0, limit = 64 } = request
+    if (parsed.type !== 'inspectModel' || parsed.objectId !== request.objectId ||
+        (request.faces && (parsed.offset !== offset || parsed.totalFaces === undefined || !parsed.faces || parsed.faces.length > limit)) ||
+        (request.topology && (parsed.topology?.offset !== offset || parsed.topology.vertices.length > limit ||
+          parsed.topology.edges.length > limit || parsed.topology.faces.length > limit))) {
+      throw new CameraAgentError('COMMAND_FAILED')
+    }
+  }
+  return parsed
 }
 
 export const cameraAgentErrorCodes = [
@@ -564,6 +670,11 @@ export const cameraAgentErrorCodes = [
   'PRODUCTION_DESTINATION_UNAVAILABLE', 'STAGE_OBJECT_UNAVAILABLE', 'INVALID_STAGE_EDIT', 'PREVIEW_UNAVAILABLE',
 ] as const
 export type CameraAgentErrorCode = (typeof cameraAgentErrorCodes)[number]
+
+export const modelingErrorReason = z.enum([
+  ...sources.shape.issue.unwrap().options, 'INPUT_HASH_MISMATCH', 'GENERATION_MISMATCH', 'INVALID_GEOMETRY',
+  'INVALID_TOPOLOGY', 'INVALID_PLACEMENT', 'missing or ambiguous reference', 'reference does not match anchor',
+])
 
 // Only bounded Pipe diagnostics may cross renderer, worker and HTTP boundaries.
 const pipeDiagnostic = z.object({
@@ -573,6 +684,8 @@ const pipeDiagnostic = z.object({
   line: z.number().int().positive().max(32769).optional(),
   column: z.number().int().positive().max(32769).optional(),
   completed: z.number().int().min(0).max(128).optional(),
+  reason: modelingErrorReason.optional(),
+  targetIndex: revision.max(63).optional(),
 }).strict()
 export type PipeDiagnostic = z.infer<typeof pipeDiagnostic>
 

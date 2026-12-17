@@ -273,15 +273,13 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
         if ('revision' in result && result.type !== 'inspect') await sceneEditor.flushState()
         return result
       }, request.view)
-    })
-    const stopAgentTurn = ipc.onAgentTurnEnded((turnId) => { void takeover.release(turnId).catch(report) })
+    }, (turnId) => { void takeover.release(turnId).catch(report) })
 
     return () => {
       active = false
       stopGuard()
       unsubscribe()
       agent.dispose()
-      stopAgentTurn()
       stopViewPersistence?.()
       stopViewPersistence = undefined
       void takeover.release().catch(() => {})

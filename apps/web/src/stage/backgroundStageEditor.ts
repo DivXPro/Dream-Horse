@@ -41,7 +41,9 @@ export async function installBackgroundStageEditor(ipc: CameraIpc) {
     const editor = await mounted.open()
     const { api } = editor
     const renderer = createIsolatedStageRenderer({ projectId, dramaId, libraryBaseUrl })
-    const takeover = createCameraAgentTakeover(async () => {}, () => {}, renderer.dispose, {
+    // Keep the SDK locked for the whole turn. If a Pipe step starts after
+    // cancellation, it must not fall back to unrestricted interactive editing.
+    const takeover = createCameraAgentTakeover(locked => editor.setReadOnly(locked), () => {}, renderer.dispose, {
       async sampleObjects(timeSeconds, signal) {
         await waitForCameraModels(api, signal)
         await api.sequence.seek({ position: timeSeconds })
@@ -74,19 +76,18 @@ export async function installBackgroundStageEditor(ipc: CameraIpc) {
           await editor.flushState()
         }
         return result
-      }, request.view))
-    const stopTurn = ipc.onAgentTurnEnded((id) => { void takeover.release(id) })
+      }, request.view), (id) => { void takeover.release(id).catch(() => {}) })
     let savingForClose: Promise<void> | undefined
     const stopCommands = ipc.onCommand(async (command, requestId) => {
       if (command.type !== 'dispose') throw new CameraAgentError('COMMAND_FAILED')
       // A retried close can arrive while the previous flush is still running.
-      savingForClose ??= agent.drain().then(() => editor.flushState()).finally(() => { savingForClose = undefined })
+      savingForClose ??= agent.drain().then(() => takeover.release()).then(() => editor.flushState())
+        .finally(() => { savingForClose = undefined })
       await savingForClose
       await ipc.confirmBackgroundSave(requestId)
       await editor.closeScene()
       agent.dispose()
       renderer.dispose()
-      stopTurn()
       stopCommands()
       mounted.unmount()
     })

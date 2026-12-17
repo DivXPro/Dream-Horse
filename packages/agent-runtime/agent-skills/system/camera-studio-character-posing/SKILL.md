@@ -2,7 +2,7 @@
 name: camera-studio-character-posing
 description: 当用户要求在梦马 3D 编辑台摆放或修改人体姿势时使用，包括套用姿势预设、调整指定帧的重心与四肢、抬手或转头、坐下或跪姿、让手脚接触道具或地面、按参考图摆姿势。走位、连续动作和机位编排另用 camera-studio-production。
 metadata:
-  version: '1.5.0'
+  version: '1.5.1'
   localizations:
     en:
       name: 3D Character Posing

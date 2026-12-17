@@ -37,7 +37,7 @@ plate = solid("result = box(2.8, 2.8, 0.36) | bevel(\"vertical\", 0.38, 8)")
 {"type":"editModifiers","objectId":"model:Plate","expectedInputHash":"HASH","ops":[{"op":"setParam","id":"op1","field":"code","value":"result = box(3, 2, 0.4)"}]}
 ```
 
-只对 recipe 修改器设置 code。还可用 `setEnabled` 配合 enabled、`move` 配合 direction（1 或 -1），以及 `remove`。每次最多 32 项。修改后重新检查几何统计与修改器顺序。
+只对 recipe 修改器设置 code。还可用 `setEnabled` 配合 enabled、`move` 配合 direction（1 或 -1），以及 `remove`。每次最多 64 项。修改后重新检查几何统计与修改器顺序。
 
 ## 弧线行走和低机位跟拍
 
@@ -75,7 +75,7 @@ frame 是从 0 开始的帧号。等待回执，读取 operation.assetId 和实�
 
 ## 可编辑网格
 
-DreamBird 2.2 的宿主提供 `inspect_camera_studio_context`。传入 `sceneId`，检查 `region`、`mode`、`tool`、`selectionCount` 和 `busy`。预览中暂停写入，结束后重新检查。遇到 `EDITOR_UNAVAILABLE` 也先复查上下文。不要将界面动作 `operators` 当作工具调用。只使用 `topologyOperations` 中的拓扑操作。若返回 `readOnlyReason`，先解决只读状态。
+合并、分离、诊断与修复见 [DreamBird 2.7 建模](modeling-27.md)。当前宿主提供 `inspect_camera_studio_context`。传入 `sceneId`，检查 `region`、`mode`、`tool`、`selectionCount` 和 `busy`。预览中暂停写入，结束后重新检查。遇到 `EDITOR_UNAVAILABLE` 也先复查上下文。不要将界面动作 `operators` 当作工具调用。只使用 `topologyOperations` 中的拓扑操作。若返回 `readOnlyReason`，先解决只读状态。
 
 1. 用 `inspect_camera_studio` 取得场景 revision。新建空网格时调用 `edit_camera_studio_stage`，传入 `{sceneId, expectedRevision: revision, operation: {type: "createMesh", name: "台面"}}`，记录回执的 `operation.objectId`。已有模型直接使用其 ID。首次拓扑写入会把参数模型的求值结果转成可编辑网格。需要保留实时参数时继续使用 `editModifiers`。
 2. 调用 `inspect_camera_studio_model({sceneId, objectId, topology: true, offset: 0, limit: 64})`。每次同时分页读取顶点、边和面，按 `topology.totals` 翻页，limit 最大 256。只用返回的稳定 ID，不用数组下标。不同页的 revision、inputHash、generation 必须一致。
@@ -94,7 +94,7 @@ const input = {
 ```
 
 4. 每批执行后重新检查模型并更新三项版本值。可用 `fill` 传闭环 edges，再用 `extrude` 传 face 和 delta。检查回执 selection、remap 和 diagnostics 中的 boundary、nonManifold。冲突时重新定位元素，禁止直接重放。
-5. 每批 1 到 64 项，修改器单独提交。可用 `createVertex`、`connect`、`merge`、`delete`、`duplicate`、`transform` 和 `slide`。transform 使用列主序 16 项矩阵，可附带 proportional。slide 只选顶点或边，factor 在 -1 和 1 之间且不能为零。`polyline` 和 `separate` 各自单独提交。折线最多 32 点。分离前核对 selectedObjectIds 中已选中目标静态物体，分离后核对 created 和 remaps。
+5. 每批 1 到 64 项，修改器单独提交。可用 `createVertex`、`connect`、`merge`、`delete`、`duplicate`、`transform` 和 `slide`。transform 使用列主序 16 项矩阵，可附带 proportional。slide 只选顶点或边，factor 在 -1 和 1 之间且不能为零。`polyline`、`join` 和 `separate` 各自单独提交。折线最多 32 点。分离前核对 selectedObjectIds 中已选中目标静态物体，分离后核对 created 和 remaps。
 
 也可用 Scene Pipe 创建可复现的几何体。内层 Geometry Pipe 使用 Z 向上，按本页的预检和执行流程提交下列脚本。
 

@@ -22,3 +22,20 @@ it('revokes modeling access on abort, completion and failure, scoped to one proj
   })).rejects.toThrow('failed')
   expect(agentEditLease(project)).toBeUndefined()
 })
+
+it('rejects expired and overlapping dispatches without replacing the original lease', async () => {
+  const project = {} as IProject
+  const controller = new AbortController()
+  let calls = 0
+  const overlap = () => withModelingAccess(project, new AbortController().signal, async () => ++calls)
+  await withModelingAccess(project, controller.signal, async () => {
+    const lease = stageModeling.agentEditLease(project)
+    await expect(overlap()).rejects.toMatchObject({ code: 'EDITOR_UNAVAILABLE' })
+    expect(stageModeling.agentEditLease(project)).toBe(lease)
+    controller.abort()
+    await expect(overlap()).rejects.toMatchObject({ code: 'EDITOR_UNAVAILABLE' })
+    expect(stageModeling.agentEditLease(project)).toBeUndefined()
+  })
+  await expect(withModelingAccess(project, controller.signal, async () => ++calls)).rejects.toMatchObject({ code: 'ABORTED' })
+  await expect(overlap()).resolves.toBe(1)
+})

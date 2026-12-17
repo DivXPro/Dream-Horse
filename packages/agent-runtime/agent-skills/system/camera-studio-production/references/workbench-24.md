@@ -1,10 +1,10 @@
-# DreamBird 2.4 编辑流程
+# DreamBird 多对象与动画编辑流程
 
 先用 `inspect_camera_studio_context` 检查 busy、可用操作和只读原因。用户正在拖动时等其结束。用 `inspect_camera_studio` 取得场景版本和真实对象 ID。下文的结构化操作均作为 `edit_camera_studio_stage({sceneId, expectedRevision, operation})` 的 operation。每次写入后更新版本。
 
 ## 多网格与高级操作
 
-用 [Scene Pipe](scene-pipe.md) 创建新网格，先以 `validate_camera_studio_pipe` 预检，再用相同脚本和预检版本执行 `executePipe`。示例会添加两个三角形。
+用 [Scene Pipe](scene-pipe.md) 创建新网格，先以 `validate_camera_studio_pipe` 预检，再用相同脚本和预检版本执行 `executePipe`。示例会添加两个闭合的三角形线框。
 
 ```pipe
 left = mesh()
@@ -24,7 +24,7 @@ meshEdit([left, right], ["[{\"op\":\"polyline\",\"points\":[[0,0,0],[1,0,0],[1,0
 }
 ```
 
-2～64 个不同网格共用一次提交和撤销。读取 operation.results 中各自的 inputHash、generation、selection、remap 和 diagnostics。单网格用 editTopology。separate 仅能单独用于单网格。bridge 的 edges 必须在同一对象内组成两个等长且不相交的闭环，gridFill 需要偶数边闭环。bevel 是单段倒角，端点各有三条流形边，amount 用局部长度。遇到冲突重新读取全部目标和版本，禁止沿用旧 ID 重放。
+2～64 个不同网格共用一次提交和撤销。读取 operation.results 中各自的 inputHash、generation、selection、remap 和 diagnostics。单网格用 editTopology。join 与 separate 分别单独提交。bridge 支持两个不等长简单环和 cuts、twist，gridFill 支持偶数环的 span、offset。bevel 使用局部长度 amount，可加 segments 和 profile。详见 [DreamBird 2.7 建模](modeling-27.md)。多对象 meshEdit 的原子性只覆盖这一步，先前创建的对象会保留。遇到冲突重新读取全部目标和版本，禁止沿用旧 ID 重放。
 
 ## 动画分层与曲线
 

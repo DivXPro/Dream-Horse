@@ -1,13 +1,17 @@
 # DreamBird packages in DreamHorse
 
 DreamHorse installs `@dreamerbird/workbench`, `@dreamerbird/core` and
-`@dreamerbird/r3f` at version `2.1.0` from npm. See the
-[release source](https://github.com/DivXPro/DreamBird/tree/v2.1.0).
+`@dreamerbird/r3f` at version `2.7.0` from npm. The transitive React and
+Dataverse adapters use the same release. The independent `@dreamerbird/threeik`
+dependency stays at `0.4.0` as required by Workbench. See the
+[release source](https://github.com/DivXPro/DreamBird/tree/v2.7.0).
 
 The web and desktop editors use Workbench with native modeling enabled.
 The versioned pnpm patch preserves the host's local IK mode for Agent edits.
-It also allows the modeling API to write during a scoped Agent command while
-the host keeps interactive editing locked.
+It unregisters stale rigs when the active character changes. The patch also passes the
+SDK write guard through join and separation. Exact edits under the interactive
+lock must retain the same project-scoped Agent lease after Worker evaluation. Deploy the
+modeling Worker and its ABI 24 kernel.wasm together.
 When upgrading, check the internal outline and scene aliases against the new
 package layout and run the pose and stage tests.
 
@@ -33,11 +37,13 @@ WASM files supplied by `draco3dgltf`.
 ## Updating DreamBird
 
 1. Update the three direct package pins together in `apps/web/package.json`.
-2. Run `pnpm install` and retain the `pnpm-lock.yaml` changes.
-3. Run `pnpm --filter @dreamloom/web build` and
-   `cd apps/web && npx vitest run test/reproducible-build.test.ts`.
+2. Review the Workbench patch against the new release. Update the versioned patch
+   and the root `pnpm.patchedDependencies` entry for any fixes still required.
+3. Run `pnpm install` and retain the `pnpm-lock.yaml` changes.
+4. Follow the [integration checks](../../docs/dreambird-integration.md) for the
+   installed packages, browser session and production assets.
 
 ## License notes
 
-Workbench 2.1.0 declares Apache-2.0. Retain the license files and third-party
+Workbench 2.7.0 declares Apache-2.0. Retain the license files and third-party
 notices accompanying the distributed packages and assets.

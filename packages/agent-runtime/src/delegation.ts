@@ -12,6 +12,7 @@ export type AgentDelegationScope = {
   userId: string
   sessionId?: string
   cameraTurnId?: string
+  mcpCameraEditor?: true
   scopes?: string[]
   resource?: string
 }
@@ -55,6 +56,7 @@ export function createAgentDelegationVerifier(key: KeyObject) {
         || (claims.cameraTurnId !== undefined && (
           (purpose !== 'chat' && purpose !== 'app-api') || !cameraTurnIdSchema.safeParse(claims.cameraTurnId).success
         ))
+        || (claims.mcpCameraEditor !== undefined && (purpose !== 'mcp' || claims.mcpCameraEditor !== true))
         || (claims.resource !== undefined && (purpose !== 'mcp-client' || typeof claims.resource !== 'string'))
         || (claims.scopes !== undefined && (!Array.isArray(claims.scopes) || claims.scopes.some((scope) => typeof scope !== 'string')))) return null
       return claims as AgentDelegationScope

@@ -87,8 +87,33 @@ export async function waitForCameraModels(api: WorkbenchApi, signal: AbortSignal
   }
 }
 
+// A restored placement may be visible before its controller or exact packet is ready.
+// Retry only the read, never an edit or a failed/unsupported model evaluation.
+async function inspectMountedModel(
+  api: WorkbenchApi, args: Parameters<WorkbenchApi['modeling']['inspect']>[0], signal: AbortSignal,
+) {
+  // A cold WASM worker may take 30 s. Share one budget across mounting and evaluation.
+  const timeout = 35_000
+  const deadline = performance.now() + timeout
+  await waitForMountedStageObject(api, args.objectId, signal, timeout)
+  while (true) {
+    assertCameraAgentActive(signal)
+    try {
+      return await api.modeling.inspect(args)
+    } catch (error) {
+      assertCameraAgentActive(signal)
+      const { code, message, details } = (error ?? {}) as { code?: string; message?: string; details?: { reason?: string } }
+      const pending = (code === 'OBJECT_NOT_FOUND' && message === 'Native solid not mounted') ||
+        (code === 'INVALID_STATE' && message === 'No exact solid available' &&
+          ['loading', 'saving', 'ready'].includes(details?.reason ?? ''))
+      if (!pending || performance.now() >= deadline) throw pipeError(error)
+      await new Promise(resolve => setTimeout(resolve, 80))
+    }
+  }
+}
+
 export async function runCameraAgentCommand(
-  editor: Pick<WorkbenchHandle, 'api' | 'getCommittedSceneState'> & { sceneProps: Pick<WorkbenchHandle['sceneProps'], 'project'> },
+  editor: Pick<WorkbenchHandle, 'api' | 'getCommittedSceneState' | 'flushState'> & { sceneProps: Pick<WorkbenchHandle['sceneProps'], 'project'> },
   scene: CameraScene,
   request: CameraAgentRequest,
   saveExport: CameraIpc['saveAgentExport'],
@@ -113,30 +138,44 @@ export async function runCameraAgentCommand(
     case 'inspectContext': {
       const context = await api.context.inspect()
       const capabilities = () => api.modeling.capabilities()
-      const { topologyOperations, readOnlyReason } = await (request.turnId
+      const { topologyOperations, readOnlyReason, version, backend, primitives, operations, modifiers, limits } = await (request.turnId
         ? withModelingAccess(project, signal, capabilities)
         : capabilities())
       assertCameraAgentActive(signal)
-      return { type: command.type, sceneId, ...context, topologyOperations: [...topologyOperations], readOnlyReason }
+      return parseCameraAgentResult({
+        type: command.type, sceneId, ...context, topologyOperations, readOnlyReason,
+        modeling: { version, backend, primitives, operations, modifiers, limits },
+      })
     }
     case 'inspectModel': {
-      const { revision, inputHash, stats, modifiers, topology } = await api.modeling.inspect({
-        objectId: command.objectId, ...(command.topology && { topology: true }),
-      })
       const { offset = 0, limit = 64 } = command
+      const { objectId, revision, inputHash, stats, modifiers, topology, placementId, sourceId, sources, warnings,
+        totalFaces, faces } = await inspectMountedModel(api, {
+        objectId: command.objectId, ...(command.topology && { topology: true }),
+        ...(command.faces && { offset, limit }),
+      }, signal)
       const mesh = topology?.mesh
       assertCameraAgentActive(signal)
-      return { type: command.type, sceneId, objectId: command.objectId, revision, inputHash, stats,
+      return parseCameraAgentResult({
+        type: command.type, sceneId, objectId: objectId ?? command.objectId, revision, inputHash, stats,
+        placementId, sourceId, sources, warnings,
+        ...(command.faces && { offset, totalFaces, faces }),
         ...(mesh && topology && { topology: {
           generation: mesh.generation, offset, diagnostics: topology.diagnostics,
           totals: { vertices: mesh.vertices.length, edges: mesh.edges.length, faces: mesh.faces.length },
-          vertices: mesh.vertices.slice(offset, offset + limit).map(({ id, position }) => ({ id, position })),
-          edges: mesh.edges.slice(offset, offset + limit).map(({ id, vertices }) => ({ id, vertices })),
-          faces: mesh.faces.slice(offset, offset + limit).map(({ id, vertices }) => ({ id, vertices })),
+          vertices: mesh.vertices.slice(offset, offset + limit),
+          edges: mesh.edges.slice(offset, offset + limit),
+          faces: mesh.faces.slice(offset, offset + limit),
         } }),
-        modifiers: modifiers.map(({ id, kind, enabled, code }) => ({
-          id, kind, enabled, ...(typeof code === 'string' && { code }),
-        })) }
+        // Keep editable references, never copy entire modifiers (assets, boolean geometry).
+        modifiers: modifiers.map(({
+          id, kind, enabled, code, refs, anchors, parts, firstSize, selector, op,
+          amount, segments, width, radius, profile, depth, inset, thickness, operation, triangleCount,
+        }) => ({
+          id, kind, enabled, code, refs, anchors, parts, firstSize, selector, op,
+          amount, segments, width, radius, profile, depth, inset, thickness, operation, triangleCount,
+        })),
+      }, command)
     }
     case 'validatePipe': {
       const validate = () => api.pipe.validate({ script: command.script })
@@ -256,7 +295,14 @@ export async function runCameraAgentCommand(
       const needsLease = request.turnId && (operation.type === 'executePipe' ||
         operation.type === 'createMesh' || operation.type === 'editMeshes' || operation.type === 'editTopology' ||
         operation.type === 'editModifiers' || operation.type === 'bakeModel')
-      const result = await (needsLease ? withModelingAccess(project, signal, edit) : edit())
+      const result = await (needsLease ? withModelingAccess(project, signal, edit) : edit()).catch(async (error: unknown) => {
+        // Successful Pipe steps survive a later failure. Persist them before
+        // returning the diagnostic, without replaying any mutation.
+        if (operation.type === 'executePipe' && error instanceof CameraAgentError && error.pipe?.completed && !signal.aborted) {
+          await editor.flushState()
+        }
+        throw error
+      })
       if (operation.type === 'deleteObject' && operation.objectId === view.cameraId) delete view.cameraId
       return result
     }

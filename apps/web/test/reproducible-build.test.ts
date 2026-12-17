@@ -81,8 +81,26 @@ it('keeps a single Core and Dataverse instance across the installed Workbench an
   const fromWorkbench = createRequire(requireFromWeb.resolve('@dreamerbird/workbench'))
   const fromR3f = createRequire(fromWorkbench.resolve('@dreamerbird/r3f'))
   const fromReact = createRequire(fromWorkbench.resolve('@dreamerbird/react'))
+  const release = readWebPackageJson().dependencies['@dreamerbird/workbench']
+  for (const name of ['core', 'workbench', 'react', 'dataverse']) {
+    expect(fromWorkbench(`@dreamerbird/${name}/package.json`).version, name).toBe(release)
+  }
+  expect(fromWorkbench.resolve('@dreamerbird/r3f')).toBe(requireFromWeb.resolve('@dreamerbird/r3f'))
+  expect(fromWorkbench.resolve('@dreamerbird/core')).toBe(requireFromWeb.resolve('@dreamerbird/core'))
   expect(fromR3f.resolve('@dreamerbird/core')).toBe(requireFromWeb.resolve('@dreamerbird/core'))
+  for (const peer of ['react', 'react-dom']) {
+    expect(fromReact.resolve(peer), peer).toBe(requireFromWeb.resolve(peer))
+  }
   for (const loader of [fromReact, fromR3f, createRequire(requireFromWeb.resolve('@dreamerbird/core'))]) {
     expect(loader.resolve('@dreamerbird/dataverse')).toBe(fromWorkbench.resolve('@dreamerbird/dataverse'))
+  }
+})
+
+it('shares React and Three.js with the Workbench and R3F renderers', () => {
+  for (const adapter of ['@dreamerbird/workbench', '@dreamerbird/r3f', '@react-three/fiber']) {
+    const fromAdapter = createRequire(requireFromWeb.resolve(adapter))
+    for (const peer of ['react', 'three']) {
+      expect(fromAdapter.resolve(peer), adapter).toBe(requireFromWeb.resolve(peer))
+    }
   }
 })

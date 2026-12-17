@@ -234,6 +234,80 @@ test('Agent can inspect modeling access and create a mesh and a native solid dur
   }
 })
 
+test('Agent cuts through a solid in the background and reads both saved modifiers after reopening', async () => {
+  const workDir = await mkdtemp(join(tmpdir(), 'dreamloom-background-model-'))
+  let hidden!: () => void
+  let reopened!: () => void
+  const editorClosed = new Promise<void>(resolve => { hidden = resolve })
+  const editorReady = new Promise<void>(resolve => { reopened = resolve })
+  let part = ''
+  let savedHash = ''
+  let placementId: string | undefined
+  let app: ElectronApplication | undefined
+  const model = await startModelServer(async (last) => {
+    if (!last) return toolCall('inspect', 'inspect_camera_studio', {})
+    const response = JSON.parse(last.content)
+    if (response.error) throw Error(`${last.tool_call_id}: ${JSON.stringify(response.error)}`)
+    const result = parseCameraAgentResult(response)
+    const { sceneId } = result
+    const inspect = (id: string) => toolCall(id, 'inspect_camera_studio_model', { sceneId, objectId: part })
+    if (result.type === 'inspect') {
+      await editorClosed
+      return toolCall('create', 'edit_camera_studio_stage', {
+        sceneId, expectedRevision: result.revision,
+        operation: { type: 'executePipe', script: 'part = solid("result = box(1,1,1)")' },
+      })
+    }
+    if (result.type === 'editStage' && result.operation.type === 'executePipe') {
+      if (last.tool_call_id === 'cut') return inspect('saved')
+      part = result.operation.objects.part!
+      const script = `part = object(${JSON.stringify(part)})
+meshKnife(part, [[[-0.5,0.25,0.5],[0.1,0.6,0.5],[0.5,0.65,0.5]],[[-0.5,0.25,-0.5],[0.1,0.6,-0.5],[0.5,0.65,-0.5]]])`
+      return toolCall('cut', 'edit_camera_studio_stage', {
+        sceneId, expectedRevision: result.revision, operation: { type: 'executePipe', script },
+      })
+    }
+    if (result.type !== 'inspectModel') throw Error('Unexpected reply ' + last.tool_call_id)
+    expect(result.modifiers.map(m => m.op ?? m.kind)).toEqual(['recipe', 'knife', 'knife'])
+    if (last.tool_call_id === 'saved') {
+      savedHash = result.inputHash
+      placementId = result.placementId
+      await editorReady
+      return inspect('restored')
+    }
+    expect(result.inputHash).toBe(savedHash)
+    expect(result.placementId).toBeTruthy()
+    expect(result.placementId).toBe(placementId)
+    return { content: 'Cut restored.' }
+  })
+  try {
+    app = await launchCameraApp(workDir, model.baseUrl)
+    const page = await app.firstWindow()
+    const { panel, sceneId } = await openAgentStage(page)
+    const stage = page.getByTestId('stage-editor')
+    await panel.getByRole('textbox').fill('Create a box, cut through it and check the saved modifiers.')
+    await panel.getByRole('button', { name: 'Send', exact: true }).click()
+    await expect(stage.getByText('Agent is editing. You can still explore the scene.')).toBeVisible()
+    await stage.getByRole('button', { name: 'Close scene', exact: true }).click()
+    await expect(stage).toHaveCount(0)
+    hidden()
+    await expect.poll(() => !!savedHash || model.failures.length > 0, { timeout: 60_000 }).toBeTruthy()
+    expect(model.failures).toEqual([])
+    await page.evaluate(id => { location.hash = `#/stage/${id}` }, sceneId)
+    await expect(stage.getByRole('button', { name: 'Move', exact: true })).toBeEnabled({ timeout: 30_000 })
+    reopened()
+    await expect.poll(async () => model.failures.length > 0 || await panel.getByText('Cut restored.').isVisible(),
+      { timeout: 30_000 }).toBeTruthy()
+    expect(model.failures).toEqual([])
+  } finally {
+    hidden()
+    reopened()
+    await app?.close()
+    await model.close()
+    await rm(workDir, { recursive: true, force: true })
+  }
+})
+
 for (const character of [maleModel, femaleModel]) {
   for (const background of [false, true]) {
     test(`Agent adjusts ${character.name} with local and fullbody IK ${background ? 'in background' : 'in editor'}`,

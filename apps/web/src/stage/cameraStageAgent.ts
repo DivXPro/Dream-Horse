@@ -127,6 +127,17 @@ async function runStageEdit(api: WorkbenchApi, project: IProject, { expectedRevi
       }
       return { revision, operation: { ...operation, name: saved.name, assetId: saved.assetId } }
     }
+    case 'selectModels': {
+      await Promise.all(operation.objectIds.map(id => waitForMountedStageObject(api, id, signal)))
+      const { revision } = await api.scene.getSnapshot()
+      assertCameraAgentActive(signal)
+      if (revision !== expectedRevision) throw new CameraAgentError('REVISION_CONFLICT')
+      const { objectIds } = await api.selection.selectObjects({ objectIds: operation.objectIds, mode: 'replace' })
+      if (objectIds.length !== operation.objectIds.length || operation.objectIds.some((id, i) => id !== objectIds[i])) {
+        throw new CameraAgentError('CONTEXT_CHANGED')
+      }
+      return { revision, operation }
+    }
     case 'createMesh': {
       const { revision, objectId, inputHash } = await api.modeling.create({
         base: { kind: 'mesh' }, expectedRevision, ...(operation.name && { name: operation.name }), ...(operation.position && { position: operation.position }),
@@ -141,15 +152,17 @@ async function runStageEdit(api: WorkbenchApi, project: IProject, { expectedRevi
     }
     case 'editTopology': {
       const { objectId, expectedGeneration, expectedInputHash, ops } = operation
-      const { revision, warnings, ...receipt } = await api.modeling.apply({
+      const { revision, ...receipt } = await api.modeling.apply({
         objectId, expectedRevision, expectedGeneration, expectedInputHash, ops: jsonFields(ops),
       })
       return { revision, operation: { ...operation, ...receipt } }
     }
     case 'editModifiers': {
       const { objectId, expectedInputHash, ops } = operation
-      const { revision, inputHash, stats } = await api.modeling.apply({ objectId, expectedRevision, expectedInputHash, ops })
-      return { revision, operation: { ...operation, inputHash, stats } }
+      const { revision, objectId: editedId, inputHash, stats, warnings } = await api.modeling.apply({
+        objectId, expectedRevision, expectedInputHash, ops: jsonFields(ops),
+      })
+      return { revision, operation: { ...operation, objectId: editedId ?? objectId, inputHash, stats, warnings } }
     }
     case 'executePipe': {
       const { revision, ...receipt } = await api.pipe.execute({ script: operation.script, expectedRevision })
@@ -398,10 +411,12 @@ export async function editCameraStage(api: WorkbenchApi, project: IProject, comm
     assertCameraAgentActive(signal)
     const changes = await runStageEdit(api, project, command, signal, seek, readScene)
     assertCameraAgentActive(signal)
-    return parseCameraAgentResult({ type: command.type, sceneId: command.sceneId, ...changes })
+    return parseCameraAgentResult({ type: command.type, sceneId: command.sceneId, ...changes }, command)
   } catch (cause) {
     assertCameraAgentActive(signal)
-    if (command.operation.type === 'executePipe') throw pipeError(cause)
+    if (['executePipe', 'createMesh', 'editModifiers', 'editTopology', 'editMeshes'].includes(command.operation.type)) {
+      throw pipeError(cause)
+    }
     const code = cause && typeof cause === 'object' && 'code' in cause ? cause.code : undefined
     switch (code) {
       case 'REVISION_CONFLICT': throw new CameraAgentError('REVISION_CONFLICT')

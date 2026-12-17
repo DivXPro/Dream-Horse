@@ -9,6 +9,7 @@ export {
 export type { AgentStepBudgets, AgentTaskKind } from './agent/step-budgets.js'
 export { createAgentApi, createHttpAgentApi } from './agent/tools/api.js'
 export type { AgentApi, ApiResult } from './agent/tools/api.js'
+export { mcpCameraStudioTools, mcpCameraTimeoutMs } from './agent/tools/camera-studio.js'
 export { buildAgentTools } from './agent/tools/registry.js'
 export type { AgentToolContext, AssetCatalog } from './agent/tools/registry.js'
 export type { ScriptToolExecutor, ScriptToolName } from './agent/tools/script.js'

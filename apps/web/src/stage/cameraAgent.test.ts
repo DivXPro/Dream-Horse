@@ -20,14 +20,15 @@ vi.mock('./stageObjectNames.js', () => ({
 
 function setup(api: Partial<WorkbenchApi>, view: CameraAgentView = { timeSeconds: 0 }, getCommittedSceneState = emptyScene) {
   const controller = new AbortController()
+  const flushState = vi.fn(async () => {})
   const saveExport = vi.fn().mockResolvedValue({ status: 'saved', fileName: 'station-cut.png' })
   const dispatch = sequenceCameraAgentCommands((request, signal) =>
-    runCameraAgentCommand({ api: api as WorkbenchApi, sceneProps: { project }, getCommittedSceneState }, scene, request, saveExport, signal, view),
+    runCameraAgentCommand({ api: api as WorkbenchApi, sceneProps: { project }, getCommittedSceneState, flushState }, scene, request, saveExport, signal, view),
   )
   let requestId = 8
   const execute = (command: CameraAgentRequest['command'], dramaId = scene.dramaId) =>
     dispatch({ id: ++requestId, dramaId, sceneId: scene.sceneId, command }, controller.signal)
-  return { execute, saveExport, controller }
+  return { execute, saveExport, controller, flushState }
 }
 
 test('inspect projects selectable stage objects and timeline without exposing raw SDK properties', async () => {
@@ -698,14 +699,17 @@ test('topology pages preserve stable IDs and busy previews block mutation', asyn
     context: { inspect: async () => context },
     objects: { get: async () => ({ mounted: true }) } as unknown as WorkbenchApi['objects'],
     modeling: {
-      capabilities: async () => ({ topologyOperations: ['connect'] }),
+      capabilities: async () => ({ topologyOperations: ['connect'], version: 24, backend: 'rust-wasm',
+        primitives: ['box'], operations: ['reselect'], modifiers: ['meshEdit'], limits: { maxBevelSegments: 32 } }),
       inspect: async () => ({ revision: 5, inputHash: 'old', modifiers: [], stats,
         topology: { mesh: { generation: 8, vertices: [{ id: 4, position: [0,0,0] }, { id: 17, position: [1,0,0] }], edges: [], faces: [] },
           diagnostics: { solid: false, boundary: [], nonManifold: [] } } }),
       apply,
     } as unknown as WorkbenchApi['modeling'],
   })
-  await expect(execute({ type: 'inspectContext', sceneId })).resolves.toMatchObject({ busy: true, topologyOperations: ['connect'] })
+  await expect(execute({ type: 'inspectContext', sceneId })).resolves.toMatchObject({
+    busy: true, topologyOperations: ['connect'], modeling: { version: 24, limits: { maxBevelSegments: 32 } },
+  })
   await expect(execute({ type: 'inspectModel', sceneId, objectId, topology: true, offset: 1, limit: 1 }))
     .resolves.toMatchObject({ topology: { generation: 8, vertices: [{ id: 17 }] } })
   const ops = [{ op: 'connect', vertices: [4,17] }]
@@ -785,7 +789,7 @@ test('Pipe preflight can inspect mesh capabilities only during the authorized ag
     return { steps: 1, assetIds: [], revision: 1 }
   })
   const api = { pipe: { validate } } as unknown as WorkbenchApi
-  await runCameraAgentCommand({ api, sceneProps: { project }, getCommittedSceneState: emptyScene }, scene, {
+  await runCameraAgentCommand({ api, sceneProps: { project }, getCommittedSceneState: emptyScene, flushState: async () => {} }, scene, {
     id: 1, dramaId: scene.dramaId, sceneId: scene.sceneId, turnId: 'turn-1',
     command: { type: 'validatePipe', sceneId: scene.sceneId, script: 'a = mesh()' },
   }, vi.fn(), signal, { timeSeconds: 0 })
@@ -837,4 +841,134 @@ test('Pipe exposes known worker failures but keeps arbitrary causes private', as
   const command = { type: 'validatePipe' as const, sceneId: scene.sceneId, script: 's = solid("result = box(1,1,1)")' }
   await expect(execute(command)).rejects.toHaveProperty('pipe.message', 'Modeling timed out')
   await expect(execute(command)).rejects.toHaveProperty('pipe.message', 'Could not evaluate the solid')
+})
+
+test('model inspection keeps source identity, semantic anchors, stable refs and paged control data', async () => {
+  const sceneId = scene.sceneId
+  const objectId = 'model:Wall'
+  const sources = { depth: 2, units: 931, parts: [{ key: 'Door', sourceId: 'original' }], issue: 'SOURCE_CHANGED' }
+  const diagnostics = { solid: false, boundary: [4], nonManifold: [5], intersections: [[6, 7]], incomplete: true }
+  const face = { id: 6, vertices: [1, 2, 3], material: 2, uv: [[0, 0], [0, 1], [1, 0]], source: 'Door' }
+  const anchors = [0, 0, 0, 1, 0, 0, 0, 1, 0]
+  const faces = [{ id: 6, owner: 'result', role: 'face-6', triangles: 1, anchors }]
+  const modifier = { id: 'op1', kind: 'meshEdit', op: 'fill', enabled: true, anchors, refs: ['a', 'b', 'c'] }
+  const inspect = vi.fn()
+    .mockRejectedValueOnce({ code: 'OBJECT_NOT_FOUND', message: 'Native solid not mounted' })
+    .mockRejectedValueOnce({ code: 'INVALID_STATE', message: 'No exact solid available', details: { reason: 'loading' } })
+    .mockResolvedValue({
+    revision: 3, inputHash: 'hash', stats: { vertices: 3, edges: 3, faces: 1, triangles: 1 },
+    placementId: 'placed', sourceId: 'base', sources, warnings: ['invalid:op1'], totalFaces: 1, faces,
+    modifiers: [{ ...modifier, asset: 'private' }],
+    topology: { mesh: { generation: 8, vertices: [{ id: 1, position: [0, 0, 0], color: [1, 0, 0, 1] }],
+      edges: [{ id: 4, vertices: [1, 2], seam: true }], faces: [face] }, diagnostics },
+  })
+  const get = vi.fn().mockResolvedValueOnce({ mounted: false }).mockResolvedValue({ mounted: true })
+  const { execute } = setup({
+    objects: { get } as unknown as WorkbenchApi['objects'],
+    modeling: { inspect } as unknown as WorkbenchApi['modeling'],
+  })
+  const result = await execute({ type: 'inspectModel', sceneId, objectId, topology: true, faces: true, limit: 1 })
+  expect(get).toHaveBeenCalledTimes(2)
+  expect(inspect).toHaveBeenCalledTimes(3)
+  expect(inspect).toHaveBeenCalledWith({ objectId, topology: true, offset: 0, limit: 1 })
+  expect(result).toMatchObject({ placementId: 'placed', sourceId: 'base', sources, warnings: ['invalid:op1'],
+    modifiers: [modifier], faces, totalFaces: 1,
+    topology: { generation: 8, diagnostics, faces: [face], edges: [{ seam: true }], vertices: [{ color: [1, 0, 0, 1] }] } })
+  expect(result).not.toHaveProperty('modifiers.0.asset')
+  expect(await execute({ type: 'inspectModel', sceneId, objectId })).not.toHaveProperty('faces')
+})
+
+test('selectModels replaces the exact participants only on the inspected revision', async () => {
+  const objectIds = ['model:Wall', 'model:Door']
+  const selectObjects = vi.fn().mockResolvedValue({ objectIds })
+  const { execute } = setup({
+    scene: { getSnapshot: async () => ({ revision: 5, objects: [] }) },
+    selection: { selectObjects } as unknown as WorkbenchApi['selection'],
+    objects: { get: async () => ({ mounted: true }) } as unknown as WorkbenchApi['objects'],
+  })
+  const operation = { type: 'selectModels', objectIds }
+  const select = (expectedRevision: number) => execute(parseCameraAgentCommand({
+    type: 'editStage', sceneId: scene.sceneId, expectedRevision, operation,
+  }))
+  await expect(select(4)).rejects.toMatchObject({ code: 'REVISION_CONFLICT' })
+  expect(selectObjects).not.toHaveBeenCalled()
+  await expect(select(5)).resolves.toMatchObject({ operation, revision: 5 })
+  expect(selectObjects).toHaveBeenCalledExactlyOnceWith({ mode: 'replace', objectIds })
+})
+
+test('SDK failures preserve bounded source and target diagnostics across direct and Pipe edits', async () => {
+  const failure = { code: 'REVISION_CONFLICT', details: { field: 'expectedGeneration', targetIndex: 1, currentHash: 'private' } }
+  const applyMulti = vi.fn().mockRejectedValueOnce(failure).mockRejectedValueOnce({
+    code: 'INVALID_ARGUMENT', details: { reason: 'INVALID_GEOMETRY', detail: 'Missing or ambiguous reference at anchor 1' },
+  })
+  const { execute, flushState } = setup({
+    modeling: { applyMulti } as unknown as WorkbenchApi['modeling'],
+    pipe: { execute: vi.fn().mockRejectedValue({ code: 'INVALID_STATE', details: {
+      cause: { reason: 'AMBIGUOUS_SOURCE', key: 'private' }, command: 'meshSeparate', completed: 1,
+    } }), validate: vi.fn() },
+  })
+  const edit = (operation: unknown) => execute(parseCameraAgentCommand({
+    type: 'editStage', sceneId: scene.sceneId, expectedRevision: 3, operation,
+  }))
+  const targets = ['model:Wall', 'model:Door'].map(objectId => ({
+    objectId, expectedInputHash: 'old', expectedGeneration: 2,
+    ops: [{ op: 'bevel', edges: [4, 5], amount: 0.02, segments: 4, profile: 0.5 }],
+  }))
+  await expect(edit({ type: 'editMeshes', targets })).rejects.toHaveProperty('pipe', {
+    code: 'REVISION_CONFLICT', reason: 'GENERATION_MISMATCH', targetIndex: 1,
+  })
+  expect(applyMulti).toHaveBeenCalledExactlyOnceWith({ expectedRevision: 3, targets })
+  await expect(edit({ type: 'editMeshes', targets })).rejects.toHaveProperty('pipe.reason', 'missing or ambiguous reference')
+  await expect(edit({ type: 'executePipe', script: 'meshSeparate(wall)' })).rejects.toHaveProperty('pipe', {
+    code: 'INVALID_STATE', command: 'meshSeparate', completed: 1, reason: 'AMBIGUOUS_SOURCE',
+  })
+  expect(flushState).toHaveBeenCalledTimes(1)
+})
+
+test('cold model inspection never retries a failed evaluation or an aborted request', async () => {
+  const unavailable = { code: 'INVALID_STATE', message: 'No exact solid available' }
+  const inspect = vi.fn().mockRejectedValueOnce({ ...unavailable, details: { reason: 'failed' } })
+  const { execute, controller } = setup({
+    modeling: { inspect } as unknown as WorkbenchApi['modeling'],
+    objects: { get: async () => ({ mounted: true }) } as unknown as WorkbenchApi['objects'],
+  })
+  const command = { type: 'inspectModel', sceneId: scene.sceneId, objectId: 'model:Wall' } as const
+  await expect(execute(command)).rejects.toMatchObject({ code: 'CONTEXT_CHANGED' })
+  expect(inspect).toHaveBeenCalledTimes(1)
+  inspect.mockImplementationOnce(async () => {
+    controller.abort()
+    throw { ...unavailable, details: { reason: 'loading' } }
+  })
+  await expect(execute(command)).rejects.toMatchObject({ code: 'ABORTED' })
+  expect(inspect).toHaveBeenCalledTimes(2)
+})
+
+test('inspectModel allows a 30 s cold start and shares the 35 s budget across mounting and evaluation', async () => {
+  vi.useFakeTimers()
+  try {
+    const command = { type: 'inspectModel', sceneId: scene.sceneId, objectId: 'model:Wall' } as const
+    const started = performance.now()
+    const get = vi.fn(async () => ({ mounted: performance.now() - started >= 16_000 }))
+    const inspect = vi.fn(async () => {
+      if (performance.now() - started < 30_000) throw { code: 'OBJECT_NOT_FOUND', message: 'Native solid not mounted' }
+      return { objectId: String(command.objectId), revision: 4, inputHash: 'ready', modifiers: [],
+        stats: { vertices: 8, edges: 12, faces: 6, triangles: 12 } }
+    })
+    const { execute } = setup({
+      objects: { get } as unknown as WorkbenchApi['objects'],
+      modeling: { inspect } as unknown as WorkbenchApi['modeling'],
+    })
+    const ready = expect(execute(command)).resolves.toMatchObject({ inputHash: 'ready' })
+    await vi.advanceTimersByTimeAsync(31_000)
+    await ready
+    inspect.mockRejectedValue({ code: 'OBJECT_NOT_FOUND', message: 'Native solid not mounted' })
+    const expired = expect(execute(command)).rejects.toMatchObject({ code: 'STAGE_OBJECT_UNAVAILABLE' })
+    await vi.advanceTimersByTimeAsync(35_100)
+    await expired
+    inspect.mockResolvedValue({ objectId: 'model:Wrong', revision: 4, inputHash: 'wrong', modifiers: [],
+      stats: { vertices: 8, edges: 12, faces: 6, triangles: 12 } })
+    await expect(execute(command)).rejects.toMatchObject({ code: 'COMMAND_FAILED' })
+  } finally {
+    vi.useRealTimers()
+  }
 })

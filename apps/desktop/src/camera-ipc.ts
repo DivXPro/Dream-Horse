@@ -1,5 +1,6 @@
 import {
   CameraAgentError,
+  cameraCommandTimeoutMs,
   parseCameraAgentCommand,
   matchesStageEdit,
   parseCameraAgentResult,
@@ -773,7 +774,7 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime, cre
     const releaseRendering = target === contents ? keepAgentRendering() : () => {}
     if (target !== contents && session.background) session.background.closeFailures = 0
     return new Promise<CameraAgentResult>((resolve, reject) => {
-      const timeout = isAgentExport(command.type) ? 15 * 60_000 : command.type === 'editStage' && ['executePipe', 'bakeModel', 'editTopology', 'editMeshes', 'createMesh'].includes(command.operation.type) ? 120_000 : 30_000
+      const timeout = cameraCommandTimeoutMs(command)
       const onAbort = () => cancelAgentCommand(pending, 'ABORTED')
       const timer = setTimeout(() => cancelAgentCommand(pending, 'EDITOR_UNAVAILABLE'), timeout)
       let settle!: () => void

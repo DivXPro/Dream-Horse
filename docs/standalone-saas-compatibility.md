@@ -232,6 +232,12 @@ token="$(pnpm --silent --filter @dreamloom/server agent:mcp-token "$drama_id" "$
 mcp_url="http://127.0.0.1:8787/api/dramas/$drama_id/agent/sessions/$session_id/mcp"
 ```
 
+默认 CLI 凭证不授予摄影棚编辑权限。需编辑 3D 场景时，在上述签发命令末尾追加 `--camera-editor`，例如
+`pnpm --silent --filter @dreamloom/server agent:mcp-token "$drama_id" "$session_id" --camera-editor`。
+该选项在签名范围中加入 `drama:write`。系统仍会核对当前会话归属和 owner 或 editor 角色。
+仅当独立 Agent 服务为此会话绑定了无头编辑器时，摄影棚检查、预检与编辑工具才会出现。
+选择操作依赖同一编辑会话，关闭后需重新选择。MCP 不会自动接管已打开的浏览器或桌面编辑器。
+
 将 `mcp_url` 配置为客户端的 Streamable HTTP 地址，并设置 `Authorization: Bearer $token` 请求头。
 客户端可通过 `tools/list` 获取当前工具和参数结构，通过 `tools/call` 调用。MCP 传输本身无状态。
 URL 中的会话用于限定调用和附件归属，工具结果返回给外部客户端。`viewer` 成员可调用读取工具，

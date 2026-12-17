@@ -43,6 +43,7 @@ let system: FastifyInstance
 let worker: FastifyInstance
 let systemOrigin: string
 let workerOrigin: string
+let mcpCamera: Parameters<typeof buildAgentService>[0]['mcpCameraStudio']
 
 const model = new MockLanguageModelV3({
   doGenerate: async () => ({
@@ -70,6 +71,7 @@ const model = new MockLanguageModelV3({
 beforeAll(async () => {
   directory = await mkdtemp(join(tmpdir(), 'dreamloom-agent-service-'))
   worker = buildAgentService({
+    mcpCameraStudio: (scope, signal) => mcpCamera?.(scope, signal),
     systemOrigin: () => new URL(systemOrigin),
     delegationPublicKey: keys.publicKey,
     providers: () => ({
@@ -1023,19 +1025,23 @@ function mcpRequest(path: string, method: string, params?: object, token?: strin
   })
 }
 
-test('MCP lists registered tools and executes validated writes through the existing HTTP routes', async () => {
-  const { id: sessionId } = await createSession()
-  const path = `${drama}/agent/sessions/${sessionId}/mcp`
+async function cliMcpToken(sessionId: string, ...options: string[]) {
   const keyFile = join(directory, 'private.pem')
   await writeFile(keyFile, keys.privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 })
-  const token = execFileSync(process.execPath, [
-    '--import', 'tsx', '--env-file-if-exists=.env', 'src/agent/mcp-token.ts', 'shared', sessionId, 'alice',
+  return execFileSync(process.execPath, [
+    '--import', 'tsx', '--env-file-if-exists=.env', 'src/agent/mcp-token.ts', 'shared', sessionId, 'alice', ...options,
   ], {
     cwd: fileURLToPath(new URL('../../server', import.meta.url)),
     env: { ...process.env, AGENT_DELEGATION_PRIVATE_KEY_FILE: keyFile },
     encoding: 'utf8',
     timeout: 10_000,
   }).trim()
+}
+
+test('MCP lists registered tools and executes validated writes through the existing HTTP routes', async () => {
+  const { id: sessionId } = await createSession()
+  const path = `${drama}/agent/sessions/${sessionId}/mcp`
+  const token = await cliMcpToken(sessionId)
   const initialize = await mcpRequest(path, 'initialize', {
     protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'integration-test', version: '1' },
   }, token)
@@ -1374,5 +1380,73 @@ test('an MCP SDK client discovers OAuth, confirms a session, and refreshes befor
   } finally {
     clock.mockRestore()
     await client.close()
+  }
+})
+
+test('MCP modeling uses a scoped headless host only for active editors', async () => {
+  const { id: sessionId } = await createSession()
+  const scope = { dramaId: 'shared', userId: 'alice', sessionId }
+  const token = await cliMcpToken(sessionId, '--camera-editor')
+  const path = `${drama}/agent/sessions/${sessionId}/mcp`
+  const list = async (url = path, bearer = token) =>
+    (await (await mcpRequest(url, 'tools/list', {}, bearer)).json()).result.tools
+  const edit = expect.objectContaining({ name: 'edit_camera_studio_stage', annotations: { readOnlyHint: false } })
+  expect(await list()).not.toContainEqual(edit)
+  const context = { type: 'inspectContext', sceneId: 'stage', region: 'viewport', mode: 'object',
+    tool: null, selectionCount: 0, busy: false, operators: [], topologyOperations: ['bevel'],
+    modeling: { version: 1, backend: 'wasm', primitives: ['box'], operations: ['append'],
+      modifiers: ['meshEdit'], limits: { bevelSegments: 32 } } }
+  const host = vi.fn().mockResolvedValue(context)
+  const bind = vi.fn(() => host)
+  mcpCamera = bind
+  try {
+    expect(await list(path, await cliMcpToken(sessionId))).not.toContainEqual(edit)
+    const tools = await list()
+    expect(tools).toContainEqual(edit)
+    expect(tools).toContainEqual(expect.objectContaining({ name: 'inspect_camera_studio_context', annotations: { readOnlyHint: true } }))
+    expect(tools.map(({ name }: { name: string }) => name).filter((name: string) => name.includes('camera_studio')).sort())
+      .toEqual(['edit_camera_studio_stage', 'inspect_camera_studio', 'inspect_camera_studio_context',
+        'inspect_camera_studio_model', 'validate_camera_studio_pipe'])
+    const call = async (name: string, args: object) =>
+      (await (await mcpRequest(path, 'tools/call', { name, arguments: args }, token)).json()).result
+    expect(await call('inspect_camera_studio_context', { sceneId: 'stage' })).toMatchObject({ structuredContent: context })
+    expect(host.mock.calls[0]?.[0]).toEqual({ type: 'inspectContext', sceneId: 'stage' })
+    expect(bind).toHaveBeenLastCalledWith(scope, expect.objectContaining({ aborted: true }))
+    const operation = { type: 'editTopology', objectId: 'model:Table', expectedGeneration: 2,
+      expectedInputHash: 'hash', ops: [{ op: 'bevel', edges: [2, 4], amount: 0.1, segments: 4, profile: 0.5 }] }
+    const input = { sceneId: 'stage', expectedRevision: 5, operation }
+    host.mockResolvedValueOnce({ type: 'editStage', sceneId: 'stage', revision: 6, operation: { ...operation,
+      generation: 3, inputHash: 'changed', stats: { vertices: 16, edges: 24, faces: 10, triangles: 28 } } })
+    expect(await call('edit_camera_studio_stage', input)).toMatchObject({ structuredContent: { revision: 6, operation: { generation: 3 } } })
+    expect(await call('edit_camera_studio_stage', { ...input, operation: { ...operation, expectedGeneration: undefined } }))
+      .toMatchObject({ isError: true })
+    expect(host).toHaveBeenCalledTimes(2)
+    const viewer = await new AgentSessionsStore(system.db).create('shared', 'viewer')
+    const viewerToken = sign('mcp-client', { ...scope, userId: 'viewer', sessionId: viewer.id, scopes: ['drama:write'] })
+    expect(await list(path.replace(sessionId, viewer.id), viewerToken)).not.toContainEqual(edit)
+    const readOnly = sign('mcp-client', { ...scope, scopes: ['drama:read'] })
+    expect(await list(path, readOnly)).not.toContainEqual(edit)
+    // Unknown tools must stay unavailable even when clients skip discovery.
+    for (const [url, bearer] of [[path, readOnly], [path.replace(sessionId, viewer.id), viewerToken]] as const) {
+      const response = await mcpRequest(url, 'tools/call', { name: 'edit_camera_studio_stage', arguments: input }, bearer)
+      expect((await response.json()).error.code).toBe(-32602)
+    }
+    expect(host).toHaveBeenCalledTimes(2)
+    const forged = sign('mcp-client', { ...scope, mcpCameraEditor: true })
+    expect((await mcpRequest(path, 'tools/list', {}, forged)).status).toBe(401)
+    for (const [service, api] of [[[], ['drama:write']], [['drama:write'], []]] as const) {
+      const response = await worker.inject({
+        method: 'POST', url: '/internal/agent/mcp',
+        headers: {
+          [AGENT_DELEGATION_HEADER]: sign('mcp', { ...scope, mcpCameraEditor: true, scopes: [...service] }),
+          [AGENT_API_DELEGATION_HEADER]: sign('mcp-app-api', { ...scope, scopes: [...api] }),
+        },
+        payload: { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+      })
+      expect(response.statusCode).toBe(401)
+    }
+    expect(bind).toHaveBeenCalledTimes(4)
+  } finally {
+    mcpCamera = undefined
   }
 })

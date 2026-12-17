@@ -1,4 +1,4 @@
-import { CameraAgentError, type CameraAgentErrorCode } from '@dreamloom/script-core/camera-agent'
+import { CameraAgentError, modelingErrorReason, type CameraAgentErrorCode } from '@dreamloom/script-core/camera-agent'
 
 const hostCodes: Record<string, CameraAgentErrorCode> = {
   INVALID_STATE: 'CONTEXT_CHANGED',
@@ -20,7 +20,12 @@ export function pipeError(error: unknown) {
   const { code, message: rawMessage, details } = error as Record<string, unknown>
   if (typeof code !== 'string' || !/^[A-Z_]{2,48}$/.test(code)) return error
   const { line, column, completed, command, cause } = (details ?? {}) as Record<string, unknown>
-  const reason = (cause as { reason?: unknown } | null)?.reason
+  // Pipe wraps the SDK detail once. Direct modeling calls expose the same fields at the root.
+  const { reason, detail, targetIndex, field } = (cause ?? details ?? {}) as Record<string, unknown>
+  const referenceFailure = reason === 'INVALID_GEOMETRY' && typeof detail === 'string' &&
+    /^missing or ambiguous reference at anchor \d+$/i.test(detail)
+  const safeReason = modelingErrorReason.safeParse(referenceFailure ? 'missing or ambiguous reference'
+    : code === 'REVISION_CONFLICT' && field === 'expectedGeneration' ? 'GENERATION_MISMATCH' : reason)
   const message = code === 'RESOURCE_LOAD_FAILED' && rawMessage === 'Could not evaluate the solid'
     ? (typeof reason === 'string' && /^Error: (Modeling timed out|Modeling worker failed|Cannot load modeling kernel|Invalid modeling reply|Unsupported modeling protocol)$/.test(reason)
         ? reason.slice(7) : rawMessage)
@@ -35,6 +40,8 @@ export function pipeError(error: unknown) {
   )
   return new CameraAgentError(hostCodes[code] ?? 'COMMAND_FAILED', {
     code, line, column, completed,
+    ...(safeReason.success && { reason: safeReason.data }),
+    ...(typeof targetIndex === 'number' && Number.isInteger(targetIndex) && targetIndex >= 0 && targetIndex < 64 && { targetIndex }),
     ...(typeof command === 'string' && /^[a-zA-Z_]\w{0,63}$/.test(command) && { command }),
     ...(safeMessage && { message: message.split(/[\r\n]/)[0]!.slice(0, 320) }),
   })

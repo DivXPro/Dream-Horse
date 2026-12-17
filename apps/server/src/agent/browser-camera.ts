@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { base64ToBytes } from '@dreamloom/script-core'
 import {
-  CameraAgentError, cameraAgentErrorCodes, cameraAgentInputs, cameraEditorHeader, cameraPreviewLimits, observationLimits, parseCameraAgentResult,
+  CameraAgentError, cameraAgentErrorCodes, cameraAgentInputs, cameraCommandTimeoutMs, cameraEditorHeader, cameraPreviewLimits, observationLimits, parseCameraAgentResult,
   type CameraAgentCommand, type CameraAgentExecutor, type CameraAgentResult, type CameraAgentScope,
 } from '@dreamloom/script-core/camera-agent'
 import { z } from 'zod'
@@ -99,7 +99,7 @@ export function createBrowserCamera() {
               if (socket.readyState === socket.OPEN) socket.send(JSON.stringify({ type: 'cancel', id }))
             }
             const abort = () => cancel()
-            const timer = setTimeout(() => cancel('EDITOR_UNAVAILABLE'), 30_000)
+            const timer = setTimeout(() => cancel('EDITOR_UNAVAILABLE'), cameraCommandTimeoutMs(command))
             pending.set(id, { command, sceneId, finish })
             signal?.addEventListener('abort', abort, { once: true })
             socket.send(JSON.stringify({ type: 'command', request: { id, dramaId, sceneId, turnId, command } }), (error?: Error) => {

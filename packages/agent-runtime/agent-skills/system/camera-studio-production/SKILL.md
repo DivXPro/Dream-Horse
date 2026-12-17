@@ -1,15 +1,15 @@
 ---
 name: camera-studio-production
-description: 当任务涉及梦马 3D 摄影棚的交互上下文、多网格编辑、动作分层、骨骼遮罩、IK 接触、轨迹与动作烘焙、可编辑网格拓扑、原生建模、DreamBird Scene Pipe 脚本、修改器、根运动、基础场景复制与剧情布景、物件命名与编组、模型导入与选择、人物走位、动画片段和动作关键帧、路径轨、机位沿路径运动、机位取景、漫画模式、中间帧截图，或摄影棚与制片胶片的挂接和素材回存时使用。
+description: 当任务涉及梦马 3D 摄影棚的交互上下文、合并来源恢复、穿透切割、网格诊断与修复、多网格编辑、动作分层、骨骼遮罩、IK 接触、轨迹与动作烘焙、可编辑网格拓扑、原生建模、DreamBird Scene Pipe 脚本、修改器、根运动、基础场景复制与剧情布景、物件命名与编组、模型导入与选择、人物走位、动画片段和动作关键帧、路径轨、机位沿路径运动、机位取景、漫画模式、中间帧截图，或摄影棚与制片胶片的挂接和素材回存时使用。
 metadata:
-  version: '1.18.0'
+  version: '1.19.0'
 ---
 
 # 3D 摄影棚
 
 视觉检查优先一次调用 `preview_camera_studio_frames({sceneId, observe:"scene"})` 获取自动多视图拼图。建模时用 `observe:"object model:ID"` 隔离四视图，替换为实际完整模型 ID。默认每格 512×512。快速布景用 `quality:"draft"`，细节不清时对局部用 `quality:"high"`。仅 observe 支持 quality。最终构图使用真实 cameraId。
 
-涉及多物体建模、动画混合、FK、自动插帧、接触、烘焙或曲线精修时，先读 [DreamBird 2.4 编辑流程](references/workbench-24.md)。用同一场景的最新版本发起编辑，检查回执并在关键时刻预览。
+涉及多物体建模、动画混合、FK、自动插帧、接触、烘焙或曲线精修时，先读 [多对象与动画编辑流程](references/workbench-24.md)。用同一场景的最新版本发起编辑，检查回执并在关键时刻预览。
 
 先确认要操作的 **3D 场景**、素材来源、最终机位或交付形式。
 
@@ -21,6 +21,8 @@ metadata:
 
 ## 按任务加载参考
 
+多层合并与恢复、稳定引用、倒角、挤出、桥接、补面、穿透刀切或诊断修复时，读 [DreamBird 2.7 建模](references/modeling-27.md)。优先用语义化 Pipe 建模并以多视图检查，再对局部进行修正。
+
 需要可编辑几何、批量调整修改器、角色沿弧线行走或镜头跟拍时，先读[原生建模与 Scene Pipe](references/scene-pipe.md)。先用 `validate_camera_studio_pipe` 只读预检，再通过 `edit_camera_studio_stage` 执行 `executePipe`。已有模型先调用 `inspect_camera_studio_model`。
 
 - 搭建或修改场景、摆角色和道具、命名或编组物件、调整构图时，读[布景与机位](references/scene-layout.md)。
@@ -31,7 +33,7 @@ metadata:
 
 ## 当前工具能力
 
-以本轮实际提供的摄影棚工具和输入参数为准。胶片挂接和导出由桌面 Agent Chat 提供。用户明确要求交付文件或回存胶片时再导出。
+以本轮实际提供的摄影棚工具和输入参数为准。MCP 以 `tools/list` 为准。仅当服务显式绑定本会话的无头宿主，签名授权包含 drama:write 且当前成员为 owner 或 editor 时，才提供 inspect_camera_studio、inspect_camera_studio_context、inspect_camera_studio_model、validate_camera_studio_pipe 和 edit_camera_studio_stage。不能自动接管已打开的桌面或浏览器。胶片挂接和导出由桌面 Agent Chat 提供。用户明确要求交付文件或回存胶片时再导出。
 
 1. 操作当前布景台时先调用 `inspect_camera_studio`。用户说「画面的人」时，优先根据当前选中的角色或明确的角色名称选择。如果场景中只有一个可识别的人物，可直接使用其模型 ID。多个候选均符合时，请用户指定。
 2. 用 `edit_camera_studio_stage` 放置模型、变换、重命名或删除对象、编辑人物。使用 `placeModel` 或 `placePrimitive` 时，按[物件命名与编组](references/scene-layout.md)为新物件取名，并在创建请求中传入 `operation.name`。以查看结果的 `revision` 作为第一次修改的 `expectedRevision`。后续编辑按顺序逐条执行，每次用上一条回执的 `revision`。场景版本冲突时重新查看，检查已完成的修改，再处理待完成的步骤。

@@ -3,7 +3,7 @@ import type { KeyObject } from 'node:crypto'
 import Fastify from 'fastify'
 import type { FastifyRequest } from 'fastify'
 import { UI_MESSAGE_STREAM_HEADERS, safeValidateUIMessages } from 'ai'
-import { AgentRequestError, createAgentRuntime, createCustomAgentLlmProvider, createHttpAgentApi, selectAgentModel } from '@dreamloom/agent-runtime'
+import { AgentRequestError, createAgentRuntime, createCustomAgentLlmProvider, createHttpAgentApi, mcpCameraStudioTools, mcpCameraTimeoutMs, selectAgentModel } from '@dreamloom/agent-runtime'
 import type { AgentChatInput, AgentRuntimeOptions, AgentSessionScope } from '@dreamloom/agent-runtime'
 import { parseAgentChatBody, parseAgentModelSelection } from '@dreamloom/agent-runtime/chat-body'
 import { customAgentLlmProviderSchema } from '@dreamloom/agent-runtime/agent/llm/custom'
@@ -25,6 +25,8 @@ type AgentServiceOptions = Omit<AgentRuntimeOptions, 'providers'> & {
   providers: AgentRuntimeOptions['providers'] | 'system'
   systemOrigin: () => URL
   delegationPublicKey: KeyObject
+  /** Opt-in headless host. Return undefined without a session-bound editor. Enforce the scene lease on every command. */
+  mcpCameraStudio?: (scope: AgentSessionScope, signal: AbortSignal) => ReturnType<NonNullable<AgentChatInput['cameraStudio']>> | undefined
   cameraStudioForTurn?: (id: string) => NonNullable<AgentChatInput['cameraStudio']>
 }
 
@@ -70,11 +72,12 @@ export function buildAgentService(options: AgentServiceOptions) {
     const apiToken = request.headers[AGENT_API_DELEGATION_HEADER]
     const apiGrant = verify(apiToken, purpose === 'mcp' ? 'mcp-app-api' : 'app-api')
     if (!grant?.sessionId || !apiGrant || typeof apiToken !== 'string'
+      || (grant.mcpCameraEditor && (!grant.scopes?.includes('drama:write') || !apiGrant.scopes?.includes('drama:write')))
       || (sessionId !== undefined && grant.sessionId !== sessionId) || apiGrant.sessionId !== grant.sessionId
       || apiGrant.dramaId !== grant.dramaId || apiGrant.userId !== grant.userId || apiGrant.cameraTurnId !== grant.cameraTurnId) {
       throw new AgentRequestError(401, 'INVALID_AGENT_DELEGATION', 'valid Agent delegation is required')
     }
-    return { scope: { dramaId: grant.dramaId, userId: grant.userId, sessionId: grant.sessionId }, apiToken, cameraTurnId: grant.cameraTurnId }
+    return { scope: { dramaId: grant.dramaId, userId: grant.userId, sessionId: grant.sessionId }, apiToken, cameraTurnId: grant.cameraTurnId, mcpCameraEditor: grant.mcpCameraEditor }
   }
 
   function connect(scope: AgentSessionScope, token: string, signal?: AbortSignal, settleChatWrites = false) {
@@ -98,12 +101,13 @@ export function buildAgentService(options: AgentServiceOptions) {
   })
 
   app.post('/internal/agent/mcp', async (request, reply) => {
-    const { scope, apiToken } = authorize(request, 'mcp')
+    const { scope, apiToken, mcpCameraEditor } = authorize(request, 'mcp')
     const abort = new AbortController()
     if (reply.raw.destroyed) return
     const onClose = () => abort.abort()
     reply.raw.once('close', onClose)
-    const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(30_000)])
+    const cameraTimeout = mcpCameraEditor ? mcpCameraTimeoutMs(request.body) : undefined
+    const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(cameraTimeout ?? 30_000)])
     try {
       const { agentApi, listAssets } = connect(scope, apiToken, signal)
       const locale = resolveAgentLocale(request.headers['accept-language'])
@@ -112,10 +116,13 @@ export function buildAgentService(options: AgentServiceOptions) {
         const value = request.headers[name]
         if (typeof value === 'string') headers.set(name, value)
       }
+      const tools = await runtime.createTools({ scope, agentApi, listAssets, locale }, `mcp_${randomUUID()}`)
+      const camera = cameraTimeout && options.mcpCameraStudio?.(scope, signal)
+      if (camera) Object.assign(tools, mcpCameraStudioTools(camera, locale))
       const response = await handleMcp(
         new Request('http://agent.internal/internal/agent/mcp', { method: 'POST', headers, signal }),
         request.body,
-        await runtime.createTools({ scope, agentApi, listAssets, locale }, `mcp_${randomUUID()}`),
+        tools,
         signal,
       )
       reply.header('cache-control', 'no-store')
@@ -123,6 +130,7 @@ export function buildAgentService(options: AgentServiceOptions) {
       if (contentType) reply.type(contentType)
       return reply.code(response.status).send(await response.text() || undefined)
     } finally {
+      abort.abort()
       reply.raw.off('close', onClose)
     }
   })

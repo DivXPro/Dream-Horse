@@ -15,6 +15,7 @@ type EditorHandle = Parameters<typeof runCameraAgentCommand>[0] & {
 type AttachedEditor = {
   scene: { dramaId: string; sceneId: string; name: string }
   getEditor: () => EditorHandle
+  detached: AbortSignal
   takeover: ReturnType<typeof createCameraAgentTakeover>
 }
 
@@ -42,6 +43,32 @@ export async function browserCameraChatHeaders(dramaId: string) {
   }
 }
 
+async function dispatchEditor(editor: AttachedEditor, request: CameraAgentRequest, signal: AbortSignal) {
+  const active = AbortSignal.any([signal, editor.detached])
+  return editor.takeover.run(request.turnId, active, async (view) => {
+    const handle = editor.getEditor()
+    const result = await runCameraAgentCommand(handle, editor.scene, request, async () => {
+      throw new CameraAgentError('EDITOR_UNAVAILABLE')
+    }, active, view)
+    if (result.type === 'editStage' || result.type === 'createCamera' || result.type === 'updateCamera') {
+      await handle.flushState()
+    }
+    return result
+  })
+}
+
+// Installed only in the dedicated Chromium context created by the Agent Service.
+// No URL, message listener, or network endpoint can opt a user tab into this host.
+function headlessHost() {
+  if (!navigator.webdriver) return
+  return (window as Window & {
+    dreamloomHeadless?: {
+      run?: unknown
+      attach(scene: AttachedEditor['scene'], run: (request: CameraAgentRequest, signal: AbortSignal) => Promise<unknown>): void
+    }
+  }).dreamloomHeadless
+}
+
 export function attachBrowserCameraEditor(
   scene: AttachedEditor['scene'],
   getEditor: () => EditorHandle,
@@ -49,15 +76,34 @@ export function attachBrowserCameraEditor(
   render: Pick<CameraAgentView, 'preview' | 'sampleObjects'>,
   releaseRenderer: () => void,
 ) {
+  const lifetime = new AbortController()
   const editor = {
+    detached: lifetime.signal,
     scene,
     getEditor,
     takeover: createCameraAgentTakeover((locked) => getEditor().setReadOnly(locked), onTakeover, releaseRenderer, render),
   }
+  const host = headlessHost()
+  host?.attach(scene, async (request, signal) => {
+    try {
+      const command = parseCameraAgentCommand(request.command)
+      if (!request.turnId || !['inspect', 'inspectModel', 'inspectContext', 'validatePipe', 'editStage'].includes(command.type)) {
+        throw new CameraAgentError('COMMAND_FAILED')
+      }
+      const result = await dispatchEditor(editor, { ...request, command }, signal)
+      return { result }
+    } catch (error) {
+      return error instanceof CameraAgentError ? { error: error.code, pipe: error.pipe } : { error: 'COMMAND_FAILED' }
+    } finally {
+      await editor.takeover.release(request.turnId)
+    }
+  })
   attachedEditor = editor
   currentConnection?.announceScene()
   return () => {
+    lifetime.abort()
     if (attachedEditor === editor) {
+      if (host) delete host.run
       attachedEditor = undefined
       currentConnection?.announceScene()
     }
@@ -66,6 +112,7 @@ export function attachBrowserCameraEditor(
 }
 
 export function connectBrowserCamera(dramaId: string, openScene: (sceneId: string) => void) {
+  if (headlessHost()) return
   const resultUrl = new URL(`${appConfig.apiBase.replace(/\/$/, '')}/dramas/${encodeURIComponent(dramaId)}/stage-agent`, location.href)
   if (resultUrl.origin !== location.origin || typeof WebSocket !== 'function') return
   const socketUrl = new URL(resultUrl)
@@ -77,7 +124,7 @@ export function connectBrowserCamera(dramaId: string, openScene: (sceneId: strin
   function connect() {
     const socket = new WebSocket(socketUrl)
     const lifetime = new AbortController()
-    const commands = new Map<number, AbortController>()
+    const commands = new Map<number, { controller: AbortController; turnId: string | undefined }>()
     const sceneChanged = new EventTarget()
     let editorId: string | undefined
     let announcedEditor: AttachedEditor | undefined
@@ -158,16 +205,7 @@ export function connectBrowserCamera(dramaId: string, openScene: (sceneId: strin
         return { type: 'openStage', sceneId: command.sceneId, name: target.scene.name }
       }
       if (!editor || editor !== announcedEditor) throw new CameraAgentError('EDITOR_UNAVAILABLE')
-      return editor.takeover.run(request.turnId, signal, async (view) => {
-        const handle = editor.getEditor()
-        const result = await runCameraAgentCommand(handle, editor.scene, { ...request, command }, async () => {
-          throw new CameraAgentError('EDITOR_UNAVAILABLE')
-        }, signal, view)
-        if (result.type === 'editStage' || result.type === 'createCamera' || result.type === 'updateCamera') {
-          await handle.flushState()
-        }
-        return result
-      })
+      return dispatchEditor(editor, { ...request, command }, signal)
     }
 
     async function respond(request: CameraAgentRequest, signal: AbortSignal) {
@@ -189,7 +227,7 @@ export function connectBrowserCamera(dramaId: string, openScene: (sceneId: strin
       lifetime.abort()
       resolveReady()
       if (currentConnection === connection) currentConnection = undefined
-      for (const controller of commands.values()) controller.abort()
+      for (const { controller } of commands.values()) controller.abort()
       commands.clear()
       void currentEditor()?.takeover.release().catch(() => {})
     }
@@ -209,13 +247,17 @@ export function connectBrowserCamera(dramaId: string, openScene: (sceneId: strin
         const { request } = event
         if (commands.has(request.id)) return
         const controller = new AbortController()
-        commands.set(request.id, controller)
+        commands.set(request.id, { controller, turnId: request.turnId })
         queue = queue.then(async () => {
           if (!controller.signal.aborted) await respond(request, controller.signal)
         }).catch(() => {}).finally(() => commands.delete(request.id))
       } else if (event.type === 'cancel') {
-        commands.get(event.id)?.abort()
+        commands.get(event.id)?.controller.abort()
       } else if (event.type === 'turnEnded') {
+        // Revoke both the active dispatch and queued commands before unlocking.
+        for (const { controller, turnId } of commands.values()) {
+          if (turnId === event.turnId) controller.abort()
+        }
         void currentEditor()?.takeover.release(event.turnId).catch(() => {})
       }
     })
