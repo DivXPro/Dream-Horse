@@ -1593,6 +1593,7 @@ const zhCNMessages = {
       textName: '文本名称',
       textContent: '文本内容',
       expandTextEditor: '放大文本编辑器',
+      markdownTask: '待办事项',
       textPlaceholder: '输入提示词、制作备忘或一段需要复用的文本…',
       imageRefAlt: '图片节点参考图',
       imagePlaceholder: '上传图片，或输入提示词生成',

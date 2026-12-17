@@ -1664,6 +1664,7 @@ export const ru: typeof zhCN = {
       textName: 'Название текста',
       textContent: 'Текст',
       expandTextEditor: 'Развернуть редактор текста',
+      markdownTask: 'Задача',
       textPlaceholder: 'Введите промпт, заметку или повторно используемый текст…',
       imageRefAlt: 'Референс узла изображения',
       imagePlaceholder: 'Загрузите изображение или введите промпт для генерации',

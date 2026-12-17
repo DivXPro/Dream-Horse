@@ -1673,6 +1673,7 @@ export const fr: typeof zhCN = {
       textName: 'Nom du texte',
       textContent: 'Contenu du texte',
       expandTextEditor: 'Agrandir l’éditeur de texte',
+      markdownTask: 'Tâche',
       textPlaceholder: 'Écrivez une consigne, une note de production ou un texte à réutiliser…',
       imageRefAlt: 'Image de référence de la carte',
       imagePlaceholder: 'Importez une image ou saisissez une consigne pour en générer une',

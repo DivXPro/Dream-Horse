@@ -1673,6 +1673,7 @@ export const ko: typeof zhCN = {
       textName: '텍스트 이름',
       textContent: '텍스트 내용',
       expandTextEditor: '텍스트 편집기 펼치기',
+      markdownTask: '할 일 항목',
       textPlaceholder: '프롬프트, 제작 메모 또는 재사용할 문구를 작성하세요…',
       imageRefAlt: '이미지 노드 참조 자료',
       imagePlaceholder: '이미지를 업로드하거나 프롬프트를 입력해 생성하세요',

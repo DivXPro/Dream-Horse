@@ -1162,6 +1162,91 @@ html[data-window-controls='custom'] body::before {
   user-select: none;
 }
 
+.text-node-markdown {
+    @apply flex-1 text-sm leading-6 wrap-anywhere outline-none;
+}
+
+.text-node-markdown > * + * {
+    @apply mt-2;
+}
+
+.text-node-markdown .is-editor-empty:first-child::before {
+    @apply pointer-events-none float-left h-0 text-muted-foreground/50;
+    content: attr(data-placeholder);
+}
+
+.text-node-markdown :is(h1, h2, h3, h4, h5, h6) {
+    @apply leading-snug font-semibold;
+}
+
+.text-node-markdown h1 {
+    @apply text-xl;
+}
+
+.text-node-markdown h2 {
+    @apply text-lg;
+}
+
+.text-node-markdown h3 {
+    @apply text-base;
+}
+
+.text-node-markdown ul {
+    @apply list-disc pl-5;
+}
+
+.text-node-markdown ol {
+    @apply list-decimal pl-5;
+}
+
+.text-node-markdown ul[data-type="taskList"] {
+    @apply list-none pl-0;
+}
+
+.text-node-markdown ul[data-type="taskList"] > li {
+    @apply flex items-baseline gap-2;
+}
+
+.text-node-markdown ul[data-type="taskList"] > li > div {
+    @apply min-w-0 flex-1;
+}
+
+.text-node-markdown blockquote {
+    @apply border-l-2 border-border pl-3 text-muted-foreground;
+}
+
+.text-node-markdown pre {
+    @apply overflow-x-auto rounded-md bg-muted p-2 text-xs;
+}
+
+.text-node-markdown :not(pre) > code {
+    @apply rounded bg-muted px-1 text-xs;
+}
+
+.text-node-markdown a {
+    @apply text-accent-action underline underline-offset-2;
+}
+
+.text-node-markdown hr {
+    @apply border-border;
+}
+
+.text-node-markdown img {
+    @apply max-w-full rounded-md;
+}
+
+.text-node-markdown table {
+    @apply w-full border-collapse text-left text-xs;
+}
+
+.text-node-markdown :is(th, td) {
+    @apply min-w-16 border border-border px-2 py-1 align-top;
+}
+
+.text-node-markdown th {
+    @apply bg-muted;
+}
+
 .outline-markdown-editor,
 .outline-markdown-source {
   min-height: var(--dl-page-height);

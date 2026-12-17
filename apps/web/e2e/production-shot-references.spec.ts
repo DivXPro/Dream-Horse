@@ -1,6 +1,82 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
-import { createDramaSession, createHttpDramaStore, seedFeatureFilm, snapshotRowFromSession } from '@dreamloom/script-core'
+import { createDramaSession, createHttpDramaStore, restoreDrama, seedFeatureFilm, snapshotRowFromSession } from '@dreamloom/script-core'
+
+test('制片文本卡片在卡片和放大编辑框中即时排版并保存 Markdown', async ({ page, request, baseURL }) => {
+  const created = await request.post('/api/dramas', { data: { name: '文本卡片验收', medium: 'film' } })
+  expect(created.ok()).toBe(true)
+  const { id: dramaId } = await created.json() as { id: string }
+  try {
+    const session = createDramaSession({ ...seedFeatureFilm(), dramaId })
+    const source = [
+      '## 镜头说明',
+      '- **近景**',
+      '- [ ] 复核',
+      '```txt\n淡出\n```',
+      '| 镜头 | 景别 |\n| --- | --- |\n| 1 | 近景 |',
+      '参考图 ![日落](/production/styles/realist.webp)',
+      '![构图](/production/styles/symmetry.webp)',
+    ].join('\n\n')
+    session.upsertProductionRoll({
+      id: 'proll_markdown', episodeId: 'episode_001', sceneId: 'scene_001', order: 0, createdAt: 1,
+      textNodes: [{ id: 'ptext_markdown', name: '拍摄备忘', text: source, createdAt: 1, updatedAt: 1 }],
+      nodePositions: { 'text:ptext_markdown': { x: 0, y: 0 }, roll: { x: 450, y: 0 } },
+    })
+    const store = createHttpDramaStore(new URL('/api', baseURL).href, dramaId)
+    await store.writeSnapshot(snapshotRowFromSession(session))
+    await page.addInitScript(() => localStorage.setItem('dreamloom-language', 'zh-CN'))
+    await page.goto(`/#/dramas/${dramaId}/production`)
+    const card = page.getByTestId('flow-text-node-ptext_markdown')
+    const editor = card.getByRole('textbox', { name: '文本内容' })
+    await expect(editor).toHaveValue(source, { timeout: 20000 })
+    await card.getByRole('button', { name: 'Markdown' }).click()
+    await expect(editor.getByRole('heading', { name: '镜头说明', level: 2 })).toBeVisible()
+    await expect(editor.getByRole('listitem').locator('strong')).toHaveText('近景')
+    await expect(editor.locator('pre code')).toContainText('淡出')
+    await expect(editor.getByRole('table').getByRole('columnheader', { name: '景别' })).toHaveCount(1)
+    await expect(editor.getByRole('img', { name: '日落' })).toHaveCount(1)
+    await expect(editor.getByRole('img', { name: '构图' })).toHaveCount(1)
+    const task = editor.getByRole('checkbox', { name: '复核' })
+    await task.check()
+    await expect(task).toBeChecked()
+
+    await card.hover()
+    await page.getByTestId('text-expand-ptext_markdown').click()
+    const dialog = page.getByRole('dialog', { name: '拍摄备忘' })
+    const expanded = dialog.getByRole('textbox', { name: '文本内容' })
+    await expect(expanded).toBeFocused()
+    await expanded.getByRole('heading', { name: '镜头说明' }).click()
+    await page.keyboard.press('End')
+    await page.keyboard.press('Enter')
+    await expanded.pressSequentially('## ')
+    await page.keyboard.insertText('补拍')
+    await expect(expanded.getByRole('heading', { name: '补拍', level: 2 })).toBeVisible()
+    await page.keyboard.press('Enter')
+    await expanded.evaluate((element) => {
+      const clipboardData = new DataTransfer()
+      clipboardData.setData('text/plain', '**现场记录**')
+      element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+    })
+    await expect(expanded.locator('strong').filter({ hasText: '现场记录' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    await expect(editor.getByRole('heading', { name: '补拍', level: 2 })).toBeVisible()
+
+    await card.getByRole('button', { name: 'TXT' }).click()
+    await expect(editor).toHaveValue(/## 补拍/)
+    await card.getByRole('button', { name: 'Markdown' }).click()
+    await expect(editor.getByRole('heading', { name: '补拍', level: 2 })).toBeVisible()
+    await expect.poll(async () => (await restoreDrama(store, dramaId)).getProductionRoll('proll_markdown')?.textNodes?.[0])
+      .toMatchObject({ text: expect.stringContaining('## 补拍'), format: 'markdown' })
+    await page.reload()
+    await expect(editor.getByRole('heading', { name: '补拍', level: 2 })).toBeVisible()
+    await expect(editor.locator('strong').filter({ hasText: '现场记录' })).toHaveCount(1)
+    await expect(editor.getByRole('table')).toHaveCount(1)
+    await expect(task).toBeChecked()
+  } finally {
+    await request.delete(`/api/dramas/${dramaId}`)
+  }
+})
 
 test('shot reference thumbnails reorder in the preview and stay ordered after reload', async ({ page, request, baseURL }) => {
   const created = await request.post('/api/dramas', { data: { name: '镜头参考帧验收', medium: 'film' } })

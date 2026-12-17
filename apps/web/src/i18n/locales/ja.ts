@@ -1660,6 +1660,7 @@ export const ja: typeof zhCN = {
       textName: 'テキスト名',
       textContent: 'テキスト内容',
       expandTextEditor: 'テキストエディターを拡大',
+      markdownTask: 'タスク項目',
       textPlaceholder: 'プロンプト、制作メモ、再利用する文章を入力…',
       imageRefAlt: '画像ノードの参照画像',
       imagePlaceholder: '画像をアップロードするか、プロンプトで生成',

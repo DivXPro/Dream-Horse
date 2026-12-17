@@ -1673,6 +1673,7 @@ export const pt: typeof zhCN = {
       textName: 'Nome do texto',
       textContent: 'Conteúdo do texto',
       expandTextEditor: 'Expandir editor de texto',
+      markdownTask: 'Tarefa',
       textPlaceholder: 'Escreva uma instrução, nota de produção ou texto para reutilizar…',
       imageRefAlt: 'Referência do nó de imagem',
       imagePlaceholder: 'Envie uma imagem ou escreva uma instrução para gerá-la',

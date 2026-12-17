@@ -26,6 +26,7 @@ import type { AgentNodeReference } from '../agent/prompt-request.js'
 import { FlowNodeFrame, titleTextUnits } from './FlowNodeFrame.js'
 import { FlowSourceHandle, ReferenceInputPorts, referenceInputTypes } from './NodePorts.js'
 import { ImageReferenceChip, SimpleReferenceChip } from './NodeReferenceChip.js'
+import { TextMarkdownEditor } from './TextMarkdownEditor.js'
 
 /** User-owned text node for prompt composition and production notes. */
 export function TextFlowNode({
@@ -100,6 +101,7 @@ export function TextCard({
   const [expandedEditorOpen, setExpandedEditorOpen] = useState(false)
   const expandTextRef = useRef<HTMLButtonElement>(null)
   const expandedTextRef = useRef<HTMLTextAreaElement>(null)
+  const expandedMarkdownRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (nameNodeId.current !== nodeId) {
@@ -303,16 +305,25 @@ export function TextCard({
             )}
           </div>
         )}
-        <Textarea
-          data-testid={`text-node-content-${node.id}`}
-          value={draft}
-          aria-label={t('production.nodes.textContent')}
-          placeholder={t('production.nodes.textPlaceholder')}
-          rows={7}
-          className="nodrag min-h-[12rem] flex-1 resize-none rounded-none border-0 bg-transparent! px-3 pt-3 pb-2 text-sm leading-6 shadow-none placeholder:text-muted-foreground/50 focus-visible:border-0 focus-visible:ring-0"
-          onChange={(event) => updateDraft(event.target.value)}
-          onBlur={commitText}
-        />
+        {format === 'markdown' ? (
+          <TextMarkdownEditor
+            value={draft}
+            onChange={updateDraft}
+            onBlur={commitText}
+            className="nodrag nopan nowheel h-48 flex-1 overflow-auto px-3 pt-3 pb-2"
+          />
+        ) : (
+          <Textarea
+            data-testid={`text-node-content-${node.id}`}
+            value={draft}
+            aria-label={t('production.nodes.textContent')}
+            placeholder={t('production.nodes.textPlaceholder')}
+            rows={7}
+            className="nodrag min-h-[12rem] flex-1 resize-none rounded-none border-0 bg-transparent! px-3 pt-3 pb-2 text-sm leading-6 shadow-none placeholder:text-muted-foreground/50 focus-visible:border-0 focus-visible:ring-0"
+            onChange={(event) => updateDraft(event.target.value)}
+            onBlur={commitText}
+          />
+        )}
         <div className="mt-auto flex h-10 items-center gap-0.5 px-2 pb-2">
           <Popover open={referencePickerOpen} onOpenChange={setReferencePickerOpen}>
             <PopoverTrigger
@@ -423,7 +434,8 @@ export function TextCard({
         }}
       >
         <DialogContent
-          initialFocus={expandedTextRef}
+          initialFocus={() => expandedTextRef.current ??
+            expandedMarkdownRef.current?.querySelector<HTMLElement>('[contenteditable="true"]')}
           finalFocus={(closeType) => closeType === 'keyboard' ? expandTextRef.current : false}
           overlayClassName="bg-black/55"
           className="flex h-[min(38rem,calc(100dvh-3rem))] w-[calc(100%-2rem)] max-w-3xl flex-col gap-0 overflow-hidden p-0 motion-reduce:animate-none"
@@ -444,14 +456,23 @@ export function TextCard({
               <X />
             </DialogClose>
           </div>
-          <Textarea
-            ref={expandedTextRef}
-            value={draft}
-            aria-label={t('production.nodes.textContent')}
-            placeholder={t('production.nodes.textPlaceholder')}
-            className="min-h-0 flex-1 resize-none rounded-none border-0 bg-transparent! px-4 py-3 text-sm leading-6 shadow-none focus-visible:ring-0"
-            onChange={(event) => updateDraft(event.target.value)}
-          />
+          {format === 'markdown' ? (
+            <TextMarkdownEditor
+              ref={expandedMarkdownRef}
+              value={draft}
+              onChange={updateDraft}
+              className="min-h-0 flex-1 overflow-auto px-4 py-3"
+            />
+          ) : (
+            <Textarea
+              ref={expandedTextRef}
+              value={draft}
+              aria-label={t('production.nodes.textContent')}
+              placeholder={t('production.nodes.textPlaceholder')}
+              className="min-h-0 flex-1 resize-none rounded-none border-0 bg-transparent! px-4 py-3 text-sm leading-6 shadow-none focus-visible:ring-0"
+              onChange={(event) => updateDraft(event.target.value)}
+            />
+          )}
         </DialogContent>
       </Dialog>
     </FlowNodeFrame>

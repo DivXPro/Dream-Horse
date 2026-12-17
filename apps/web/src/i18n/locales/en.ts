@@ -1675,6 +1675,7 @@ export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = 
       textName: 'Text name',
       textContent: 'Text content',
       expandTextEditor: 'Expand text editor',
+      markdownTask: 'Task item',
       textPlaceholder: 'Write a prompt, production note, or reusable copy…',
       imageRefAlt: 'Image node reference',
       imagePlaceholder: 'Upload an image, or enter a prompt to generate one',
