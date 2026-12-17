@@ -1,24 +1,22 @@
-# DreamBird 2.4 在摄影棚中的集成
+# DreamBird 2.5.1 在摄影棚中的集成
 
 ## 依赖与升级
 
-本次使用 npm 上的 Core、Workbench 和 Dataverse 2.4.0。Workbench 声明依赖 @dreamerbird/react 和 @dreamerbird/r3f 2.4.0，集成时这两个包在 npm 最新可用版本为 2.3.3。DreamBird 仓库 v2.3.3 到 v2.4.0 的 packages/react 和 packages/r3f 仅更新了版本号。根 package.json 的 pnpm.overrides 暂时解析到 2.3.3 并统一 Core 和 Dataverse 实例。两个适配包发布后一起移除这五条覆盖配置、重建锁文件，运行 Web 的 test/reproducible-build.test.ts 验证实例一致。
+Core、Workbench、Dataverse、React 和 R3F 适配包统一使用 npm 的 2.5.1。取景、首屏登记、原生建模授权和数值输入框修复已由 SDK 提供。仅保留姿势会话补丁，用于切换角色时注销旧 Rig。升级时核对该补丁，保留 Vite 对 @camera-sdk 的预构建排除，避免开发环境把取景器和宿主的渲染上下文拆成两个实例。
 
-Workbench 的 2.4.0 补丁包含以下改动。
+## 原生建模与玻璃
 
-- Agent 接管时，在对应 project 和当前命令的有效期内允许建模能力检查与写入，取消后失效。
-- 切换姿势会话时注销旧角色的 Rig，避免回调指向上一个人物。局部和全身 IK 使用 SDK 自带的 mode。
-- ModelTool、ModifierEditor 从已发布的 runtime 导入 BasicNumberInput，原路径在 npm 包中缺失。
+Agent 接管时，宿主只在当前 project 和命令有效期内提供建模权限。取消或命令结束后授权失效。预检和执行失败时，查看回执的 `error.pipe` 获取错误码、命令、行列和已完成步骤数。
 
-- 从 DreamBird v2.5.0 同步 observe 捕获、放置对象登记及首屏就绪修复。
-
-升级时逐项核对上述改动。保留 Vite 对 @camera-sdk 的预构建排除，避免开发环境把取景器和宿主的渲染上下文拆成两个实例。
+```text
+玻璃板 = solid("result = box(2, 2, 0.05)") | material("#e1f6ff", roughness=0.06, metalness=0, opacity=1, transmission=0.96, ior=1.52)
+```
 
 ## 一次取图
 
 在已打开的摄影棚中，支持图片的聊天模型可以调用 `preview_camera_studio_frames({sceneId, observe: "scene"})`。一次只取一个时间点，默认用 Agent 播放头。observe、cameraId 和 view 互斥。返回给模型的是一张动态拼图。仅 observe 支持 quality，draft、standard（默认）、high 每格分别为 256、512、768 像素。JPEG 和 WebP 转码保留原始尺寸。每次观察只返回一张图片，工具回执只包含场景、机位和时间，不发送像素数组、机位清单或采样结果。普通单机位预览仍为 640×360。
 
-底层调用 `api.exports.captureFrame({camera: {observe: "object model:Desk"}, timeMs: 0, quality: "standard"})`，通过原有 jobs 接口取得 PNG。命令属于只读预览，不走编辑场景的 executePipe。详见摄影棚 Skill 的 scene-layout.md。升级至 Workbench 2.5.0 或更高正式版本后移除对应补丁并重建锁文件。
+底层调用 `api.exports.captureFrame({camera: {observe: "object model:Desk"}, timeMs: 0, quality: "standard"})`，通过原有 jobs 接口取得 PNG。命令属于只读预览，不走编辑场景的 executePipe。详见摄影棚 Skill 的 scene-layout.md。
 
 ## 验证
 

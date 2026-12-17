@@ -565,9 +565,25 @@ export const cameraAgentErrorCodes = [
 ] as const
 export type CameraAgentErrorCode = (typeof cameraAgentErrorCodes)[number]
 
+// Only bounded Pipe diagnostics may cross renderer, worker and HTTP boundaries.
+const pipeDiagnostic = z.object({
+  code: z.string().regex(/^[A-Z_]{2,48}$/),
+  message: z.string().min(1).max(320).regex(/^[^\x00-\x1f\x7f]+$/).optional(),
+  command: z.string().regex(/^[a-zA-Z_]\w{0,63}$/).optional(),
+  line: z.number().int().positive().max(32769).optional(),
+  column: z.number().int().positive().max(32769).optional(),
+  completed: z.number().int().min(0).max(128).optional(),
+}).strict()
+export type PipeDiagnostic = z.infer<typeof pipeDiagnostic>
+
 export class CameraAgentError extends Error {
-  constructor(readonly code: CameraAgentErrorCode) {
+  readonly pipe?: PipeDiagnostic
+  constructor(readonly code: CameraAgentErrorCode, diagnostic?: unknown) {
     super(code)
+    if (diagnostic !== undefined) {
+      const parsed = pipeDiagnostic.safeParse(diagnostic)
+      if (parsed.success) this.pipe = parsed.data
+    }
     this.name = 'CameraAgentError'
   }
 }

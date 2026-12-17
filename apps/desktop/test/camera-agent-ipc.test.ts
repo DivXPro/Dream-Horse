@@ -254,6 +254,18 @@ describe('Agent IPC for the active Camera Studio scene', () => {
     await expect(response).resolves.toEqual(result)
   })
 
+  it('keeps only valid Pipe diagnostics across renderer IPC', async () => {
+    const pipe = { code: 'CAPABILITY_UNAVAILABLE', message: 'READ_ONLY', line: 1, column: 5, command: 'solid' }
+    for (const diagnostic of [pipe, { ...pipe, stack: '/private' }]) {
+      const response = bindCameraAgentSession(win, scope)({ type: 'validatePipe', sceneId: 'stage_1', script: 'p = solid("result = box(1,1,1)")' })
+      const [, request] = webContents.send.mock.lastCall!
+      ipcMain.emit(cameraChannels.agentResult, sender, request.id, { ok: false, code: 'COMMAND_FAILED', pipe: diagnostic })
+      const failure = await response.catch(error => error)
+      expect(failure.code).toBe('COMMAND_FAILED')
+      expect(failure.pipe).toEqual(diagnostic === pipe ? pipe : undefined)
+    }
+  })
+
   it('rejects a renderer receipt that changes a different collection', async () => {
     const sceneId = 'stage_1'
     const operation = { type: 'deleteGroup', groupId: 'audience' } as const

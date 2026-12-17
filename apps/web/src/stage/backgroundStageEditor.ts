@@ -1,3 +1,4 @@
+import { stageModeling } from './modelingAccess.js'
 import { CameraAgentError } from '@dreamloom/script-core'
 import type { CameraIpc } from '../../../desktop/src/camera-protocol.js'
 import { appConfig } from '../config.js'
@@ -22,7 +23,7 @@ export async function installBackgroundStageEditor(ipc: CameraIpc) {
   const cover = createSceneCover({ sceneId, dramaId, libraryBaseUrl, container, editor: () => null }, snapshot)
   const mounted = mountStageStudio(container, {
     project: projectId,
-    modeling: { enabled: true },
+    modeling: stageModeling,
     state: {
       initialState, throttleMs: 0,
       async onStateChange(state) {

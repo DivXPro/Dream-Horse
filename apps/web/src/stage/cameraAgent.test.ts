@@ -804,3 +804,37 @@ test('one observation bypasses the selected camera without replacing it', async 
   expect(preview).toHaveBeenCalledExactlyOnceWith({ observe: 'scene' }, [2000], expect.any(AbortSignal))
   await expect(execute(command)).resolves.toMatchObject({ cameraId: 'camera:Side' })
 })
+
+test('Pipe preserves the failing step for both preflight and execution without copying the scene', async () => {
+  const sceneId = scene.sceneId
+  const script = 'part = solid("result = box(1, 2, 3)")'
+  const error = {
+    code: 'CAPABILITY_UNAVAILABLE', message: 'READ_ONLY',
+    details: { command: 'solid', line: 1, column: 8, completed: 0, cause: '/private', objects: { secret: 'private' } },
+  }
+  const { execute } = setup({ pipe: {
+    validate: vi.fn().mockRejectedValue(error), execute: vi.fn().mockRejectedValue(error),
+  } })
+  const expected = { pipe: { code: error.code, message: error.message, command: 'solid', line: 1, column: 8, completed: 0 } }
+  await expect(execute({ type: 'validatePipe', sceneId, script })).rejects.toMatchObject(expected)
+  await expect(execute({ type: 'editStage', sceneId, expectedRevision: 1, operation: { type: 'executePipe', script } }))
+    .rejects.toMatchObject(expected)
+})
+
+test('Pipe internal errors hide arbitrary renderer messages and nested details', async () => {
+  const validate = vi.fn().mockRejectedValue({ code: 'INTERNAL_ERROR', message: '/private', details: { cause: 'secret' } })
+  const { execute } = setup({ pipe: { validate, execute: vi.fn() } })
+  await expect(execute({ type: 'validatePipe', sceneId: scene.sceneId, script: 'pause()' }))
+    .rejects.toHaveProperty('pipe', { code: 'INTERNAL_ERROR' })
+})
+
+test('Pipe exposes known worker failures but keeps arbitrary causes private', async () => {
+  const failure = (reason: string) => ({
+    code: 'RESOURCE_LOAD_FAILED', message: 'Could not evaluate the solid', details: { cause: { reason } },
+  })
+  const validate = vi.fn().mockRejectedValueOnce(failure('Error: Modeling timed out')).mockRejectedValueOnce(failure('/private'))
+  const { execute } = setup({ pipe: { validate, execute: vi.fn() } })
+  const command = { type: 'validatePipe' as const, sceneId: scene.sceneId, script: 's = solid("result = box(1,1,1)")' }
+  await expect(execute(command)).rejects.toHaveProperty('pipe.message', 'Modeling timed out')
+  await expect(execute(command)).rejects.toHaveProperty('pipe.message', 'Could not evaluate the solid')
+})

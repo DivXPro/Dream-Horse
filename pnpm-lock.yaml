@@ -4,17 +4,10 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
-overrides:
-  '@dreamerbird/r3f@2.4.0': 2.3.3
-  '@dreamerbird/react@2.4.0': 2.3.3
-  '@dreamerbird/r3f@2.3.3>@dreamerbird/core': 2.4.0
-  '@dreamerbird/r3f@2.3.3>@dreamerbird/dataverse': 2.4.0
-  '@dreamerbird/react@2.3.3>@dreamerbird/dataverse': 2.4.0
-
 patchedDependencies:
-  '@dreamerbird/workbench@2.4.0':
-    hash: 1da84f06530b5a998758560cabcfac68753cbe62e458ad5b514e60d15a9498f6
-    path: patches/@dreamerbird__workbench@2.4.0.patch
+  '@dreamerbird/workbench@2.5.1':
+    hash: db6919619eca522fe8204e7790a63035ce6523562a65c62547feead62e90e7ba
+    path: patches/@dreamerbird__workbench@2.5.1.patch
 
 importers:
 
@@ -252,14 +245,14 @@ importers:
         specifier: ^3.2.2
         version: 3.2.2(react@19.2.8)
       '@dreamerbird/core':
-        specifier: 2.4.0
-        version: 2.4.0
+        specifier: 2.5.1
+        version: 2.5.1
       '@dreamerbird/r3f':
-        specifier: 2.3.3
-        version: 2.3.3(@dreamerbird/core@2.4.0)(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0)
+        specifier: 2.5.1
+        version: 2.5.1(@dreamerbird/core@2.5.1)(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0)
       '@dreamerbird/workbench':
-        specifier: 2.4.0
-        version: 2.4.0(patch_hash=1da84f06530b5a998758560cabcfac68753cbe62e458ad5b514e60d15a9498f6)(@dreamerbird/core@2.4.0)(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0))(@types/node@22.20.1)(@types/react@19.2.18)(@types/three@0.187.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0)
+        specifier: 2.5.1
+        version: 2.5.1(patch_hash=db6919619eca522fe8204e7790a63035ce6523562a65c62547feead62e90e7ba)(@dreamerbird/core@2.5.1)(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0))(@types/node@22.20.1)(@types/react@19.2.18)(@types/three@0.187.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0)
       '@dreamloom/script-core':
         specifier: workspace:*
         version: link:../../packages/script-core
@@ -1051,23 +1044,23 @@ packages:
   '@dotenvx/primitives@0.8.0':
     resolution: {integrity: sha512-VYJy0uhFm9zTJ1TxBaW/pA8bjbOM/OttaNMwZ1RHG4JKyRG7DhSdiqD1ipQoAyoD22olUtxbP78W9xY3Wd11bg==}
 
-  '@dreamerbird/core@2.4.0':
-    resolution: {integrity: sha512-Abr5LeHxsuMbBGvfNuqTJj6Uowg5tMCxHrLsaqDX5ee9CZKJiNQ6oC1qFI8hd7jIb7g20npTXzkL93Rd7q6qzw==}
+  '@dreamerbird/core@2.5.1':
+    resolution: {integrity: sha512-dFu6hbi8tplNmvcMIPgFt40I+wtb0TXbB5qO+UiVk06EnYaHR5LFfttFnGINDFN7I6z3lEbMHQYSxWAjCAVqmg==}
 
-  '@dreamerbird/dataverse@2.4.0':
-    resolution: {integrity: sha512-i955akv9x1FffriKexRJbxny4xTEEV2mfvoQDlneBPSsPzlaWjINFPWVaa/Ny30XA2XzH29VVkTaFM4uJJpj6A==}
+  '@dreamerbird/dataverse@2.5.1':
+    resolution: {integrity: sha512-qY1pS9BJdgrxtob2kT00EcG2Vjr/RA6WAOuMuqU0HEIjkjmmsHVFFGQYdS2A9dS2SfNcVq4oHOhiy7zJTnjhKg==}
 
-  '@dreamerbird/r3f@2.3.3':
-    resolution: {integrity: sha512-GTd7Vx+zXfClWyCGRvAqhN9oS3wWg12zZpOwnAC1zKaTViK5PYeixPe+UVgBAl9eoMJ19VQ1lNk0xTY9I19O1A==}
+  '@dreamerbird/r3f@2.5.1':
+    resolution: {integrity: sha512-+ffRmKrgV2dZ+5GtDjwxZT1XCMHXTdkAVuu6vi0sQkGX92peD6WYGCVWoGLCW8j95lzuXHgx7rKx+G4IJhepsQ==}
     peerDependencies:
-      '@dreamerbird/core': 2.4.0
+      '@dreamerbird/core': 2.5.1
       '@react-three/fiber': ^9.0.0
       react: '>=19.0.0'
       react-dom: '>=19.0.0'
       three: '>=0.156.0'
 
-  '@dreamerbird/react@2.3.3':
-    resolution: {integrity: sha512-Sbn2VGoXfdn+OETrFat+amC1Ke/drkTzp+CXTYN3NPq+3XzsqFZQQ7PeklL0Ap+QxNuUVYr/IH9g3w3yfKKOAA==}
+  '@dreamerbird/react@2.5.1':
+    resolution: {integrity: sha512-3Z3eecgQ7O4saBXJNtOGhLMG+VBhX23Kyld1z93hvdJ3rJQZpV75Vf3vjHUMX8rZWte0zgufBRxJ1jqDCLRSNw==}
     peerDependencies:
       react: '*'
       react-dom: '*'
@@ -1077,10 +1070,10 @@ packages:
     peerDependencies:
       three: '>=0.160.0'
 
-  '@dreamerbird/workbench@2.4.0':
-    resolution: {integrity: sha512-eSgFG0LWJQSU8kyGkVLUwNAN9Kfph//t3t9pNppHgSTdpkT3rk96yIix6/fkvn+1ut/yHLkcHF5lF9gPVlIdGw==}
+  '@dreamerbird/workbench@2.5.1':
+    resolution: {integrity: sha512-sMD++CYcvY4FtgZ0/T0axhSlg8jrxzG2NRZEclcnUXrfgTDJCnsTzOFvba4VsyjZRL4JsuZgDePDaZ+qx+kWtA==}
     peerDependencies:
-      '@dreamerbird/core': 2.4.0
+      '@dreamerbird/core': 2.5.1
       '@react-three/fiber': ^9.0.0
       react: '>=19'
       react-dom: '>=19'
@@ -1861,105 +1854,89 @@ packages:
     resolution: {integrity: sha512-Y3dgX/6lE2QhQb+Gxy0WZxfg9MEm/JBjamZpS2IklP7xIQoKN4hzAm7KcMVGtaVDt3neE9OKBC7vAfonA/Lr1A==}
     cpu: [arm64]
     os: [linux]
-    libc: [glibc]
 
   '@img/sharp-libvips-linux-arm@1.3.4':
     resolution: {integrity: sha512-LmRtTsOHuvM2+wlO2Db37dx5MiZhB0FvSunciw48YjdOkZz9KAiRbm8ujeMOA1INqmei5NapFxYEK1D1ZSidmw==}
     cpu: [arm]
     os: [linux]
-    libc: [glibc]
 
   '@img/sharp-libvips-linux-ppc64@1.3.4':
     resolution: {integrity: sha512-Le6boB8Tai0Nis+gIxIpKx68UDVVIqdR8Tin5Yf1z2LJJQLDJvCDRqRu+jC2qCoD+eIomonmOwB4smBRxfVpYQ==}
     cpu: [ppc64]
     os: [linux]
-    libc: [glibc]
 
   '@img/sharp-libvips-linux-riscv64@1.3.4':
     resolution: {integrity: sha512-aHkkIEHPRdQEegJN20MLmGtxYD9R2wQr3Cwpddnu5+YKMt6Uzax7S9h5gpZTo8wyrGuZSlfQ63OevL5mTyOC7Q==}
     cpu: [riscv64]
     os: [linux]
-    libc: [glibc]
 
   '@img/sharp-libvips-linux-s390x@1.3.4':
     resolution: {integrity: sha512-ra/mB6MikESDUO7Yg+Mi95bFBb9GsObURuhnOv3OqknjGe9sZrG8tCe9q0xSIGrtLgvgw0gKnFWcK4blSgQOuQ==}
     cpu: [s390x]
     os: [linux]
-    libc: [glibc]
 
   '@img/sharp-libvips-linux-x64@1.3.4':
     resolution: {integrity: sha512-GJ//SSXbnwSDes02umB3nDJLFcQzw8a18V8fyhqr6tV515tOEMdImjjxj1AoafMRz56F3PHgftnj1QEKSU1zkw==}
     cpu: [x64]
     os: [linux]
-    libc: [glibc]
 
   '@img/sharp-libvips-linuxmusl-arm64@1.3.4':
     resolution: {integrity: sha512-hvulFwtjUcagsis6BBxHwGFwWoNZjgYmULGVrZcyfNbjA8hKILbRxGg15/7w5HDyXHXUos/j6baAWqnCyQ2DWA==}
     cpu: [arm64]
     os: [linux]
-    libc: [musl]
 
   '@img/sharp-libvips-linuxmusl-x64@1.3.4':
     resolution: {integrity: sha512-6zXKeE/p39I1AmA3cJG35eyBGNqNddLnUXjhwBnsGjFPWqf5VKkDBEqaEkPDoTEtkxwi2vv8Tcr2mDyP4So7Fg==}
     cpu: [x64]
     os: [linux]
-    libc: [musl]
 
   '@img/sharp-linux-arm64@0.35.5':
     resolution: {integrity: sha512-LYVx5JTsOM2CBzmxreh+nl64/3H6Xb09iSLknqH47z2T2DFFxDeFLP5y4dJwe6H7uGQlHPyEEtIqyo3DYsRwdQ==}
     engines: {node: '>=20.9.0'}
     cpu: [arm64]
     os: [linux]
-    libc: [glibc]
 
   '@img/sharp-linux-arm@0.35.5':
     resolution: {integrity: sha512-LEaXK2WdXVK5ykcw0buWyPMsmLLL2vpHLD6yrNSW+JGEL3BZPA4tpKN6iaMc4AxTTAoaX/sU1rOL51lcIz48ZQ==}
     engines: {node: '>=20.9.0'}
     cpu: [arm]
     os: [linux]
-    libc: [glibc]
 
   '@img/sharp-linux-ppc64@0.35.5':
     resolution: {integrity: sha512-QVxAAq8evVRI9ia2vqgwrmWucn5Dfv+JdWzj75pD8omHLPSP7f8p20O8jxzjCcuCEQEOtYOZUmX1hkiZ0kdevA==}
     engines: {node: '>=20.9.0'}
     cpu: [ppc64]
     os: [linux]
-    libc: [glibc]
 
   '@img/sharp-linux-riscv64@0.35.5':
     resolution: {integrity: sha512-LtdreXguaavKODPIfzJ4kffx7UNt1omwtK0rch4EBbbSTXPnxWmYSayXdLJw0fJzQ97kHt1gL/yh4tvU+nCyRQ==}
     engines: {node: '>=20.9.0'}
     cpu: [riscv64]
     os: [linux]
-    libc: [glibc]
 
   '@img/sharp-linux-s390x@0.35.5':
     resolution: {integrity: sha512-UZasTOFiYzotTsGOCu42BfUzP6Tu6Do/947iRm1RsLKvlllxwGcn4RN27LibGWceix4Y+Pmw3jsnTcCQIgWjqA==}
     engines: {node: '>=20.9.0'}
     cpu: [s390x]
     os: [linux]
-    libc: [glibc]
 
   '@img/sharp-linux-x64@0.35.5':
     resolution: {integrity: sha512-SxFtLTeJInhAA9Q836kux2vZNeOBQEx658qvbboZScr0wIARym3IcGmW7KpVD5sbVg0Ojy+udFQdayYIZyoNog==}
     engines: {node: '>=20.9.0'}
     cpu: [x64]
     os: [linux]
-    libc: [glibc]
 
   '@img/sharp-linuxmusl-arm64@0.35.5':
     resolution: {integrity: sha512-9HbMclmI1zlNkFRs3z9/eBtDjfD0sGlrX1z6b1qwmiFY5ElDLh4BC0LPBdVp7z1DXFiKlIcznf+ZlsuZzLxQqg==}
     engines: {node: '>=20.9.0'}
     cpu: [arm64]
     os: [linux]
-    libc: [musl]
 
   '@img/sharp-linuxmusl-x64@0.35.5':
     resolution: {integrity: sha512-4KOphqB035HrVdqLZfCgMzzERrQkkzOwRhl4OAkRO1YCldbaFjySXMaK534Mo0V+LndnlJk+sbUyLeU0ULyD1A==}
     engines: {node: '>=20.9.0'}
     cpu: [x64]
     os: [linux]
-    libc: [musl]
 
   '@img/sharp-wasm32@0.35.5':
     resolution: {integrity: sha512-Ptsga1su4tQx+LLF1ECS9U6nz5kmrXKo6XVbtR48Ke3ZRxxgaWBu7IDtEe1quo8hiupwm6WFqxVlXaSf7IINGQ==}
@@ -2071,35 +2048,30 @@ packages:
     engines: {node: '>= 10'}
     cpu: [arm64]
     os: [linux]
-    libc: [glibc]
 
   '@napi-rs/canvas-linux-arm64-musl@1.0.13':
     resolution: {integrity: sha512-+6fQ+rR49hkAa4voh2stLIwQ+4t+gmoseM8Bc53/DlMXb73IKymDPWK9A/NtWeqTW4ijWppYuyuxS2hPI8tzNA==}
     engines: {node: '>= 10'}
     cpu: [arm64]
     os: [linux]
-    libc: [musl]
 
   '@napi-rs/canvas-linux-riscv64-gnu@1.0.13':
     resolution: {integrity: sha512-17XEMO3t9RW/TtHtSFf2AkaSWuCWdzbPeidz7zrOFawHxoLSJCnpTI1hN5aUvrZNnkNNmt/vZVJCh0ryUaik3A==}
     engines: {node: '>= 10'}
     cpu: [riscv64]
     os: [linux]
-    libc: [glibc]
 
   '@napi-rs/canvas-linux-x64-gnu@1.0.13':
     resolution: {integrity: sha512-lc48IwknVHBsNzXn9Xs5OkUsRX38Ml3Z1aOybQ51mMEzZckm8+4A0qROlyYHEoBPzr1kL3IU8ZUAqDb7wtdX8w==}
     engines: {node: '>= 10'}
     cpu: [x64]
     os: [linux]
-    libc: [glibc]
 
   '@napi-rs/canvas-linux-x64-musl@1.0.13':
     resolution: {integrity: sha512-bGY1r26S2bs8UNFJcPWcCSNdCFbKep5PATsvtgtC9A5u6SRgr2/jJE/RlhHL5m9ZpixNDhVkLY/5h16Kx5V9YA==}
     engines: {node: '>= 10'}
     cpu: [x64]
     os: [linux]
-    libc: [musl]
 
   '@napi-rs/canvas-win32-arm64-msvc@1.0.13':
     resolution: {integrity: sha512-2vRPBZoaIvJrUkDhZTE2Hn0YrnpJRCWVM3EJACoBKjuWI6WgPxGtUoRMsxRviCsyks8bKTSFdyw14CellnG2qA==}
@@ -2122,7 +2094,6 @@ packages:
     engines: {node: ^22.20 || ^24.12 || >=25}
     cpu: [x64]
     os: [linux]
-    libc: [glibc]
 
   '@noble/hashes@1.8.0':
     resolution: {integrity: sha512-jCs9ldd7NwzpgXDIf6P3+NrHh9/sD6CQdxHyjQI+h/6rDNo88ypBxxz45UDuZHz9r3tNz7N/VInSVoVdtXEI4A==}
@@ -2252,79 +2223,66 @@ packages:
     resolution: {integrity: sha512-81wiiX3v7aqy+T+bT61TJ78yJjRquqFFTTbAPt08imfQQzkPIW8t6aJbkTagtCCrXMNc9D66+geqlK7ydLPNqA==}
     cpu: [arm]
     os: [linux]
-    libc: [glibc]
 
   '@rollup/rollup-linux-arm-musleabihf@4.62.4':
     resolution: {integrity: sha512-9kmDIvNZqdoHOBZgNtpTBeLWYO/LVipM3H/j62P8848/l/VPEQL6N3uxU9pvP1oZAsXyC2MEnFP3ovRjo7WYNQ==}
     cpu: [arm]
     os: [linux]
-    libc: [musl]
 
   '@rollup/rollup-linux-arm64-gnu@4.62.4':
     resolution: {integrity: sha512-CcnXHWnXg69g+DX5VWL3FHts3qMRN2uVEHX+BZvGLdd07/gXkn3ePjYtO1LDJvxkGKVHMclKBRa1QUTH+6toYQ==}
     cpu: [arm64]
     os: [linux]
-    libc: [glibc]
 
   '@rollup/rollup-linux-arm64-musl@4.62.4':
     resolution: {integrity: sha512-iFOibiHnTRuhrWLlRsOQFdZJJIa7S8OwkneJr4ocALP16u5yk6lWLINFwhHaEqBFMsKDUZofLkGos7+CPzGB3g==}
     cpu: [arm64]
     os: [linux]
-    libc: [musl]
 
   '@rollup/rollup-linux-loong64-gnu@4.62.4':
     resolution: {integrity: sha512-XnWYMI7euHlb5a871xPja+Gm7DRCFU+FGRrtS2sMq9N8FvqtpagUy6gD4YOemC5MRk9xbh8+jYMEJbigFQwsgA==}
     cpu: [loong64]
     os: [linux]
-    libc: [glibc]
 
   '@rollup/rollup-linux-loong64-musl@4.62.4':
     resolution: {integrity: sha512-qGDAlO0U8xedCcsdRm9oaoQY8DAx/QT7uIxJWhCdx0ceIWX783UC9QSYkdpzAe29wNiVfp24+bZdQmn49o45SQ==}
     cpu: [loong64]
     os: [linux]
-    libc: [musl]
 
   '@rollup/rollup-linux-ppc64-gnu@4.62.4':
     resolution: {integrity: sha512-ru4H6ezD7ysA5EiEK6qkkaEb4modH8CTej6kUy/gQi20u3kB3G7Zn8snXXkeJSCOFKG/rbPPtM/+9Wgas1961w==}
     cpu: [ppc64]
     os: [linux]
-    libc: [glibc]
 
   '@rollup/rollup-linux-ppc64-musl@4.62.4':
     resolution: {integrity: sha512-2W4MO5WQVJnbJaZdvDb9rhBDuFU1nKIepPFpJUBsTh2k1YY2g+ODViaWuyOAjQ5cOP7NvrvLzt3wvHOoiAvc7w==}
     cpu: [ppc64]
     os: [linux]
-    libc: [musl]
 
   '@rollup/rollup-linux-riscv64-gnu@4.62.4':
     resolution: {integrity: sha512-+fxjfuoAmVMCYV5QyjoIpu0cp5DOiOTeqYFk1AVaxGr+/ravWLX89XfQmptsoWcaVy/TGf2hexzbUOrCQIL1CQ==}
     cpu: [riscv64]
     os: [linux]
-    libc: [glibc]
 
   '@rollup/rollup-linux-riscv64-musl@4.62.4':
     resolution: {integrity: sha512-jTn8JfHGL4djjFxPuM06LmNUJDsst2jeVlsd9OmIH6zc5sC9K6rIuO4YajXatLUpBmBKl6b35ro1QZocLi+tcA==}
     cpu: [riscv64]
     os: [linux]
-    libc: [musl]
 
   '@rollup/rollup-linux-s390x-gnu@4.62.4':
     resolution: {integrity: sha512-oCJCJL4pXsoDcP2QZ+JVlPTIRc6266zsIaeJJsWImmF7HO0W8nb6HuSgZlMWxJwaPf8ehbSw8yo0EUw925hKsA==}
     cpu: [s390x]
     os: [linux]
-    libc: [glibc]
 
   '@rollup/rollup-linux-x64-gnu@4.62.4':
     resolution: {integrity: sha512-W69hukhZ3KKNRCaMIEzKvcFye42hh0FE1+YoYaf5+Ikacuftoco6yO/xouz0hc5d5W/s3yBro5jRiuEE/Q5vUw==}
     cpu: [x64]
     os: [linux]
-    libc: [glibc]
 
   '@rollup/rollup-linux-x64-musl@4.62.4':
     resolution: {integrity: sha512-qiXbGG2jkjXhzXpsFZSR2Xpb8DN/UaxYsbb/STbuR/6fpaDgRmmaq1B/LmtF2wQFOFOSsK2jdE0RZ3a0zHn4QA==}
     cpu: [x64]
     os: [linux]
-    libc: [musl]
 
   '@rollup/rollup-openbsd-x64@4.62.4':
     resolution: {integrity: sha512-nWeM//hxv8mIo6jD7Hu4o48DVmV9pbV6gsKaWU+4NFyqHoPKwrkRiZGLKUhOBk8qNmDmpwFtPKg80Bo/Tn4xiQ==}
@@ -2423,42 +2381,36 @@ packages:
     engines: {node: '>=10'}
     cpu: [arm64]
     os: [linux]
-    libc: [glibc]
 
   '@swc/core-linux-arm64-musl@1.15.47':
     resolution: {integrity: sha512-3Yu3Uq/VgytqsPjTMbkPU1ExADytbdWbruJYhA584E9jrpE2Ki+R6VVPoZCeAVk1Cb7QxcRTgblw6bSa6a/R+w==}
     engines: {node: '>=10'}
     cpu: [arm64]
     os: [linux]
-    libc: [musl]
 
   '@swc/core-linux-ppc64-gnu@1.15.47':
     resolution: {integrity: sha512-wfdMi5IaOaNtmh2/6geRoxIdNfqylUZFdtzTKS655y1axWfIWyx7As74vv0wVdjeCIZ3WmCI9odDd4rUttXOSQ==}
     engines: {node: '>=10'}
     cpu: [ppc64]
     os: [linux]
-    libc: [glibc]
 
   '@swc/core-linux-s390x-gnu@1.15.47':
     resolution: {integrity: sha512-3hHYBY0yx8Ez7GMRrkhXHQzMdR5IZA6Wq5Ee4svlgwvSECLpnAJ9+0AimEGUFDvuLwE7nV/2+PYe8+Nm4rvNcQ==}
     engines: {node: '>=10'}
     cpu: [s390x]
     os: [linux]
-    libc: [glibc]
 
   '@swc/core-linux-x64-gnu@1.15.47':
     resolution: {integrity: sha512-TjfhjgP/jGCfFHYC3JQPhJA1HwErbIJ9JfREDc1KNkvY6P0LodCgKVIlQ5deeTbkG7ih3bF5PHJLuLpaZjdRyQ==}
     engines: {node: '>=10'}
     cpu: [x64]
     os: [linux]
-    libc: [glibc]
 
   '@swc/core-linux-x64-musl@1.15.47':
     resolution: {integrity: sha512-CQpS8Ge/avfjZd0UEwG/sds83Uu32deQXcV1Jo3jD0mmvQQqtYAjpsDZXugmheeAwmt+YIuoVtVHro8LMYHqsQ==}
     engines: {node: '>=10'}
     cpu: [x64]
     os: [linux]
-    libc: [musl]
 
   '@swc/core-win32-arm64-msvc@1.15.47':
     resolution: {integrity: sha512-0W8IKHsUTYiT7G2RqtOoVWk+89yzZikIiDUb/sCK6BmQDBhN91hQSfyUtW12jhEWLzYgcfmisfsZrmZE+84U1A==}
@@ -2538,28 +2490,24 @@ packages:
     engines: {node: '>= 20'}
     cpu: [arm64]
     os: [linux]
-    libc: [glibc]
 
   '@tailwindcss/oxide-linux-arm64-musl@4.3.3':
     resolution: {integrity: sha512-Md44bD6veX/PC5iyF8cDVnw4HBIANZepRZZ7a8DQOvkfo5WUBwcp6iAuCUz23u+4SUkhJlD3eL7hNdW8ezd/kA==}
     engines: {node: '>= 20'}
     cpu: [arm64]
     os: [linux]
-    libc: [musl]
 
   '@tailwindcss/oxide-linux-x64-gnu@4.3.3':
     resolution: {integrity: sha512-tx7us1muwOKAKWao2v/GaafFeQboE6aj88vC6ziN2NCGcRm8gWUhwjzg+YdVB1e4boAtdtma4L43onunI6NS4w==}
     engines: {node: '>= 20'}
     cpu: [x64]
     os: [linux]
-    libc: [glibc]
 
   '@tailwindcss/oxide-linux-x64-musl@4.3.3':
     resolution: {integrity: sha512-SJxX60smvHgasZoBy11dX6YRjXJFovwWBoedhbQPOBzgFWBHGB+TVPWB9BxzR7TTxU8FQZAI2AyiNCMzFm8Img==}
     engines: {node: '>= 20'}
     cpu: [x64]
     os: [linux]
-    libc: [musl]
 
   '@tailwindcss/oxide-wasm32-wasi@4.3.3':
     resolution: {integrity: sha512-jx1+rPhY/5Ympkktd656HBWEBLxP7dH06losBLjjf5vgCODXvi9KhtftWcMIwTFIDqBr7cRnQkdLnAG+IOlGvQ==}
@@ -4706,28 +4654,24 @@ packages:
     engines: {node: '>= 12.0.0'}
     cpu: [arm64]
     os: [linux]
-    libc: [glibc]
 
   lightningcss-linux-arm64-musl@1.32.0:
     resolution: {integrity: sha512-UpQkoenr4UJEzgVIYpI80lDFvRmPVg6oqboNHfoH4CQIfNA+HOrZ7Mo7KZP02dC6LjghPQJeBsvXhJod/wnIBg==}
     engines: {node: '>= 12.0.0'}
     cpu: [arm64]
     os: [linux]
-    libc: [musl]
 
   lightningcss-linux-x64-gnu@1.32.0:
     resolution: {integrity: sha512-V7Qr52IhZmdKPVr+Vtw8o+WLsQJYCTd8loIfpDaMRWGUZfBOYEJeyJIkqGIDMZPwPx24pUMfwSxxI8phr/MbOA==}
     engines: {node: '>= 12.0.0'}
     cpu: [x64]
     os: [linux]
-    libc: [glibc]
 
   lightningcss-linux-x64-musl@1.32.0:
     resolution: {integrity: sha512-bYcLp+Vb0awsiXg/80uCRezCYHNg1/l3mt0gzHnWV9XP1W5sKa5/TCdGWaR/zBM2PeF/HbsQv/j2URNOiVuxWg==}
     engines: {node: '>= 12.0.0'}
     cpu: [x64]
     os: [linux]
-    libc: [musl]
 
   lightningcss-win32-arm64-msvc@1.32.0:
     resolution: {integrity: sha512-8SbC8BR40pS6baCM8sbtYDSwEVQd4JlFTOlaD3gWGHfThTcABnNDBda6eTZeqbofalIJhFx0qKzgHJmcPTnGdw==}
@@ -7224,19 +7168,19 @@ snapshots:
 
   '@dotenvx/primitives@0.8.0': {}
 
-  '@dreamerbird/core@2.4.0':
+  '@dreamerbird/core@2.5.1':
     dependencies:
-      '@dreamerbird/dataverse': 2.4.0
+      '@dreamerbird/dataverse': 2.5.1
 
-  '@dreamerbird/dataverse@2.4.0':
+  '@dreamerbird/dataverse@2.5.1':
     dependencies:
       lodash-es: 4.18.1
 
-  '@dreamerbird/r3f@2.3.3(@dreamerbird/core@2.4.0)(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0)':
+  '@dreamerbird/r3f@2.5.1(@dreamerbird/core@2.5.1)(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0)':
     dependencies:
-      '@dreamerbird/core': 2.4.0
-      '@dreamerbird/dataverse': 2.4.0
-      '@dreamerbird/react': 2.3.3(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      '@dreamerbird/core': 2.5.1
+      '@dreamerbird/dataverse': 2.5.1
+      '@dreamerbird/react': 2.5.1(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@react-three/fiber': 9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0)
       react: 19.2.8
       react-dom: 19.2.8(react@19.2.8)
@@ -7244,9 +7188,9 @@ snapshots:
       three-stdlib: 2.36.1(three@0.187.0)
       zustand: 3.5.1(react@19.2.8)
 
-  '@dreamerbird/react@2.3.3(react-dom@19.2.8(react@19.2.8))(react@19.2.8)':
+  '@dreamerbird/react@2.5.1(react-dom@19.2.8(react@19.2.8))(react@19.2.8)':
     dependencies:
-      '@dreamerbird/dataverse': 2.4.0
+      '@dreamerbird/dataverse': 2.5.1
       lodash-es: 4.18.1
       queue-microtask: 1.2.3
       react: 19.2.8
@@ -7256,13 +7200,13 @@ snapshots:
     dependencies:
       three: 0.187.0
 
-  '@dreamerbird/workbench@2.4.0(patch_hash=1da84f06530b5a998758560cabcfac68753cbe62e458ad5b514e60d15a9498f6)(@dreamerbird/core@2.4.0)(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0))(@types/node@22.20.1)(@types/react@19.2.18)(@types/three@0.187.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0)':
+  '@dreamerbird/workbench@2.5.1(patch_hash=db6919619eca522fe8204e7790a63035ce6523562a65c62547feead62e90e7ba)(@dreamerbird/core@2.5.1)(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0))(@types/node@22.20.1)(@types/react@19.2.18)(@types/three@0.187.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0)':
     dependencies:
       '@base-ui/react': 1.9.0(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
-      '@dreamerbird/core': 2.4.0
-      '@dreamerbird/dataverse': 2.4.0
-      '@dreamerbird/r3f': 2.3.3(@dreamerbird/core@2.4.0)(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0)
-      '@dreamerbird/react': 2.3.3(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      '@dreamerbird/core': 2.5.1
+      '@dreamerbird/dataverse': 2.5.1
+      '@dreamerbird/r3f': 2.5.1(@dreamerbird/core@2.5.1)(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0))(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0)
+      '@dreamerbird/react': 2.5.1(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@dreamerbird/threeik': 0.4.0(three@0.187.0)
       '@gltf-transform/core': 4.5.1
       '@gltf-transform/extensions': 4.5.1

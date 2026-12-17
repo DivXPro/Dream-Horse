@@ -1,3 +1,4 @@
+import { CameraAgentError } from '@dreamloom/script-core'
 import type { Tool } from 'ai'
 import { expect, test, vi } from 'vitest'
 import { buildAgentTools, createAgentApi } from '../src/index.js'
@@ -321,4 +322,12 @@ test('a batch receipt must match the requested mesh order', async () => {
   const run = () => callTool(tools, 'edit_camera_studio_stage', { sceneId, expectedRevision: 5, operation: { type: 'editMeshes', targets } })
   expect(await run()).toMatchObject({ operation: { results } })
   expect(await run()).toMatchObject({ error: { code: 'COMMAND_FAILED' } })
+})
+
+test('the Agent receives the failing Pipe step and its validation reason', async () => {
+  const pipe = { code: 'INVALID_ARGUMENT', message: 'Pipe 1:38 未知参数 opacityTypo', line: 1, column: 38, command: 'material' }
+  const tools = buildAgentTools({ ...execution, cameraStudio: async () => { throw new CameraAgentError('INVALID_STAGE_EDIT', pipe) } })
+  const script = 'a = solid("result = box(1, 2, 3)") | material("#ffffff", opacityTypo=0.3)'
+  expect(await callTool(tools, 'validate_camera_studio_pipe', { sceneId: 'stage', script }))
+    .toMatchObject({ error: { code: 'INVALID_STAGE_EDIT', pipe } })
 })

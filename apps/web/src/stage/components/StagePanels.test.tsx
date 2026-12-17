@@ -88,6 +88,8 @@ const slot: MaterialSlot = {
     roughness: 0.35,
     emissive: '#000000',
     opacity: 1,
+    transmission: 0,
+    ior: 1.5,
     mapBlobId: '',
     normalMapBlobId: '',
     roughnessMapBlobId: '',

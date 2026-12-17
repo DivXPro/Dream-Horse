@@ -6,6 +6,7 @@ import {
   parseCameraAgentCommand,
   type CameraAgentCommand,
   type CameraAgentErrorCode,
+  type PipeDiagnostic,
   type CameraAgentResult,
   type CameraProductionDestination,
   type CameraProductionReceipt,
@@ -67,7 +68,7 @@ export type CameraIpc = {
   saveScene(scene: CameraSave): Promise<number>
   saveExport(output: CameraExport): Promise<void>
   saveAgentExport(id: number, output: CameraExport): Promise<CameraExportReceipt>
-  onAgentCommand(handler: (request: CameraAgentRequest) => Promise<CameraAgentResult>): () => void
+  onAgentCommand(handler: (request: CameraAgentRequest) => Promise<CameraAgentResult | { error: CameraAgentErrorCode; pipe: PipeDiagnostic }>): () => void
   onAgentCancel(handler: (id: number) => void): () => void
   onAgentTurnEnded(handler: (turnId: string) => void): () => void
   onOpenProductionStage(handler: (target: ProductionStageNavigation) => void): () => void

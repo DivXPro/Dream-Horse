@@ -1,3 +1,4 @@
+import { pipeError } from './pipeError.js'
 import { withModelingAccess } from './modelingAccess.js'
 import { characterPathClipProgress, parseCharacterPathTimeline } from '@camera-sdk/characterPaths/timeline.js'
 import type { WorkbenchApi, WorkbenchHandle } from '@dreamerbird/workbench'
@@ -140,10 +141,8 @@ export async function runCameraAgentCommand(
     case 'validatePipe': {
       const validate = () => api.pipe.validate({ script: command.script })
       const plan = await (request.turnId ? withModelingAccess(project, signal, validate) : validate()).catch((error: unknown) => {
-        if (error && typeof error === 'object' && 'code' in error && error.code === 'INVALID_STATE') {
-          throw new CameraAgentError('CONTEXT_CHANGED')
-        }
-        throw error
+        assertCameraAgentActive(signal)
+        throw pipeError(error)
       })
       assertCameraAgentActive(signal)
       return { type: command.type, sceneId, ...plan }

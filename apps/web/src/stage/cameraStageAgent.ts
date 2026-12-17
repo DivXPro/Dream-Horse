@@ -1,3 +1,4 @@
+import { pipeError } from './pipeError.js'
 import type { WorkbenchApi, WorkbenchHandle, SceneObjectId } from '@dreamerbird/workbench'
 import type { IProject } from '@dreamerbird/core'
 import { CameraAgentError, parseCameraAgentResult, type CameraAgentCommand } from '@dreamloom/script-core'
@@ -400,6 +401,7 @@ export async function editCameraStage(api: WorkbenchApi, project: IProject, comm
     return parseCameraAgentResult({ type: command.type, sceneId: command.sceneId, ...changes })
   } catch (cause) {
     assertCameraAgentActive(signal)
+    if (command.operation.type === 'executePipe') throw pipeError(cause)
     const code = cause && typeof cause === 'object' && 'code' in cause ? cause.code : undefined
     switch (code) {
       case 'REVISION_CONFLICT': throw new CameraAgentError('REVISION_CONFLICT')
@@ -407,7 +409,7 @@ export async function editCameraStage(api: WorkbenchApi, project: IProject, comm
       case 'API_DISPOSED':
       case 'SCENE_UNAVAILABLE': throw new CameraAgentError('EDITOR_UNAVAILABLE')
       case 'INVALID_STATE':
-        if (command.operation.type === 'executePipe' || (api.context && (await api.context.inspect()).busy)) {
+        if (api.context && (await api.context.inspect()).busy) {
           throw new CameraAgentError('CONTEXT_CHANGED')
         }
         throw new CameraAgentError('STAGE_OBJECT_UNAVAILABLE')

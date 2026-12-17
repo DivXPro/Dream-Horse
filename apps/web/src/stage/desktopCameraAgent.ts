@@ -15,6 +15,10 @@ export function listenForDesktopCameraAgent(
     requests.set(request.id, { controller, done })
     try {
       return await done
+    } catch (error) {
+      // Electron contextBridge discards custom fields on rejected Error objects.
+      if (error instanceof CameraAgentError && error.pipe) return { error: error.code, pipe: error.pipe }
+      throw error
     } finally {
       requests.delete(request.id)
     }

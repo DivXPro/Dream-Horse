@@ -156,7 +156,7 @@ export function createBrowserCamera() {
         socket.send(JSON.stringify({ type: 'ready', editorId }))
       })
 
-      app.post<{ Params: Params; Body: { type?: unknown; id?: number; result?: unknown; error?: unknown } }>(url, {
+      app.post<{ Params: Params; Body: { type?: unknown; id?: number; result?: unknown; error?: unknown; pipe?: unknown } }>(url, {
         bodyLimit: 4 * Math.ceil(observationLimits('high').bytesPerFrame / 3) + 4096,
       }, async (request, reply) => {
         const tenant = requireTenant(request)
@@ -178,7 +178,7 @@ export function createBrowserCamera() {
         try {
           if (error !== undefined) {
             const code = cameraAgentErrorCodes.find((candidate) => candidate === error)
-            throw new CameraAgentError(code ?? 'COMMAND_FAILED')
+            throw new CameraAgentError(code ?? 'COMMAND_FAILED', request.body.pipe)
           }
           const parsed = parseCameraAgentResult(pending.command.type === 'previewFrames' ? browserPreview(pending.command).parse(result) : result, pending.command)
           if (parsed.type !== pending.command.type || parsed.sceneId !== pending.sceneId) {

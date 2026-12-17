@@ -6,6 +6,23 @@
 2. 调用 `edit_camera_studio_stage`，传入 `{sceneId, expectedRevision: revision, operation: {type: "executePipe", script}}`。脚本必须与预检一致。版本冲突后重新检查场景并预检。每个底层命令分别提交，出错或超时后先重新查看场景，不能直接重跑。
 3. 从回执 `operation.objects` 取变量对应的对象 ID，`stripIds` 为动作条，`clipIds` 为路径动画块。跨脚本用 `object("model:实际ID")` 引用已有对象。变量只在一次执行中有效。导出交付用宿主提供的摄影棚导出工具并核实保存回执。Pipe 的 `jobIds` 只代表任务已提交。
 
+## 预检失败时
+
+读取回执的 `error.pipe`，根据 `code`、`message`、`command`、`line` 和 `column` 定位失败步骤。先单独预检下面的最小实体，成功后逐步加回材质和变换。预检不会创建对象，勿执行这个诊断样例。
+
+```text
+part = solid("result = box(1, 2, 3)")
+```
+
+- `CAPABILITY_UNAVAILABLE` 时，用 `inspect_camera_studio_context` 核对同一场景的 `readOnlyReason`。记录具体原因，避免直接判定不支持建模。
+- `INVALID_ARGUMENT` 时，修正报错的那一步。`solid` 接受一个双引号字符串，内层引号需要转义。每段几何脚本最多 8192 个 UTF-16 码元，不可访问文件。
+- 透明玻璃先单独预检 `glass = solid("result = box(1, 1, 0.04)") | material("#e1f6ff", roughness=0.06, metalness=0, opacity=1, transmission=0.96, ior=1.52)`。物理透射保持不透明度为 1。普通半透明用 `opacity=0.35, transmission=0`。透射率和不透明度范围 0 到 1，折射率 1 到 2.333。若旧版报告未知参数，告知用户具体限制。
+- 执行失败时核对 `completed` 和当前场景，已提交的步骤不能直接重放。
+
+## 变量和命名
+
+新版支持中文变量名。旧版若提示语法错误或未知命令，先使用英文变量名和不带名称的 solid 单独预检。新建 `solid`、`mesh`、`primitive` 时可用 `name="测试块"` 或在管道中写 `| name("测试块")`，同一对象只指定一次。名称在创建时生效，回执仍按变量名索引。已有对象改名用 `renameObject`。基础体可用 `p = primitive("box")`，支持 `plane`、`box`、`sphere`、`cylinder`。
+
 ## 创建可编辑的圆角底板
 
 ```pipe

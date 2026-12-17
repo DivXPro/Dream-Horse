@@ -9,7 +9,7 @@ import {
 import { cameraAgentFailureCode, parseCameraExport } from './camera-protocol.js'
 
 type Address = { turnId: string; id: number }
-type Outcome<Value> = { value: Value } | { error: CameraAgentErrorCode }
+type Outcome<Value> = { value: Value } | { error: CameraAgentErrorCode; pipe?: CameraAgentError['pipe'] }
 export type CameraProcessMessage = Address & (
   | { type: 'camera-command'; command: CameraAgentCommand }
   | { type: 'camera-cancel' }
@@ -27,7 +27,7 @@ function addressed(message: unknown): message is CameraProcessMessage {
 }
 
 function unpack<Value>(outcome: Outcome<Value>): Value {
-  if ('error' in outcome) throw new CameraAgentError(cameraAgentFailureCode(outcome.error))
+  if ('error' in outcome) throw new CameraAgentError(cameraAgentFailureCode(outcome.error), outcome.pipe)
   return outcome.value
 }
 
@@ -110,7 +110,7 @@ export function createCameraProcessHost(post: Post) {
         try {
           outcome = { value: await dispatch(message) }
         } catch (error) {
-          outcome = { error: cameraAgentFailureCode(error) }
+          outcome = { error: cameraAgentFailureCode(error), ...(error instanceof CameraAgentError && error.pipe && { pipe: error.pipe }) }
         }
         if (!disconnected) post({ type: 'camera-result', turnId, id, outcome })
       } else {

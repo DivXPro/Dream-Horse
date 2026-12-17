@@ -178,7 +178,8 @@ export function connectBrowserCamera(dramaId: string, openScene: (sceneId: strin
           const frames = result.frames.map(({ timeMs, data }) => ({ timeMs, data: bytesToBase64(new Uint8Array(data)) }))
           return { result: { ...result, frames } }
         } catch (error) {
-          return { error: error instanceof CameraAgentError ? error.code : 'COMMAND_FAILED' }
+          if (!(error instanceof CameraAgentError)) return { error: 'COMMAND_FAILED' }
+          return { error: error.code, ...(error.pipe && { pipe: error.pipe }) }
         }
       })()
       if (!signal.aborted) await post({ id: request.id, ...outcome }, signal)

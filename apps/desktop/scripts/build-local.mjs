@@ -66,6 +66,14 @@ const desktopPackage = JSON.parse(readFileSync(join(desktopDir, 'package.json'),
 const version = versionOverride ?? desktopPackage.version
 
 console.log(`[local-build] version ${version}; target ${plan.platform}/${plan.arch}; native ${plan.nativeMode}`)
+// pnpm 10.0.0 skips even a frozen install when only patches and the lockfile
+// changed. Invalidate its generated freshness marker if Workbench is stale.
+const installedLock = join(rootDir, 'node_modules/.pnpm/lock.yaml')
+const patches = JSON.parse(readFileSync(join(rootDir, 'package.json'), 'utf8')).pnpm?.patchedDependencies ?? {}
+const workbenchPatch = Object.entries(patches).find(([name]) => name.startsWith('@dreamerbird/workbench@'))?.[1]
+if (workbenchPatch && (!existsSync(installedLock) || !readFileSync(installedLock, 'utf8').includes(sha256(join(rootDir, workbenchPatch))))) {
+  rmSync(join(rootDir, 'node_modules/.pnpm-workspace-state.json'), { force: true })
+}
 run(pnpm, ['install', '--frozen-lockfile', '--ignore-scripts'])
 run(pnpm, ['--filter', '@dreamloom/script-core', 'build'])
 run(pnpm, ['--filter', '@dreamloom/web', 'build'])

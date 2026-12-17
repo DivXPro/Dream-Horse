@@ -126,3 +126,14 @@ test.each(['tool', 'turn', 'exit'] as const)('canceling the %s interrupts work a
     await agent.close()
   }
 })
+
+test('Pipe diagnostics survive the camera worker round trip', async () => {
+  const pipe = { code: 'CAPABILITY_UNAVAILABLE', command: 'solid', message: 'READ_ONLY', line: 1, column: 5 }
+  const { agent, execute } = pair(() => async () => { throw new CameraAgentError('COMMAND_FAILED', pipe) })
+  try {
+    await expect(execute({ type: 'validatePipe', sceneId: 'stage_1', script: 'p = solid("result = box(1,1,1)")' }))
+      .rejects.toMatchObject({ code: 'COMMAND_FAILED', pipe })
+  } finally {
+    await agent.close()
+  }
+})

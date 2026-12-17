@@ -1,5 +1,5 @@
 import { beforeEach, expect, test, vi } from 'vitest'
-import { cameraEditorHeader } from '@dreamloom/script-core/camera-agent'
+import { CameraAgentError, cameraEditorHeader } from '@dreamloom/script-core/camera-agent'
 import { attachBrowserCameraEditor, browserCameraChatHeaders, connectBrowserCamera } from './browserCameraAgent.js'
 import { runCameraAgentCommand } from './cameraAgent.js'
 
@@ -81,6 +81,13 @@ test('keeps the tab connected, flushes the old editor, and waits for the copy to
     } } })
     await vi.waitFor(() => expect(posted.at(-1)).toMatchObject({ id: 3, result: { sceneId: 'copy', revision: 2 } }))
     expect(copy.editor.flushState).toHaveBeenCalledTimes(1)
+
+    const pipe = { code: 'CAPABILITY_UNAVAILABLE', message: 'READ_ONLY', command: 'solid' }
+    vi.mocked(runCameraAgentCommand).mockRejectedValueOnce(new CameraAgentError('COMMAND_FAILED', pipe))
+    socket.receive({ type: 'command', request: { id: 4, dramaId: 'drama', sceneId: 'copy', turnId: 'turn',
+      command: { type: 'validatePipe', sceneId: 'copy', script: 'p = solid("result = box(1,1,1)")' },
+    } })
+    await vi.waitFor(() => expect(posted.at(-1)).toEqual({ id: 4, error: 'COMMAND_FAILED', pipe }))
   } finally {
     disconnect?.()
     detachCopy()

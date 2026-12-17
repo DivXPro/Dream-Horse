@@ -155,7 +155,8 @@ const STUDIO_PLACEMENT = {
 
 export function cameraStudioErrorResult(error: unknown, locale: AgentLocale) {
   const code = error instanceof CameraAgentError ? error.code : 'COMMAND_FAILED'
-  return { error: { code, message: pick(ERRORS[code], locale) } }
+  const pipe = error instanceof CameraAgentError && error.pipe
+  return { error: { code, message: pick(ERRORS[code], locale), ...(pipe && { pipe }) } }
 }
 
 export function cameraStudioDirective(locale: AgentLocale, previewAvailable: boolean, editorOnly = false): string {

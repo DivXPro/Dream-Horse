@@ -177,8 +177,9 @@ async function openAgentStage(page: Page) {
   return { panel, ...scene }
 }
 
-test('Agent can inspect modeling access and create a mesh during takeover', async () => {
+test('Agent can inspect modeling access and create a mesh and a native solid during takeover', async () => {
   const workDir = await mkdtemp(join(tmpdir(), 'dreamloom-stage-mesh-e2e-'))
+  const script = 'part = solid("result = box(1, 2, 3)") | material("#e1f6ff", roughness=0.06, transmission=0.96, ior=1.52)'
   let revision = 0
   const model = await startModelServer((last) => {
     if (!last) return toolCall('create-scene', 'create_camera_studio_scene', { name: 'Mesh studio' })
@@ -202,7 +203,17 @@ test('Agent can inspect modeling access and create a mesh during takeover', asyn
         sceneId: result.sceneId, expectedRevision: revision, operation: { type: 'createMesh' },
       })
     }
-    expect(result).toMatchObject({ type: 'editStage', operation: { type: 'createMesh' } })
+    if (result.type === 'editStage' && result.operation.type === 'createMesh') {
+      expect(result.revision).toBeGreaterThan(revision)
+      return toolCall('preflight', 'validate_camera_studio_pipe', { sceneId: result.sceneId, script })
+    }
+    if (result.type === 'validatePipe') {
+      revision = result.revision
+      return toolCall('solid', 'edit_camera_studio_stage', {
+        sceneId: result.sceneId, expectedRevision: revision, operation: { type: 'executePipe', script },
+      })
+    }
+    expect(result).toMatchObject({ type: 'editStage', operation: { type: 'executePipe', objects: { part: expect.stringMatching(/^model:/) } } })
     if (result.type === 'editStage') expect(result.revision).toBeGreaterThan(revision)
     return { content: 'Mesh created.' }
   })
@@ -210,7 +221,7 @@ test('Agent can inspect modeling access and create a mesh during takeover', asyn
   try {
     app = await launchCameraApp(workDir, model.baseUrl)
     const { panel } = await openAgentStage(await app.firstWindow())
-    await panel.getByRole('textbox').fill('Create a new 3D scene named Mesh studio and add an empty mesh.')
+    await panel.getByRole('textbox').fill('Create a new 3D scene named Mesh studio and add an empty mesh and a native solid.')
     await panel.getByRole('button', { name: 'Send', exact: true }).click()
     await expect.poll(async () => model.failures.length > 0 || await panel.getByText('Mesh created.').isVisible(),
       { timeout: 30_000 }).toBeTruthy()
