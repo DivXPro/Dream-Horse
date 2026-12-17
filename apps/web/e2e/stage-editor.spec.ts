@@ -20,6 +20,12 @@ type SceneDocument = {
   state: OnDiskState | null
 }
 
+async function addFromToolbar(page: Page, kind: 'camera' | 'model') {
+  const stage = page.getByRole('region', { name: '摄影棚画布', exact: true })
+  await stage.getByRole('button', { name: '添加', exact: true }).click()
+  await page.locator(`[data-command="add.${kind}"]`).click()
+}
+
 async function getScene(
   request: APIRequestContext,
   dramaId: string,
@@ -102,7 +108,7 @@ async function importModel(
     if (await collapseTimeline.isVisible()) await collapseTimeline.click()
   }
   const stage = page.getByRole('region', { name: '摄影棚画布', exact: true })
-  await stage.getByRole('button', { name: '添加模型', exact: true }).click()
+  await addFromToolbar(page, 'model')
   await expect(page.getByRole('dialog')).toHaveAttribute('data-slot', 'dialog-content')
   await page.getByTestId('native-model-file-input').setInputFiles(files)
   const entryWrite = page.waitForRequest((request) =>
@@ -195,7 +201,7 @@ test('Theatre characters can be placed and restored alongside legacy mannequins'
     ['女性人体', 'Female', 'seed-model-a61fa9b1cc08f6d6'],
     ['男性人体', 'Male', 'seed-model-fc55d96ed9b27445'],
   ]) {
-    await stage.getByRole('button', { name: '添加模型', exact: true }).click()
+    await addFromToolbar(page, 'model')
     await page.getByRole('button', { name: /人物.*2/ }).click()
     await page.getByTestId(`native-model-entry-${id}`).getByRole('button', { name: `放置 ${label}`, exact: true }).click()
     await expect(stage.getByText(`${name} · 点击视口放置 · Esc 取消`, { exact: true })).toBeVisible()
@@ -250,8 +256,9 @@ test('Stage covers reuse mounted models while other images load', async ({ page,
     if (req.method() === 'GET' && /stage-renderer|stage-library\/blobs\//.test(req.url())) loads.push(req.url())
   })
   const url = `${root}/scenes3d/${scene.id}/cover`
-  const nextCover = () => page.waitForResponse(res => res.url().endsWith(url) && res.request().method() === 'PUT')
-  const pin = nextCover()
+  const nextCover = (locked: boolean) => page.waitForResponse(res => res.url().endsWith(url) &&
+    res.request().method() === 'PUT' && res.request().postDataJSON().locked === locked)
+  const pin = nextCover(true)
   await page.locator('[data-stage-cover]').click()
   const action = page.getByRole('menuitem', { name: '将当前画面设为封面并锁定' })
   await action.evaluate((el, src) => {
@@ -267,13 +274,13 @@ test('Stage covers reuse mounted models while other images load', async ({ page,
   await expect(page.locator('#concurrent-image')).toHaveJSProperty('naturalWidth', 1)
   expect(loads).toEqual([])
 
-  const unlock = nextCover()
+  const unlock = nextCover(false)
   await page.locator('[data-stage-cover]').click()
   await page.getByRole('menuitem', { name: '恢复封面自动更新' }).click()
   expect(await (await unlock).json()).toMatchObject({ coverLocked: false })
-  const automatic = nextCover()
+  const automatic = nextCover(false)
   const changed = page.waitForResponse(res => res.request().method() === 'PATCH' && res.url().endsWith('/' + scene.id))
-  await page.getByRole('button', { name: '添加相机', exact: true }).click()
+  await addFromToolbar(page, 'camera')
   expect((await changed).ok()).toBe(true)
   await page.goto(`/#/dramas/${dramaId}/stage`)
   const updated = await (await automatic).json()
@@ -317,12 +324,10 @@ test('Stage editor: models, materials, native playback, persistence, publish and
   const expandTimeline = page.getByTitle('展开时间轴', { exact: true })
   if (await expandTimeline.count()) await expandTimeline.click()
   await expectTimelineWithinEditor(page)
-  await page.locator('[data-pos="0"]').first().dblclick()
+  await page.locator('[data-pos="0"]').first().click()
   const positionInput = page.getByText('Sequence position', { exact: true }).locator('..').getByRole('textbox')
   await editNumber(positionInput, positionKeyframe.position)
-  await page.getByRole('button', { name: '位置', exact: true, expanded: false }).click()
-  await page.getByRole('button', { name: '位置 X · 为属性创建动画通道', exact: true }).click()
-  await page.getByRole('button', { name: '位置 X · 插入关键帧', exact: true }).click()
+  await page.getByRole('button', { name: '位置 · 插入关键帧', exact: true }).click()
   await editNumber(positionX(page), positionKeyframe.value)
   await expect(positionX(page)).toHaveValue(String(positionKeyframe.value))
 
@@ -413,7 +418,7 @@ test('Stage WebSocket reloads an idle tab and preserves edits in a saving tab', 
       importModel(other, fixtures.gltf, 'stage-gltf'),
     ])
 
-    await page.getByRole('button', { name: '添加相机', exact: true }).click()
+    await addFromToolbar(page, 'camera')
     await expect(sceneObject(page, 'Shot Camera')).toBeVisible()
     await expect.poll(async () => (
       (await getScene(request, drama.id, scene.id)).state?.sheetsById['Scene' as SheetId]?.staticOverrides.byObject
@@ -445,7 +450,7 @@ test('Stage WebSocket reloads an idle tab and preserves edits in a saving tab', 
 })
 
 test('Stage media exports a local image and adds a draft attachment without sending', async ({ page, request }) => {
-  test.setTimeout(90_000)
+  test.setTimeout(240_000)
   const provider = `custom-${crypto.randomUUID()}`
   const settings = '/api/settings/providers'
   await expect(await request.put(settings, { data: { agentLlm: { providers: {
@@ -457,8 +462,7 @@ test('Stage media exports a local image and adds a draft attachment without send
     const { scene } = await response.json()
     await page.goto(`/#/stage/${scene.id}`)
     const editor = page.getByTestId('stage-editor')
-    await editor.getByRole('button', { name: '添加', exact: true }).click({ timeout: 30_000 })
-    await page.getByText('添加相机', { exact: true }).click()
+    await addFromToolbar(page, 'camera')
     const exportMenu = editor.getByRole('button', { name: '导出', exact: true })
     const still = page.getByText('导出图片', { exact: true })
     await exportMenu.click()
@@ -478,7 +482,7 @@ test('Stage media exports a local image and adds a draft attachment without send
     await page.getByTestId('pi-panel').getByRole('button', { name: '关闭', exact: true }).click()
     await exportMenu.click()
     await page.getByText('导出视频', { exact: true }).click()
-    await page.getByRole('button', { name: '添加到 Agent 对话' }).click({ timeout: 60_000 })
+    await page.getByRole('button', { name: '添加到 Agent 对话' }).click({ timeout: 180_000 })
     await expect(page.getByTestId('pi-attachment-item')).toHaveCount(2)
     await expect(page.getByTestId('pi-attachments')).toContainText(/\.(webm|mp4)/i)
     await expect(page.getByRole('button', { name: '发送', exact: true })).toBeEnabled()

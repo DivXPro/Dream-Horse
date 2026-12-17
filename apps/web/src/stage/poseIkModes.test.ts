@@ -47,3 +47,18 @@ test('local IK preserves the torso while fullbody IK can move it', () => {
   expect(adjust('local')).toBeLessThan(1e-7)
   expect(adjust('fullbody')).toBeGreaterThan(1e-5)
 })
+
+test('switching characters drops stale IK handles before a rig unmounts', async () => {
+  const { enterPoseSession, clearPoseSession } = await import('@camera-sdk/poseMode/poseSession')
+  const { getPoseSessionRig, registerPoseSessionRig } = await import('@camera-sdk/agent/runtime/poseSessionRuntime')
+  enterPoseSession('Actor A')
+  const remove = registerPoseSessionRig('Actor A', { commit() {}, cancel() {} })
+  try {
+    expect(getPoseSessionRig('Actor A')).toBeDefined()
+    enterPoseSession('Actor B')
+    expect(getPoseSessionRig('Actor A')).toBeUndefined()
+  } finally {
+    remove()
+    clearPoseSession()
+  }
+})

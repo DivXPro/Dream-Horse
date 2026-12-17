@@ -2,7 +2,7 @@ import { withModelingAccess } from './modelingAccess.js'
 import { characterPathClipProgress, parseCharacterPathTimeline } from '@camera-sdk/characterPaths/timeline.js'
 import type { WorkbenchApi, WorkbenchHandle } from '@dreamerbird/workbench'
 import { PerspectiveCamera, Vector3 } from 'three'
-import { CameraAgentError, type CameraAgentResult } from '@dreamloom/script-core'
+import { CameraAgentError, parseCameraAgentResult, type CameraAgentResult } from '@dreamloom/script-core'
 import type { CameraPreviewView } from '@dreamloom/script-core/camera-agent'
 import type { CameraAgentRequest, CameraIpc } from '../../../desktop/src/camera-protocol.js'
 import { assertCameraAgentActive, renderCameraExport, type CameraExportCommand } from './desktopCamera.js'
@@ -138,7 +138,8 @@ export async function runCameraAgentCommand(
         })) }
     }
     case 'validatePipe': {
-      const plan = await api.pipe.validate({ script: command.script }).catch((error: unknown) => {
+      const validate = () => api.pipe.validate({ script: command.script })
+      const plan = await (request.turnId ? withModelingAccess(project, signal, validate) : validate()).catch((error: unknown) => {
         if (error && typeof error === 'object' && 'code' in error && error.code === 'INVALID_STATE') {
           throw new CameraAgentError('CONTEXT_CHANGED')
         }
@@ -218,7 +219,7 @@ export async function runCameraAgentCommand(
         ...(channel !== undefined ? { channel, ...(timeMs !== undefined && { timeMs }) } : {}) })
       assertCameraAgentActive(signal)
       const { stripId: _stripId, ...action } = details
-      return { type: command.type, sceneId, objectId, clipId, ...action }
+      return parseCameraAgentResult({ type: command.type, sceneId, objectId, clipId, ...action })
     }
     case 'getCameraPath': {
       const { objectId } = command
@@ -254,7 +255,7 @@ export async function runCameraAgentCommand(
         ...command, operation: { ...operation, name: stageObjectLabel(namedPlacement, scene.name) },
       } : command, signal, (position) => { view.timeSeconds = position }, editor.getCommittedSceneState)
       const needsLease = request.turnId && (operation.type === 'executePipe' ||
-        operation.type === 'createMesh' || operation.type === 'editTopology' ||
+        operation.type === 'createMesh' || operation.type === 'editMeshes' || operation.type === 'editTopology' ||
         operation.type === 'editModifiers' || operation.type === 'bakeModel')
       const result = await (needsLease ? withModelingAccess(project, signal, edit) : edit())
       if (operation.type === 'deleteObject' && operation.objectId === view.cameraId) delete view.cameraId

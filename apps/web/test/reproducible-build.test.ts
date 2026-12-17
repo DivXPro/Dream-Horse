@@ -76,3 +76,13 @@ describe('reproducible build', () => {
     },
   )
 })
+
+it('keeps a single Core and Dataverse instance across the installed Workbench and R3F adapters', () => {
+  const fromWorkbench = createRequire(requireFromWeb.resolve('@dreamerbird/workbench'))
+  const fromR3f = createRequire(fromWorkbench.resolve('@dreamerbird/r3f'))
+  const fromReact = createRequire(fromWorkbench.resolve('@dreamerbird/react'))
+  expect(fromR3f.resolve('@dreamerbird/core')).toBe(requireFromWeb.resolve('@dreamerbird/core'))
+  for (const loader of [fromReact, fromR3f, createRequire(requireFromWeb.resolve('@dreamerbird/core'))]) {
+    expect(loader.resolve('@dreamerbird/dataverse')).toBe(fromWorkbench.resolve('@dreamerbird/dataverse'))
+  }
+})

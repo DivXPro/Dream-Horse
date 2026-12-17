@@ -189,3 +189,30 @@ describe('Camera Studio Agent contract', () => {
     })).toThrow()
   })
 })
+
+describe('DreamBird 2.4 stage protocol', () => {
+  const edit = (operation: object) => parseCameraAgentCommand({
+    sceneId: 'scene1', type: 'editStage', expectedRevision: 5, operation,
+  })
+  const target = { objectId: 'model:A', expectedInputHash: 'hash', expectedGeneration: 1, ops: [{ op: 'gridFill', edges: [1,2,3,4] }] }
+  it('validates each mesh before any batch write', () => {
+    const batch = (second: object) => edit({ type: 'editMeshes', targets: [target, { ...target, objectId: 'model:B', ...second }] })
+    expect(batch({ ops: [{ op: 'bridge', edges: [1,2,3,4,5,6] }] })).toHaveProperty('operation.type', 'editMeshes')
+    for (const invalid of [
+      { objectId: target.objectId }, { expectedGeneration: undefined }, { expectedInputHash: '' },
+      { ops: [{ op: 'separate', mode: 'loose' }] }, { ops: [{ op: 'bevel', amount: -1, edges: [1] }] },
+      { ops: [{ op: 'polyline', closed: true, points: [[0,0,0],[1,0,0]] }] },
+    ]) expect(() => batch(invalid)).toThrow()
+  })
+  it('keeps legacy keys and returns optional component curves', () => {
+    const key = { timeMs: 0, value: { x: 0, y: 1, z: 2 } }
+    const curve = { interpolation: 'bezier', handles: [0.2, -1, 0.8, 1] }
+    const result = { type: 'getAction', sceneId: 'scene1', objectId: 'model:A', clipId: 'walk', actionId: null,
+      durationMs: 1000, sourceInMs: 0, sourceOutMs: 1000, referenceCount: 1, canApplyToAll: false,
+      availableChannels: [{ kind: 'position' }], channels: [{ kind: 'position', keys: [
+        { ...key, componentCurves: { 'position.x': curve } }, { ...key, timeMs: 500 },
+      ] }] }
+    expect(parseCameraAgentResult(result)).toEqual(result)
+    expect(() => edit({ type: 'setClipBlend', objectId: 'model:A', clipId: 'clip', influence: 2 })).toThrow()
+  })
+})

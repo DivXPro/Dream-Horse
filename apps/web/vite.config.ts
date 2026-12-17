@@ -68,7 +68,9 @@ export default defineConfig({
         'draco3dgltf', 'timing-function/lib/UnitBezier',
       ].map((name) => `@dreamerbird/workbench > ${name}`),
     ],
-    exclude: ['@dreamerbird/workbench'],
+    // The viewport and host must share the same export context and editor-only registry.
+    // Prebundling the alias separately leaves the host with an empty registry.
+    exclude: ['@dreamerbird/workbench', '@camera-sdk'],
   },
   build: {
     // Keep native top-level await for WASM. Rewriting lazy chunks can break

@@ -204,8 +204,8 @@ const xyz = z.array(z.number().finite()).length(3)
 const matrix = z.array(z.number().finite()).length(16)
 const diagnostics = z.object({ solid: z.boolean(), boundary: ids, nonManifold: ids }).strict()
 const createMesh = z.object({ type: z.literal('createMesh'), name: placementName.optional(), position: vector.optional() }).strict()
-const editTopology = z.object({
-  type: z.literal('editTopology'), objectId: modelId, expectedInputHash: resourceId, expectedGeneration: revision,
+const meshTarget = z.object({
+  objectId: modelId, expectedInputHash: resourceId, expectedGeneration: revision,
   ops: z.array(z.union([
     z.object({ op: z.literal('createVertex'), position: xyz }).strict(),
     z.object({ op: z.literal('polyline'), points: z.array(xyz).min(2).max(32), closed: z.boolean().optional() }).strict(),
@@ -220,22 +220,71 @@ const editTopology = z.object({
     z.object({ op: z.literal('transform'), selection: elements, matrix, proportional: z.object({
       radius: z.number().min(0.001).max(10000), connected: z.boolean().optional(), falloff: z.enum(['smooth','linear','constant']).optional(),
     }).strict().optional() }).strict(),
+    z.object({ op: z.literal('bridge'), edges: ids.min(6) }).strict(),
+    z.object({ op: z.literal('gridFill'), edges: ids.min(4) }).strict(),
+    z.object({ op: z.literal('dissolve'), edges: ids.min(1) }).strict(),
+    z.object({ op: z.literal('bevel'), edges: ids.min(1), amount: z.number().finite().positive() }).strict(),
+  ])).min(1).max(64),
+}).strict()
+const editTopology = meshTarget.extend({
+  type: z.literal('editTopology'),
+  ops: z.array(z.union([
+    meshTarget.shape.ops.element,
     z.object({ op: z.literal('separate'), selection: elements }).strict(),
     z.object({ op: z.literal('separate'), mode: z.literal('loose') }).strict(),
   ])).min(1).max(64),
 }).strict()
+const editMeshes = z.object({
+  type: z.literal('editMeshes'),
+  targets: z.array(meshTarget).min(2).max(64).refine(targets =>
+    new Set(targets.map(t => t.objectId)).size === targets.length, 'Each mesh must be targeted once'),
+}).strict()
 const meshStats = z.object({ vertices: revision, triangles: revision, edges: revision, faces: revision }).strict()
 const pipeScript = z.string().min(1).max(32768)
-const pipePlan = { steps: z.number().int().min(0).max(128), assetIds: z.array(resourceId) }
+const contextFields = { region: resourceId, mode: resourceId, tool: resourceId.nullable(),
+  selectionCount: revision, busy: z.boolean(), operators: z.array(resourceId) }
+const pipePlan = { context: z.object(contextFields).strict().optional(), steps: z.number().int().min(0).max(128), assetIds: z.array(resourceId) }
+const weight = z.number().min(0).max(1)
+const trackBlend = { blend: z.enum(['replace', 'additive']).optional(), influence: weight.optional(),
+  mute: z.boolean().optional(), solo: z.boolean().optional() }
+const clipBlend = {
+  mask: z.union([z.enum(['full','upper_body','lower_body','head','left_arm','right_arm','arms','left_hand','right_hand','left_leg','right_leg']),
+    z.object({ weights: z.record(resourceId, weight) }).strict()]).optional(),
+  influence: weight.optional(), autoCrossfade: z.boolean().optional(),
+  blendInMs: milliseconds.optional(), blendOutMs: milliseconds.optional(),
+}
+const setTrackBlend = z.object({ type: z.literal('setTrackBlend'), objectId: modelId, trackId: resourceId, ...trackBlend }).strict()
+const setClipBlend = z.object({ type: z.literal('setClipBlend'), objectId: modelId, clipId: resourceId, ...clipBlend }).strict()
+const handles = z.tuple([z.number().finite(), z.number().finite(), z.number().finite(), z.number().finite()])
+const component = z.enum(['position.x','position.y','position.z','quaternion.x','quaternion.y','quaternion.z','quaternion.w','scale.x','scale.y','scale.z'])
+const componentCurve = z.union([z.object({ interpolation: z.enum(['linear','hold']) }).strict(),
+  z.object({ interpolation: z.literal('bezier'), handles }).strict()])
+const setActionCurve = z.object({ type: z.literal('setActionCurve'), ...actionTarget, channel: actionChannel,
+  component, curve: componentCurve.nullable() }).strict()
+const editActionKeys = z.object({ type: z.literal('editActionKeys'), objectId: modelId, clipId: resourceId, scope: actionTarget.scope,
+  keys: z.array(z.object({ timeMs: milliseconds, channel: actionChannel }).strict()).min(1).max(512),
+  snapToFrame: z.boolean().optional(),
+  edit: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('move'), deltaMs: z.number().finite() }).strict(),
+    z.object({ kind: z.literal('duplicate'), deltaMs: z.number().finite() }).strict(),
+    z.object({ kind: z.literal('scale'), factor: z.number().finite().positive(), pivotMs: milliseconds }).strict(),
+    z.object({ kind: z.literal('copy'), toTimeMs: milliseconds }).strict(),
+    z.object({ kind: z.literal('delete') }).strict(),
+  ]),
+}).strict()
 const stageOperation = z.discriminatedUnion('type', [
-  bakeModel, editModifiers, createMesh, editTopology,
+  bakeModel, editModifiers, createMesh, editTopology, editMeshes, setTrackBlend, setClipBlend, setActionCurve, editActionKeys,
   z.object({ type: z.literal('executePipe'), script: pipeScript }).strict(),
   placeModel, placePrimitive, transformModel, deleteObject, renameObject, createGroup, updateGroup, deleteGroup, transformGroup,
   createPath, createCustomPath, bindPath, insertPathClip, updatePathClip, removePathClip, setRootMotion, applyAnimation, createAnimationTrack, removeAnimationTrack,
   insertAnimationClip, updateAnimationClip, moveAnimationClip, removeAnimationClip, applyPose, applyCustomPose, adjustPose,
   setActionKeyframe, moveActionKeyframe, deleteActionKeyframe, bindCameraPath, unbindCameraPath, setCameraPathKeyframe,
   extendTimeline, seekTimeline,
-]).refine((operation) => operation.type !== 'updateGroup' || operation.name !== undefined || operation.objectIds !== undefined, {
+]).refine(operation => {
+  if (operation.type === 'setTrackBlend') return Object.keys(trackBlend).some(key => key in operation)
+  if (operation.type === 'setClipBlend') return Object.keys(clipBlend).some(key => key in operation)
+  return true
+}, { message: 'Provide at least one blend setting' }).refine((operation) => operation.type !== 'updateGroup' || operation.name !== undefined || operation.objectIds !== undefined, {
   message: 'Provide a new name, a replacement member list, or both',
 }).refine((operation) => operation.type !== 'transformGroup' || operation.translation !== undefined ||
   operation.rotation !== undefined || operation.scale !== undefined, {
@@ -315,13 +364,14 @@ const command = z.discriminatedUnion('type', [
 }).refine((value) => value.type !== 'previewFrames' || hasOnePreviewCamera(value), {
   message: 'Specify a scene camera or a temporary viewpoint',
 }).refine((value) => {
-  if (value.type !== 'editStage' || value.operation.type !== 'editTopology') return true
-  const { ops } = value.operation
-  return ops.every(op => {
+  if (value.type !== 'editStage') return true
+  const operation = value.operation
+  const targets = operation.type === 'editMeshes' ? operation.targets : operation.type === 'editTopology' ? [operation] : []
+  return targets.every(({ ops }) => ops.every(op => {
     if (op.op === 'separate') return ops.length === 1
     if (op.op === 'polyline') return ops.length === 1 && (!op.closed || op.points.length >= 3)
     return true
-  })
+  }))
 }, { message: 'Submit separate or polyline alone. Closed polylines need three points.' }).refine((value) => {
   if (value.type !== 'listResources') return true
   const { kind, objectId, poseAssetId, timeSeconds, animationAssetId, timesSeconds } = value
@@ -345,8 +395,7 @@ const fileName = z.string().min(1).max(255)
   .regex(/^[^/\\\u0000-\u001f\u007f]+$/).refine((name) => name !== '.' && name !== '..')
 
 const result = z.union([
-  z.object({ type: z.literal('inspectContext'), sceneId, region: resourceId, mode: resourceId, tool: resourceId.nullable(),
-    selectionCount: revision, busy: z.boolean(), operators: z.array(resourceId), topologyOperations: z.array(resourceId),
+  z.object({ type: z.literal('inspectContext'), sceneId, ...contextFields, topologyOperations: z.array(resourceId),
     readOnlyReason: z.string().optional() }).strict(),
   z.object({ type: z.literal('inspectModel'), topology: z.object({
     generation: revision, offset: revision, totals: z.object({ vertices: revision, edges: revision, faces: revision }).strict(),
@@ -362,7 +411,9 @@ const result = z.union([
     actionId: resourceId.nullable(), durationMs: milliseconds, sourceInMs: milliseconds, sourceOutMs: milliseconds,
     referenceCount: z.number().int().nonnegative(), canApplyToAll: z.boolean(), availableChannels: z.array(actionChannel),
     channels: z.array(z.object({ kind: z.enum(['position', 'scale', 'quaternion', 'bone']), boneName: resourceId.optional(),
-      keys: z.array(z.object({ timeMs: milliseconds, value: z.union([vector, actionQuaternion, actionBone]) }).strict()) }).strict()),
+      keys: z.array(z.object({ timeMs: milliseconds, interpolation: z.enum(['linear','hold','bezier']).optional(),
+        handles: handles.optional(), componentCurves: z.record(component, componentCurve).optional(),
+        value: z.union([vector, actionQuaternion, actionBone]) }).strict()) }).strict()),
     sample: z.union([vector, actionQuaternion, actionBone]).optional(),
   }).strict(),
   z.object({ type: z.literal('getCameraPath'), sceneId, objectId: cameraId,
@@ -401,7 +452,8 @@ const result = z.union([
       id: resourceId, label: z.string().max(255), rig: resourceId.optional(),
       durationSeconds: seconds.optional(), closed: z.boolean().optional(), bones: poseBones.optional(),
       position: vector.optional(), quaternion: ikQuaternion.optional(), canRotate: z.boolean().optional(),
-      clips: z.array(z.object({ id: resourceId, assetId: resourceId, ...stripTiming, rootMotionMode: setRootMotion.shape.mode.optional() }).strict()).optional(),
+      ...trackBlend,
+      clips: z.array(z.object({ id: resourceId, assetId: resourceId, ...stripTiming, ...clipBlend, baked: z.boolean().optional(), rootMotionMode: setRootMotion.shape.mode.optional() }).strict()).optional(),
       pathId: z.string().regex(/^path:[^\u0000-\u001f\u007f]{1,248}$/).nullable().optional(),
       startMs: milliseconds.optional(), durationMs: milliseconds.positive().optional(), orient: z.boolean().nullable().optional(), progressCurve: progressCurve.optional(),
       parentId: resourceId.optional(),
@@ -415,11 +467,18 @@ const result = z.union([
     operation: z.discriminatedUnion('type', [
       bakeModel.extend({ assetId: resourceId, name: resourceId }),
       createMesh.extend({ objectId: modelId, inputHash: resourceId }),
+      setTrackBlend, setClipBlend,
+      setActionCurve.extend({ actionId: resourceId.nullable() }), editActionKeys.extend({ actionId: resourceId.nullable() }),
+      z.object({ type: z.literal('editMeshes'), results: z.array(z.object({
+        objectId: modelId, inputHash: resourceId, generation: revision, stats: meshStats,
+        diagnostics, selection: elements, remap: z.record(z.string(), ids), warnings: z.array(z.string()),
+      }).strict()).min(2).max(64) }).strict(),
       editTopology.extend({ inputHash: resourceId, stats: meshStats, generation: revision.optional(),
         diagnostics: diagnostics.optional(), selection: elements.optional(), created: z.array(modelId).optional(),
         remap: z.record(z.string(), ids).optional(), remaps: z.array(z.record(z.string(), revision)).optional() }),
       editModifiers.extend({ inputHash: resourceId, stats: meshStats }),
       z.object({ type: z.literal('executePipe'), ...pipePlan, objects: z.record(z.string(), objectId),
+        motion: z.array(z.object({ tool: resourceId, data: z.record(z.string(), z.unknown()) }).strict()).optional(),
         stripIds: z.array(resourceId), clipIds: z.array(resourceId), jobIds: z.array(resourceId) }).strict(),
       placeModel.extend({ objectId: modelId }), placePrimitive.extend({ objectId: modelId }),
       transformModel, deleteObject, renameObject, createGroup.extend({ groupId }), updateGroup, deleteGroup, transformGroup,
@@ -451,6 +510,23 @@ const result = z.union([
 ])
 
 export type CameraAgentResult = z.infer<typeof result>
+
+// Validate receipts at both IPC boundaries before the agent can reuse target IDs.
+export function matchesStageEdit(
+  operation: Extract<CameraAgentCommand, { type: 'editStage' }>['operation'],
+  receipt: Extract<CameraAgentResult, { type: 'editStage' }>['operation'],
+): boolean {
+  if (receipt.type !== operation.type) return false
+  if (operation.type === 'editMeshes') {
+    return receipt.type === 'editMeshes' && receipt.results.length === operation.targets.length &&
+      receipt.results.every((item, i) => item.objectId === operation.targets[i]?.objectId)
+  }
+  if ('objectId' in operation && (!('objectId' in receipt) || receipt.objectId !== operation.objectId)) return false
+  if ('groupId' in operation && (!('groupId' in receipt) || receipt.groupId !== operation.groupId)) return false
+  if ('clipId' in operation && (!('clipId' in receipt) || receipt.clipId !== operation.clipId)) return false
+  if ('trackId' in operation && (!('trackId' in receipt) || receipt.trackId !== operation.trackId)) return false
+  return true
+}
 
 export function parseCameraAgentResult(value: unknown): CameraAgentResult {
   return result.parse(value)

@@ -343,6 +343,7 @@ describe('load_agent_skill', () => {
         '剧本的主要语言', '系统界面语言',
       ],
       'references/animation-review.md': [],
+      'references/workbench-24.md': ['editMeshes', 'setClipBlend', 'editActionKeys', 'setActionCurve', 'ik_contact', 'bake_motion', 'operation.motion'],
       'references/scene-pipe.md': ['inspect_camera_studio_context', 'createMesh', 'editTopology', 'expectedGeneration', 'validate_camera_studio_pipe', 'executePipe', 'editModifiers', 'bakeModel', 'root_motion'],
       'references/model-library.md': ['glTF', '.bin', 'FBX', 'assets.saveModel'],
       'references/editor-workflows.md': ['动画片段', '路径片段', 'Fullbody IK'],

@@ -28,7 +28,10 @@ export async function listCameraStageResources(api: WorkbenchApi, command: ListR
     const { tracks } = await api.animationStrips.list({ objectId })
     const entries = tracks.filter((track) => !track.kind || track.kind === 'bone').map((track) => ({
       id: track.id, label: track.id,
-      clips: track.strips.map(({ id, assetId, startMs, sourceInMs, sourceOutMs, repeat, rootMotion }) => ({
+      blend: track.blend, influence: track.influence, mute: track.mute, solo: track.solo,
+      clips: track.strips.map(({ id, assetId, startMs, sourceInMs, sourceOutMs, repeat, rootMotion,
+        influence, mask, blendInMs, blendOutMs, autoCrossfade, baked }) => ({
+        influence, mask, blendInMs, blendOutMs, autoCrossfade, baked,
         id, assetId, startMs, sourceInMs, sourceOutMs, repeat: repeat ?? 1, ...(rootMotion && { rootMotionMode: rootMotion.mode }),
       })),
     }))
@@ -100,7 +103,7 @@ function pathCurve(keys: Extract<EditStage['operation'], { type: 'insertPathClip
 
 // Zod permits explicit undefined on optional fields. Workbench expects omitted JSON keys.
 type JsonFields<T> = T extends object ? { [K in keyof T]: JsonFields<Exclude<T[K], undefined>> } : T
-function topologyPayload<T>(ops: T): JsonFields<T> {
+function jsonFields<T>(ops: T): JsonFields<T> {
   return JSON.parse(JSON.stringify(ops))
 }
 
@@ -129,10 +132,16 @@ async function runStageEdit(api: WorkbenchApi, project: IProject, { expectedRevi
       })
       return { revision, operation: { ...operation, objectId, inputHash } }
     }
+    case 'editMeshes': {
+      const { revision, results } = await api.modeling.applyMulti({
+        expectedRevision, targets: jsonFields(operation.targets),
+      })
+      return { revision, operation: { type: operation.type, results } }
+    }
     case 'editTopology': {
       const { objectId, expectedGeneration, expectedInputHash, ops } = operation
       const { revision, warnings, ...receipt } = await api.modeling.apply({
-        objectId, expectedRevision, expectedGeneration, expectedInputHash, ops: topologyPayload(ops),
+        objectId, expectedRevision, expectedGeneration, expectedInputHash, ops: jsonFields(ops),
       })
       return { revision, operation: { ...operation, ...receipt } }
     }
@@ -282,6 +291,39 @@ async function runStageEdit(api: WorkbenchApi, project: IProject, { expectedRevi
     case 'removeAnimationClip': {
       const { revision } = await api.animationStrips.remove({ objectId: operation.objectId, stripId: operation.clipId, expectedRevision })
       return { revision, operation }
+    }
+    case 'setTrackBlend': {
+      const { type: _, ...args } = operation
+      const { revision } = await api.animationStrips.setTrackBlend({ ...jsonFields(args), expectedRevision })
+      return { revision, operation }
+    }
+    case 'setClipBlend': {
+      const { type: _, clipId, ...args } = operation
+      const { revision } = await api.animationStrips.setStripBlend({ ...jsonFields(args), stripId: clipId, expectedRevision })
+      return { revision, operation }
+    }
+    case 'setActionCurve': {
+      const { type: _, clipId, scope, ...args } = operation
+      const { revision, actionId } = await api.actions.setComponentCurve({
+        ...args, stripId: clipId, ...(scope && { scope }), expectedRevision,
+      })
+      return { revision, operation: { ...operation, actionId } }
+    }
+    case 'editActionKeys': {
+      const { edit, objectId, clipId, keys, scope, snapToFrame } = operation
+      const batch = { objectId, stripId: clipId, expectedRevision, keys,
+        ...(scope && { scope }), ...(snapToFrame !== undefined && { snapToFrame }) }
+      const apply = () => {
+        switch (edit.kind) {
+          case 'move': return api.actions.moveKeyframes({ ...batch, deltaMs: edit.deltaMs })
+          case 'duplicate': return api.actions.duplicateKeyframes({ ...batch, deltaMs: edit.deltaMs })
+          case 'copy': return api.actions.copyKeyframes({ ...batch, toTimeMs: edit.toTimeMs })
+          case 'scale': return api.actions.scaleKeyframes({ ...batch, pivotMs: edit.pivotMs, factor: edit.factor })
+          case 'delete': return api.actions.deleteKeyframes(batch)
+        }
+      }
+      const { revision, actionId } = await apply()
+      return { revision, operation: { ...operation, actionId } }
     }
     case 'setActionKeyframe': {
       const { objectId, clipId, timeMs, scope, assignment } = operation

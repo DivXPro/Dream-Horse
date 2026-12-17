@@ -1,6 +1,7 @@
 import {
   CameraAgentError,
   parseCameraAgentCommand,
+  matchesStageEdit,
   parseCameraAgentResult,
   type CameraAgentCommand,
   type CameraAgentErrorCode,
@@ -667,10 +668,7 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime, cre
         }
       }
       if (command.type === 'editStage') {
-        const operation = command.operation
-        if (result.type !== 'editStage' || result.operation.type !== operation.type ||
-          ('objectId' in operation && (!('objectId' in result.operation) || result.operation.objectId !== operation.objectId)) ||
-          ('groupId' in operation && (!('groupId' in result.operation) || result.operation.groupId !== operation.groupId))) {
+        if (result.type !== 'editStage' || !matchesStageEdit(command.operation, result.operation)) {
           throw new CameraAgentError('COMMAND_FAILED')
         }
       }
@@ -775,7 +773,7 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime, cre
     const releaseRendering = target === contents ? keepAgentRendering() : () => {}
     if (target !== contents && session.background) session.background.closeFailures = 0
     return new Promise<CameraAgentResult>((resolve, reject) => {
-      const timeout = isAgentExport(command.type) ? 15 * 60_000 : command.type === 'editStage' && ['executePipe', 'bakeModel', 'editTopology', 'createMesh'].includes(command.operation.type) ? 120_000 : 30_000
+      const timeout = isAgentExport(command.type) ? 15 * 60_000 : command.type === 'editStage' && ['executePipe', 'bakeModel', 'editTopology', 'editMeshes', 'createMesh'].includes(command.operation.type) ? 120_000 : 30_000
       const onAbort = () => cancelAgentCommand(pending, 'ABORTED')
       const timer = setTimeout(() => cancelAgentCommand(pending, 'EDITOR_UNAVAILABLE'), timeout)
       let settle!: () => void

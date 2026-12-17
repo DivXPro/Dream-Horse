@@ -1,0 +1,59 @@
+diff --git a/dist/scene/WorkbenchViewport.js b/dist/scene/WorkbenchViewport.js
+--- a/dist/scene/WorkbenchViewport.js
++++ b/dist/scene/WorkbenchViewport.js
+@@ -1890,8 +1890,15 @@
+         canPick: canUseModeling && !editingSolid && !solidTools?.gesture,
+         modeling: {
+             runtime: solids,
+-            editing: userEditing,
+-            canEdit: userCanEdit,
++            editing: {
++                guard() {
++                    const lease = !captureOnly && modeling?.agentEditLease?.(project);
++                    return lease
++                        ? () => modeling.agentEditLease(project) === lease
++                        : userEditing.guard();
++                },
++            },
++            canEdit: () => userCanEdit() || (!captureOnly && !!modeling?.agentEditLease?.(project)),
+             place: placeSolid,
+             includeDemoModel,
+         },
+diff --git a/dist/scene/agent/runtime/poseSessionRuntime.js b/dist/scene/agent/runtime/poseSessionRuntime.js
+--- a/dist/scene/agent/runtime/poseSessionRuntime.js
++++ b/dist/scene/agent/runtime/poseSessionRuntime.js
+@@ -18,6 +18,10 @@
+ // 会话生灭看护:等待中的 key 对应的会话消失/被切换时,拒绝其 waiter。
+ // 模块级单次订阅(单页单会话,同 poseSession 的全局唯一语义)。
+ onPoseSessionChange((session) => {
++    for (const key of rigs.keys()) {
++        if (session?.key !== key)
++            rigs.delete(key);
++    }
+     for (const [key, waiter] of waiters) {
+         if (session?.key === key)
+             continue;
+diff --git a/dist/scene/modeling/ModelTool.js b/dist/scene/modeling/ModelTool.js
+--- a/dist/scene/modeling/ModelTool.js
++++ b/dist/scene/modeling/ModelTool.js
+@@ -4,7 +4,7 @@
+ import { UploadSimple, Code } from '@phosphor-icons/react';
+ import { ModelPanel } from './ModelPanel';
+ import { Button } from '../ui/controls';
+-import BasicNumberInput from '../../uiComponents/form/BasicNumberInput';
++import { BasicNumberInput } from '../../runtime';
+ import React, { useState } from 'react';
+ import { useT } from '@dreamerbird/workbench/i18n';
+ import { RepeatEdit } from './RepeatEdit';
+diff --git a/dist/scene/modeling/ModifierEditor.js b/dist/scene/modeling/ModifierEditor.js
+--- a/dist/scene/modeling/ModifierEditor.js
++++ b/dist/scene/modeling/ModifierEditor.js
+@@ -2,7 +2,7 @@
+ import { ModelCount } from './ModelCount';
+ import { Radio } from '@base-ui/react/radio';
+ import { RadioGroup } from '@base-ui/react/radio-group';
+-import BasicNumberInput from '../../uiComponents/form/BasicNumberInput';
++import { BasicNumberInput } from '../../runtime';
+ import { Button, Checkbox } from '../ui/controls';
+ import { Select, SelectItem } from '../ui/select';
+ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';

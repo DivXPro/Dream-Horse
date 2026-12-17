@@ -6,7 +6,7 @@
 
 用 `updateAnimationClip` 修改片段时间，用 `moveAnimationClip` 移到另一条骨骼动作轨，用 `removeAnimationClip` 删除片段，用 `removeAnimationTrack` 删除轨道及其全部片段。每次使用最新的 `expectedRevision`。修改后重新查询轨道，并预览片段内部和交界处。
 
-相邻片段可以首尾相接。相同轨道中的片段和跨轨写入同一通道的片段不可重叠；所有骨骼动作片段共享骨骼通道。遇到时间冲突时重新查询轨道，调整片段区间；把骨骼动作移到另一条骨骼轨道不能消除同一时间的通道冲突。片段终点不得超过场景时长，确需更长画面时先用 `extendTimeline` 延长。
+同一轨道中的片段可首尾相接，不能重叠。跨轨叠加骨骼动作时，明确设置混合方式、权重和遮罩，检查静音与独奏状态。见 [DreamBird 2.4 编辑流程](workbench-24.md)。片段终点不得超过场景时长，确需更长画面时先用 `extendTimeline` 延长。
 
 编辑片段内的动作关键帧时，先调用 `get_camera_studio_action`，传入人物 `objectId` 和轨道查询返回的 `clipId`。结果包含可编辑通道、已有关键帧、动作时长、引用数和 `canApplyToAll`。指定 `channel` 和素材内 `timeMs` 可读取该时刻的插值 `sample`；时间以动作素材起点为零，与片段在场景中的 `startMs` 分开计算。通道为 `position`、`scale`、`quaternion` 或带精确 `boneName` 的 `bone`。骨骼值包含局部 `position`、`quaternion` 和 `scale`。
 

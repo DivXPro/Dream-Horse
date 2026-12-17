@@ -731,3 +731,64 @@ test('mesh creation carries the revision and Pipe reports a changed selection', 
   await expect(execute({ type: 'validatePipe', sceneId, script: 'require_context(selectionCount=1)\npause()' }))
     .rejects.toMatchObject({ code: 'CONTEXT_CHANGED' })
 })
+
+test('M25 sends one revision-guarded batch, preserving every mesh receipt', async () => {
+  const targets = ['model:A', 'model:B'].map((objectId, i) => ({
+    objectId, expectedGeneration: i, expectedInputHash: 'hash' + i,
+    ops: [{ op: 'bevel', edges: [1], amount: 0.05 }],
+  }))
+  const results = targets.map(({ objectId }, i) => ({
+    objectId, inputHash: 'next' + i, generation: i + 1, stats: { vertices: 8, triangles: 12, edges: 12, faces: 6 },
+    selection: { edges: [3] }, diagnostics: { solid: true, boundary: [], nonManifold: [] }, warnings: [], remap: {},
+  }))
+  const applyMulti = vi.fn().mockResolvedValueOnce({ revision: 8, results }).mockRejectedValueOnce({ code: 'REVISION_CONFLICT' })
+  const { execute } = setup({ modeling: { applyMulti } as unknown as WorkbenchApi['modeling'] })
+  const command = parseCameraAgentCommand({ type: 'editStage', sceneId: scene.sceneId, expectedRevision: 7,
+    operation: { type: 'editMeshes', targets } })
+  await expect(execute(command)).resolves.toMatchObject({ revision: 8, operation: { type: 'editMeshes', results } })
+  expect(applyMulti).toHaveBeenCalledExactlyOnceWith({ expectedRevision: 7, targets })
+  await expect(execute(command)).rejects.toMatchObject({ code: 'REVISION_CONFLICT' })
+})
+
+test('DreamBird action edits use source milliseconds, revision checks and clip IDs', async () => {
+  const reply = { revision: 6, actionId: 'action-1' }
+  const setComponentCurve = vi.fn().mockResolvedValue(reply)
+  const moveKeyframes = vi.fn().mockResolvedValue(reply)
+  const setStripBlend = vi.fn().mockResolvedValue({ revision: 6 })
+  const setTrackBlend = vi.fn().mockResolvedValue({ revision: 6 })
+  const { execute } = setup({
+    objects: { get: async () => ({ mounted: true }) } as unknown as WorkbenchApi['objects'],
+    actions: { setComponentCurve, moveKeyframes } as unknown as WorkbenchApi['actions'],
+    animationStrips: { setStripBlend, setTrackBlend } as unknown as WorkbenchApi['animationStrips'],
+  })
+  const objectId = 'model:Actor'
+  const edit = (operation: object) => execute(parseCameraAgentCommand({
+    type: 'editStage', sceneId: scene.sceneId, expectedRevision: 5, operation: { objectId, ...operation },
+  }))
+  const key = { channel: { kind: 'position' }, timeMs: 300 }
+  const curve = { interpolation: 'bezier', handles: [0.2, -1, 0.7, 2] }
+  await edit({ type: 'setActionCurve', clipId: 'walk', ...key, component: 'position.x', curve })
+  expect(setComponentCurve).toHaveBeenCalledWith({ objectId, ...key, component: 'position.x', curve, expectedRevision: 5, stripId: 'walk' })
+  await edit({ type: 'editActionKeys', clipId: 'walk', keys: [key], edit: { kind: 'move', deltaMs: -100 } })
+  expect(moveKeyframes).toHaveBeenCalledWith({ objectId, stripId: 'walk', expectedRevision: 5, keys: [key], deltaMs: -100 })
+  await edit({ type: 'setClipBlend', clipId: 'wave', mask: 'right_arm', blendInMs: 100 })
+  expect(setStripBlend).toHaveBeenCalledWith({ objectId, stripId: 'wave', expectedRevision: 5, mask: 'right_arm', blendInMs: 100 })
+  await edit({ type: 'setTrackBlend', trackId: 'upper', blend: 'additive', influence: 0.5 })
+  expect(setTrackBlend).toHaveBeenCalledWith({ objectId, trackId: 'upper', expectedRevision: 5, blend: 'additive', influence: 0.5 })
+})
+
+test('Pipe preflight can inspect mesh capabilities only during the authorized agent turn', async () => {
+  const { stageModeling } = await import('./modelingAccess')
+  const signal = new AbortController().signal
+  const validate = vi.fn(async () => {
+    expect(stageModeling.agentEditLease(project)).toBeDefined()
+    return { steps: 1, assetIds: [], revision: 1 }
+  })
+  const api = { pipe: { validate } } as unknown as WorkbenchApi
+  await runCameraAgentCommand({ api, sceneProps: { project }, getCommittedSceneState: emptyScene }, scene, {
+    id: 1, dramaId: scene.dramaId, sceneId: scene.sceneId, turnId: 'turn-1',
+    command: { type: 'validatePipe', sceneId: scene.sceneId, script: 'a = mesh()' },
+  }, vi.fn(), signal, { timeSeconds: 0 })
+  expect(validate).toHaveBeenCalledOnce()
+  expect(stageModeling.agentEditLease(project)).toBeUndefined()
+})

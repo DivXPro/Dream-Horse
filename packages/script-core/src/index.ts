@@ -229,6 +229,7 @@ export {
   cameraAgentInputs,
   cameraPreviewLimits,
   parseCameraAgentCommand,
+  matchesStageEdit,
   parseCameraAgentResult,
 } from './camera-agent.js'
 export { cameraProductionDestinationSchema } from './camera-agent.js'

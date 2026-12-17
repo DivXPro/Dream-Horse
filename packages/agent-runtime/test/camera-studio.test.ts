@@ -291,3 +291,34 @@ test('context and generation-checked topology commands use the scoped host', asy
   await expect(callTool(tools, 'edit_camera_studio_stage', { ...input, operation: { ...operation, expectedGeneration: undefined } })).rejects.toThrow()
   expect(host).toHaveBeenCalledTimes(2)
 })
+
+test('Scene Pipe preserves context checks and motion output through Agent IPC', async () => {
+  const sceneId = 'scene-1'
+  const context = { region: 'viewport', mode: 'object', tool: null, selectionCount: 1, busy: false, operators: [] }
+  const plan = { steps: 3, assetIds: [], context }
+  const motion = [{ tool: 'contacts', data: { contacts: [{ contactId: 'hand', startMs: 100 }] } }]
+  const receipt = { ...plan, type: 'executePipe', objects: {}, stripIds: [], clipIds: [], jobIds: [], motion }
+  const host = vi.fn().mockResolvedValueOnce({ ...plan, revision: 5, sceneId, type: 'validatePipe' })
+    .mockResolvedValueOnce({ sceneId, type: 'editStage', revision: 5, operation: receipt })
+  const tools = buildAgentTools({ ...execution, cameraStudio: host })
+  const script = 'require_context(mode="object")\nactor = object("model:Actor")\nactor | list_contacts()'
+  expect(await callTool(tools, 'validate_camera_studio_pipe', { sceneId, script })).toMatchObject({ context })
+  expect(await callTool(tools, 'edit_camera_studio_stage', { sceneId, expectedRevision: 5,
+    operation: { type: 'executePipe', script } })).toMatchObject({ operation: { motion, context } })
+})
+
+test('a batch receipt must match the requested mesh order', async () => {
+  const sceneId = 'scene-1'
+  const targets = ['model:A', 'model:B'].map(objectId => ({ objectId, expectedGeneration: 3, expectedInputHash: 'hash',
+    ops: [{ op: 'dissolve', edges: [2] }] }))
+  const results = targets.map(({ objectId }) => ({ objectId, inputHash: 'new', generation: 4, warnings: [],
+    stats: { vertices: 4, edges: 4, faces: 1, triangles: 2 }, selection: {}, remap: {},
+    diagnostics: { solid: false, boundary: [1], nonManifold: [] } }))
+  const reply = { type: 'editStage', sceneId, revision: 6 }
+  const host = vi.fn().mockResolvedValueOnce({ ...reply, operation: { type: 'editMeshes', results } })
+    .mockResolvedValueOnce({ ...reply, operation: { type: 'editMeshes', results: [...results].reverse() } })
+  const tools = buildAgentTools({ ...execution, cameraStudio: host })
+  const run = () => callTool(tools, 'edit_camera_studio_stage', { sceneId, expectedRevision: 5, operation: { type: 'editMeshes', targets } })
+  expect(await run()).toMatchObject({ operation: { results } })
+  expect(await run()).toMatchObject({ error: { code: 'COMMAND_FAILED' } })
+})
