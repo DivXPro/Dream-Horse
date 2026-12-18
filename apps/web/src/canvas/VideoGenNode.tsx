@@ -309,7 +309,8 @@ export function CanvasVideoGen({
   const failureMessage = submissionError ?? card.error ?? pollError
   const url = card.assetId ? assetStore.url(card.assetId) : undefined
   const displayName = nameDraft.trim() || defaultName
-  const resultAspectRatio = videoRatio ?? aspectRatioCss(request?.aspectRatio)
+  const selectedAspectRatio = aspectRatioCss(request?.aspectRatio ?? card.aspectRatio)
+  const resultAspectRatio = videoRatio ?? selectedAspectRatio
 
   const sources = card.inputs.flatMap((sourceId) => cards[sourceId] ? [cards[sourceId]] : [])
   const imageSources = sources.filter((source) => outputKind(source.kind) === 'image')
@@ -498,7 +499,7 @@ export function CanvasVideoGen({
       className={cn(
         'nodrag nowheel resize-none border-0 bg-transparent! shadow-none focus-visible:ring-0 disabled:opacity-70',
         variant === 'empty'
-          ? 'min-h-24 flex-1 px-3 pt-3 pb-4 text-sm leading-6 placeholder:text-muted-foreground/55'
+          ? 'min-h-0 flex-1 px-3 pt-3 pb-3 text-sm leading-6 placeholder:text-muted-foreground/55'
           : 'max-h-20 min-h-8 overflow-y-auto px-2.5 py-1.5 text-[13px] leading-5 text-white placeholder:text-white/45',
       )}
       onWheelCapture={(event) => syncCanvasWheelScroll(event.currentTarget)}
@@ -768,7 +769,8 @@ export function CanvasVideoGen({
         ) : (
           <div
             data-testid={`video-empty-state-${id}`}
-            className="relative flex min-h-[19rem] flex-col overflow-hidden"
+            className="relative flex flex-col overflow-hidden"
+            style={{ aspectRatio: selectedAspectRatio }}
           >
             {renderPromptTextarea('empty')}
             <div
