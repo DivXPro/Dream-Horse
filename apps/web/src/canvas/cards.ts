@@ -16,7 +16,7 @@ export function outputKind(kind: CardKind) {
 export const uploadTypes = { image: 'production_image', video: 'production_video', audio: 'reference_audio' } as const
 
 export function cardSize(kind: CardKind) {
-  if (kind === 'videoGen') return { width: 360, height: 448 }
+  if (kind === 'videoGen') return { width: 320, height: 360 }
   if (kind === 'audio') return { width: 320, height: 136 }
   return productionCardSizes[kind === 'imageGen' || kind === 'imageEdit' ? 'image' : kind]
 }
@@ -56,7 +56,9 @@ export function canConnect(cards: Cards, source: string, target: string, handle?
     if (output !== 'image' || to.inputs.length || to.assetId) return false
   } else if (to.kind === 'imageGen' || to.kind === 'text') {
     if (output !== 'text' && output !== 'image') return false
-  } else if (to.kind !== 'videoGen') return false
+  } else if (to.kind === 'videoGen') {
+    if (handle && !['text', 'image', 'video', 'audio'].includes(handle)) return false
+  } else return false
   const pending = new Set([source])
   for (const id of pending) {
     if (id === target) return false

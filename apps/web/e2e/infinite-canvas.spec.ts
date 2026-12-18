@@ -127,13 +127,42 @@ test('一级无限画布独立保存普通卡片、连线和场景台', async ({
   await expect(text.locator('.react-flow__handle.target')).toHaveCount(2)
   await addCard('videoGen')
   const video = canvas.getByTestId('canvas-card-videoGen')
-  await video.getByRole('textbox').fill('镜头缓慢向前移动')
+  await expect(video.locator('[data-testid^="flow-video-node-"]').first()).toBeVisible()
+  await expect(video.locator('.react-flow__handle.target')).toHaveCount(4)
+  await expect(video.locator('.react-flow__handle.source')).toHaveCount(1)
+  await video.getByRole('textbox', { name: '视频提示词' }).fill('镜头缓慢向前移动')
+  const videoFrame = video.locator('[data-testid^="flow-video-node-"]').first()
+  const textTarget = video.locator('[data-testid^="video-input-text-"] .react-flow__handle.target')
   await text.hover()
   const output = text.locator('.react-flow__handle.source')
   await expect.poll(async () => (await output.boundingBox())?.width).toBeGreaterThan(20)
-  await output.dragTo(video.locator('.react-flow__handle.target'), { steps: 15 })
+  const sourceBox = (await output.boundingBox())!
+  const sourceX = sourceBox.x + sourceBox.width / 2
+  const sourceY = sourceBox.y + sourceBox.height / 2
+  await page.mouse.move(sourceX, sourceY)
+  await page.mouse.down()
+  await page.mouse.move(sourceX + 12, sourceY + 12, { steps: 4 })
+  await expect(videoFrame).toHaveAttribute('data-flow-expanded', 'true')
+  await expect.poll(async () => {
+    const first = await textTarget.boundingBox()
+    await page.waitForTimeout(60)
+    const second = await textTarget.boundingBox()
+    return first && second ? Math.hypot(first.x - second.x, first.y - second.y) < 0.5 : false
+  }).toBe(true)
+  const targetBox = (await textTarget.boundingBox())!
+  await page.mouse.move(
+    targetBox.x + targetBox.width / 2,
+    targetBox.y + targetBox.height / 2,
+    { steps: 12 },
+  )
+  await page.mouse.up()
   await expect(canvas.locator('.react-flow__edge')).toHaveCount(1)
   await expect(video).toContainText('雪山上的日落')
+  await video.hover()
+  const videoToolbar = page.locator('[data-testid^="flow-video-node-"][data-testid$="-toolbar"]')
+  await expect(videoToolbar).toBeVisible()
+  await expect(videoToolbar.locator('[data-testid^="video-model-"]')).toBeVisible()
+  await expect(videoToolbar.locator('[data-testid^="video-duration-"]')).toBeVisible()
   await upload('image', 'sunset.webp', 'image/webp', '../public/production/styles/realist.webp')
   const image = canvas.getByTestId('canvas-card-image')
   await expect(image.locator('[data-testid^="image-card-frame-"] img').first()).toBeVisible()
@@ -184,6 +213,7 @@ test('一级无限画布独立保存普通卡片、连线和场景台', async ({
     await expect(media.locator(kind)).toHaveAttribute('aria-label', name)
     await expect.poll(() => media.locator(kind).evaluate((element: HTMLMediaElement) => element.readyState)).toBeGreaterThan(0)
   }
+  await expect(canvas.getByTestId('canvas-card-audio').locator('.react-flow__handle.source')).toHaveCount(1)
   await toolbar.getByRole('button', { name: '资源管理器' }).click()
   await page.getByTestId('canvas-add-stage').click()
   await page.getByRole('button', { name: '新建场景' }).click()
@@ -208,7 +238,7 @@ test('一级无限画布独立保存普通卡片、连线和场景台', async ({
   await expect(text.getByRole('button', { name: 'Markdown' })).toHaveAttribute('aria-pressed', 'true')
   await expect(generator.getByRole('textbox')).toHaveValue('雪峰')
   expect(Object.values(snapshot.canvasCards!).find((card) => card.kind === 'imageGen')?.aspectRatio).toBe('3:4')
-  await expect(video.getByRole('textbox')).toHaveValue('镜头缓慢向前移动')
+  await expect(video.getByRole('textbox', { name: '视频提示词' })).toHaveValue('镜头缓慢向前移动')
   await expect(image.locator('[data-testid^="image-name-trigger-"]')).toHaveText('山顶日落')
   await expect(image.getByRole('button', { name: '版本 1', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await expect(canvas.locator('video')).toHaveAttribute('aria-label', 'phone.webm')

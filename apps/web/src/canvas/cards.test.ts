@@ -88,12 +88,14 @@ test('视频生成只提交手动输入，按图片连线顺序使用首尾帧�
   }
   const request = videoRequest(target, generationInputs(target, cards), caps)
   expect(request.supported).toBe(true)
+  expect(request.frames).toEqual(['sun', 'moon'])
   expect(request.body).toEqual({
     mode: 'image_to_video', prompt: '日落\n推进', autoReferences: false, durationSec: caps.durationRange[1],
     aspectRatio: caps.aspectRatios[0], resolution: caps.resolutions[0], firstFrameAssetId: 'sun', lastFrameAssetId: 'moon',
   })
   const mixed = { ...target, inputs: [...target.inputs, 'audio'] }
   const references = videoRequest(mixed, generationInputs(mixed, cards), caps)
+  expect(references.frames).toEqual([])
   expect(references.body).toMatchObject({ referenceImageAssetIds: ['sun', 'moon'], referenceAudioAssetIds: ['music'] })
   expect(references.body.firstFrameAssetId).toBeUndefined()
   expect(videoRequest(target, generationInputs({ ...target, inputs: ['text'] }, cards), caps).body.mode).toBe('text_to_video')
@@ -101,4 +103,11 @@ test('视频生成只提交手动输入，按图片连线顺序使用首尾帧�
   expect(canConnect(cards, 'opening', 'output')).toBe(false)
   expect(canConnect(cards, 'output', 'output')).toBe(false)
   expect(canConnect(cards, 'audio', 'ending')).toBe(false)
+  const emptyOutput = { ...cards, output: { ...target, inputs: [] }, clip: { ...card('clip', 'video', []), assetId: 'clip-asset' } }
+  expect(canConnect(emptyOutput, 'text', 'output', 'text')).toBe(true)
+  expect(canConnect(emptyOutput, 'opening', 'output', 'image')).toBe(true)
+  expect(canConnect(emptyOutput, 'audio', 'output', 'audio')).toBe(true)
+  expect(canConnect(emptyOutput, 'clip', 'output', 'video')).toBe(true)
+  expect(canConnect(emptyOutput, 'opening', 'output', 'video')).toBe(false)
+  expect(canConnect(emptyOutput, 'audio', 'output', 'text')).toBe(false)
 })

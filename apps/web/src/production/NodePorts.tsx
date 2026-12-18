@@ -1,6 +1,6 @@
 import { useContext } from 'react'
 import { Handle, Position, useNodeId } from '@xyflow/react'
-import { Image as ImageIcon, Package, Park, Plus, TextT, Users } from '@phosphor-icons/react'
+import { Image as ImageIcon, Package, Park, Plus, SpeakerHigh, TextT, Users, VideoCamera } from '@phosphor-icons/react'
 import { useTranslation } from '@/i18n'
 import { cn } from '@/lib/utils'
 import type { FlowInputKind } from './flow-model.js'
@@ -53,15 +53,19 @@ function MagneticHandleVisual({
 export const nodeInputPortRail =
   'absolute top-1/2 right-full z-30 flex translate-x-[calc(1rem+11px)] -translate-y-1/2 flex-col items-end pr-4 transition-transform duration-200 ease-out group-data-[flow-expanded=true]/flow:translate-x-0'
 
+export type ReferenceInputKind = FlowInputKind | 'video' | 'audio'
+
 export const referenceInputTypes = {
   text: { labelKey: 'production.nodes.textInput', Icon: TextT },
   image: { labelKey: 'production.nodes.imageInput', Icon: ImageIcon },
   character: { labelKey: 'production.nodes.characterInput', Icon: Users },
   set: { labelKey: 'production.nodes.setInput', Icon: Park },
   prop: { labelKey: 'production.nodes.propInput', Icon: Package },
-} as const satisfies Record<FlowInputKind, { labelKey: string; Icon: typeof ImageIcon }>
+  video: { labelKey: 'production.nodes.videoInput', Icon: VideoCamera },
+  audio: { labelKey: 'production.nodes.audioInput', Icon: SpeakerHigh },
+} as const satisfies Record<ReferenceInputKind, { labelKey: string; Icon: typeof ImageIcon }>
 
-const inputKinds = Object.keys(referenceInputTypes) as FlowInputKind[]
+const productionInputKinds: readonly FlowInputKind[] = ['text', 'image', 'character', 'set', 'prop']
 
 export function FlowSourceHandle({ className }: { className?: string }) {
   const { nearNodeId, connecting } = useFlowCardInteraction()
@@ -104,9 +108,9 @@ export function NodeInputPort({
   rowCount = 1,
   gapPx = 12,
 }: {
-  testIdPrefix: 'image' | 'text' | 'shoot' | 'shot'
+  testIdPrefix: 'image' | 'text' | 'shoot' | 'shot' | 'video'
   nodeId: string
-  kind: FlowInputKind | 'roll'
+  kind: ReferenceInputKind | 'roll'
   handleId?: string
   label: string
   Icon: typeof ImageIcon
@@ -163,22 +167,35 @@ export function NodeInputPort({
   )
 }
 
-export function ReferenceInputPorts({ nodeType, nodeId, sourceIds, textCount, imageCount, kinds }: {
-  nodeType: 'image' | 'text'
+export function ReferenceInputPorts({
+  nodeType,
+  nodeId,
+  sourceIds,
+  textCount,
+  imageCount,
+  videoCount = 0,
+  audioCount = 0,
+  kinds,
+}: {
+  nodeType: 'image' | 'text' | 'video'
   nodeId: string
   sourceIds: readonly string[]
   textCount: number
   imageCount: number
-  kinds?: readonly FlowInputKind[] | undefined
+  videoCount?: number
+  audioCount?: number
+  kinds?: readonly ReferenceInputKind[] | undefined
 }) {
   const { t } = useTranslation()
   const { nearNodeId, connecting } = useFlowCardInteraction()
   const flow = useContext(ProductionFlowContext)
   const flowNodeId = useNodeId()
-  const ports = kinds ?? inputKinds
+  const ports = kinds ?? productionInputKinds
   const totals = {
     text: textCount,
     image: imageCount,
+    video: videoCount,
+    audio: audioCount,
     character: flow?.references.characters.length ?? 0,
     set: flow?.references.sets.length ?? 0,
     prop: flow?.references.props.length ?? 0,

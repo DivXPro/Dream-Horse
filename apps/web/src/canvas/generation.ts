@@ -31,8 +31,8 @@ export function videoRequest(card: CanvasCard, inputs: Inputs, caps: VideoGenCap
   const mode = mediaCount ? 'image_to_video' : 'text_to_video'
   const frames = image.length > 0 && image.length <= caps.maxFrames &&
     (image.length === 1 || caps.supports.lastFrame) && !caps.minReferenceImages &&
-    (!video.length && !audio.length || caps.supports.mixedReferences)
-  const references = frames ? [] : image
+    (!video.length && !audio.length || caps.supports.mixedReferences) ? image : []
+  const references = frames.length > 0 ? [] : image
   const supported = caps.modes.includes(mode) &&
     references.length >= (caps.minReferenceImages ?? 0) && references.length <= (caps.maxReferenceImages ?? 0) &&
     video.length >= (caps.minReferenceVideos ?? 0) && video.length <= (caps.maxReferenceVideos ?? 0) &&
@@ -44,8 +44,8 @@ export function videoRequest(card: CanvasCard, inputs: Inputs, caps: VideoGenCap
   const body: CreateVideoJobBody = {
     prompt, mode, autoReferences: false, durationSec,
     ...(aspectRatio && { aspectRatio }), ...(resolution && { resolution }),
-    ...(frames && image[0] && { firstFrameAssetId: image[0] }),
-    ...(frames && image[1] && { lastFrameAssetId: image[1] }),
+    ...(frames[0] && { firstFrameAssetId: frames[0] }),
+    ...(frames[1] && { lastFrameAssetId: frames[1] }),
     ...(references.length && { referenceImageAssetIds: references }),
     ...(video.length && { referenceVideoAssetIds: video }),
     ...(audio.length && { referenceAudioAssetIds: audio }),

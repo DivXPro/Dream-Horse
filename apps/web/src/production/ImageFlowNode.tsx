@@ -60,6 +60,7 @@ import { STAGE_EXPORT_HANDLE } from './flow-model.js'
 import { useProductionFlow, type ProductionFlowContextValue } from './flow-context.js'
 import { FlowNodeFrame, titleTextUnits } from './FlowNodeFrame.js'
 import { FlowSourceHandle, ReferenceInputPorts, referenceInputTypes } from './NodePorts.js'
+import { AspectRatioGlyph } from './AspectRatioGlyph.js'
 import { imageNodeDisplayName, resolveNodeReferences } from './node-references.js'
 import { ImageReferenceChip } from './NodeReferenceChip.js'
 import { ImageModelControl } from './ImageModelControl.js'
@@ -74,42 +75,6 @@ import {
 type ImageAspectRatio = NonNullable<ProductionImageNode['aspectRatio']>
 
 const IMAGE_ASPECT_RATIOS: readonly ImageAspectRatio[] = ['1:1', '16:9', '9:16', '4:3', '3:4']
-
-function aspectRatioGlyphSize(
-  ratio: ImageAspectRatio,
-  maxSize: number,
-): { width: number; height: number } {
-  const [width = 1, height = 1] = ratio.split(':').map(Number)
-  const scale = maxSize / Math.max(width, height)
-  return {
-    width: Math.round(width * scale * 100) / 100,
-    height: Math.round(height * scale * 100) / 100,
-  }
-}
-
-function AspectRatioGlyph({
-  ratio,
-  className,
-}: {
-  ratio: ImageAspectRatio
-  className?: string
-}) {
-  return (
-    <span
-      aria-hidden="true"
-      data-aspect-ratio-glyph={ratio}
-      className={cn(
-        'flex size-6 shrink-0 items-center justify-center rounded-[8px] bg-muted/55 p-1.5 text-muted-foreground',
-        className,
-      )}
-    >
-      <span
-        className="rounded-[2px] bg-current"
-        style={aspectRatioGlyphSize(ratio, 12)}
-      />
-    </span>
-  )
-}
 
 /** User-owned image: upload or generate from text, with only explicitly selected references. */
 export function ImageFlowNode({

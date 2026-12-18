@@ -14,7 +14,7 @@ import { errorText, UiError } from '@/i18n/ui-error'
 import { importMediaMember } from '@/media-library/api'
 import { CardNode, type FlowCard } from '../canvas/CardNode.js'
 import { cardIcons, cardKinds } from '../canvas/card-icons.js'
-import { useCanvasModels } from '../canvas/GenerationControls.js'
+import { useCanvasModels } from '../canvas/useCanvasGeneration.js'
 import { normalizeMediaFile } from '../canvas/media.js'
 import { CanvasWrites, useCanvasWrites } from '../canvas/writes.js'
 import {
@@ -145,7 +145,7 @@ function CanvasWorkspace() {
         const kind = outputKind(cards[source]!.kind)
         const handles = kind === 'stage'
           ? { sourceHandle: STAGE_EXPORT_HANDLE, targetHandle: STAGE_EXPORT_HANDLE }
-          : card.kind === 'videoGen' ? {} : { targetHandle: kind }
+          : { targetHandle: kind }
         return previous.get(id) ?? { id, source, target: card.id, ...handles, style: { strokeWidth: 2 } }
       }))
     })

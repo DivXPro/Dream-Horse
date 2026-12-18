@@ -1,6 +1,6 @@
 import { useContext, useRef, useState } from 'react'
-import { Handle, Position, useStore, type Node, type NodeProps } from '@xyflow/react'
-import { DownloadSimple, Plus, Trash, UploadSimple } from '@phosphor-icons/react'
+import { useStore, type Node, type NodeProps } from '@xyflow/react'
+import { DownloadSimple, Trash, UploadSimple } from '@phosphor-icons/react'
 import type { CanvasCard, ProductionImageNodeId, ProductionTextNodeId } from '@dreamloom/script-core'
 import { toast } from 'sonner'
 import { ImageGenerationOverlay } from '@/components/ImageGenerationOverlay'
@@ -19,13 +19,14 @@ import { createImageJob } from '../imagegen/api.js'
 import { canConnect, canvasNodes, cardSize, editorImage, mediaKind, outputKind, patchCard, patchImage, removeCards, textNode, uploadTypes, type Cards } from './cards.js'
 import { cardIcons } from './card-icons.js'
 import { mediaAccept, normalizeMediaFile } from './media.js'
-import { GenerationControls, useCanvasJob, type useCanvasModels } from './GenerationControls.js'
 import { CanvasWrites } from './writes.js'
+import { CanvasVideoGen } from './VideoGenNode.js'
+import { useCanvasJob, type CanvasModels } from './useCanvasGeneration.js'
 
 export type FlowCard = Node<{
   card: CanvasCard
   cards: Cards
-  models: ReturnType<typeof useCanvasModels>
+  models: CanvasModels
   shared: ReturnType<typeof canvasNodes>
   canvasElement: HTMLElement | null
   setInpaint(target: { id: ProductionImageNodeId; assetId: string } | null): void
@@ -86,7 +87,7 @@ function CanvasImage({ data, selected }: NodeProps<FlowCard>) {
   const { session, assetStore, entityStore, imageGen } = useAppRuntime()
   const { inpaintNodeId } = useFlowCardInteraction()
   const track = useContext(CanvasWrites)
-  const pollError = useCanvasJob(card)
+  const { error: pollError } = useCanvasJob(card)
   const allowPaste = useStore((state) => selected && !state.nodes.some((node) => node.selected && node.id !== card.id))
   const { id } = card
   return <>
@@ -158,41 +159,33 @@ function CardBody(props: NodeProps<FlowCard>) {
       empty={<UploadArea card={card} />} />
     <FlowSourceHandle />
   </div>
-  const generator = kind === 'videoGen'
-  const port = 'z-10! size-4! rounded-full! border-2! border-background! bg-muted-foreground! ring-1 ring-border hover:bg-foreground!'
+  if (kind === 'videoGen') return <CanvasVideoGen card={card} cards={cards} models={models}
+    canvasElement={props.data.canvasElement} selected={selected} />
   return (
-    <article className="group relative" style={{ width: cardSize(kind).width }}>
-      <div className="mb-1 flex h-7 items-center gap-1.5 px-2 text-xs">
-        <Icon className="size-4 shrink-0 text-muted-foreground" />
-        <span className="truncate" title={name}>{name}</span>
-        {card.name && <span className="shrink-0 text-[10px] text-muted-foreground">{label}</span>}
-        <div className={cn('nodrag nopan ml-auto flex items-center gap-1', !selected && 'opacity-0 group-hover:opacity-100 focus-within:opacity-100')}>
-          {url && <IconTooltipLink label={t('canvas.download')} href={url} download={name}
-            className="rounded-md p-1 hover:bg-muted"><DownloadSimple className="size-4" /></IconTooltipLink>}
-          <IconTooltipButton label={t('common.delete')} onClick={() => removeCards(session, [id], [])}><Trash /></IconTooltipButton>
+    <div className="group/flow relative">
+      <article className="group relative" style={{ width: cardSize(kind).width }}>
+        <div className="mb-1 flex h-7 items-center gap-1.5 px-2 text-xs">
+          <Icon className="size-4 shrink-0 text-muted-foreground" />
+          <span className="truncate" title={name}>{name}</span>
+          {card.name && <span className="shrink-0 text-[10px] text-muted-foreground">{label}</span>}
+          <div className={cn('nodrag nopan ml-auto flex items-center gap-1', !selected && 'opacity-0 group-hover:opacity-100 focus-within:opacity-100')}>
+            {url && <IconTooltipLink label={t('canvas.download')} href={url} download={name}
+              className="rounded-md p-1 hover:bg-muted"><DownloadSimple className="size-4" /></IconTooltipLink>}
+            <IconTooltipButton label={t('common.delete')} onClick={() => removeCards(session, [id], [])}><Trash /></IconTooltipButton>
+          </div>
         </div>
-      </div>
-      <div className="dl-flow-card relative">
-        {generator && (
-          <Handle type="target" position={Position.Left} className={port} title={t('canvas.connect')} />
-        )}
-        <Handle type="source" position={Position.Right}
-          className={cn(port, 'flex! items-center justify-center')} title={t('canvas.connect')}>
-          <Plus className="pointer-events-none size-2.5 text-background" weight="bold" />
-        </Handle>
-        <div className="overflow-hidden rounded-[calc(1.5rem-1px)]">
-          {!generator && !url ? <UploadArea card={card} /> : (
-            <div className="relative grid place-items-center bg-muted/40">
-              {!url ? <Icon className="h-44 w-10 text-muted-foreground/50" weight="light" /> :
-                kind === 'audio' ? <audio controls aria-label={name} className="nodrag nopan my-5 w-full px-3" src={url} /> :
-                <video controls playsInline preload="metadata" aria-label={name}
-                  className="nodrag nopan aspect-video w-full bg-black object-contain" src={url} />}
-              {card.jobId && <ImageGenerationOverlay busy status={t('production.nodes.generating')} />}
-            </div>
-          )}
-          {generator && <GenerationControls card={card} cards={cards} models={models} />}
+        <div className="dl-flow-card relative">
+          <div className="overflow-hidden rounded-[calc(1.5rem-1px)]">
+            {!url ? <UploadArea card={card} /> : (
+              <div className="relative grid place-items-center bg-muted/40">
+                <audio controls aria-label={name} className="nodrag nopan my-5 w-full px-3" src={url} />
+                {card.jobId && <ImageGenerationOverlay busy status={t('production.nodes.generating')} />}
+              </div>
+            )}
+          </div>
         </div>
-      </div>
-    </article>
+      </article>
+      <FlowSourceHandle />
+    </div>
   )
 }
