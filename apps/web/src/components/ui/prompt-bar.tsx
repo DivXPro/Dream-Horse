@@ -70,6 +70,13 @@ export function PromptBar({
           aria-label={inputLabel}
           rows={3}
           onChange={(event) => onValueChange(event.target.value)}
+          onPaste={(event) => {
+            if (!onFilesSelected) return
+            const files = Array.from(event.clipboardData.files)
+            if (files.length === 0) return
+            event.preventDefault()
+            onFilesSelected(files)
+          }}
           onKeyDown={(event) => {
             if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
             event.preventDefault()
