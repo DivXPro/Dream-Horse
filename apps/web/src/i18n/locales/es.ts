@@ -1518,7 +1518,6 @@ export const es: typeof zhCN = {
     },
     toolbar: {
       createCard: 'Nueva tarjeta generativa',
-      generate: 'Generar',
       uploadLocal: 'Subir un archivo local',
       resources: 'Explorador de recursos',
       dramaResources: 'Recursos del proyecto',

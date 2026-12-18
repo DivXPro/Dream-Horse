@@ -1518,7 +1518,6 @@ export const ko: typeof zhCN = {
     },
     toolbar: {
       createCard: '새 생성 카드 만들기',
-      generate: '생성',
       uploadLocal: '로컬 파일 업로드',
       resources: '리소스 탐색기',
       dramaResources: '작품 리소스',

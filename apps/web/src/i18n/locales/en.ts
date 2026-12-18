@@ -1520,7 +1520,6 @@ export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = 
     },
     toolbar: {
       createCard: 'New generative card',
-      generate: 'Generate',
       uploadLocal: 'Upload a local file',
       resources: 'Resource browser',
       dramaResources: 'Project resources',

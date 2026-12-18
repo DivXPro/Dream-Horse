@@ -1502,7 +1502,6 @@ const zhCNMessages = {
     },
     toolbar: {
       createCard: '新建生成式卡片',
-      generate: '生成',
       uploadLocal: '上传本地文件',
       resources: '资源管理器',
       dramaResources: '剧目资源',

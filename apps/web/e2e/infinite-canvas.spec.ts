@@ -85,12 +85,15 @@ test('一级无限画布独立保存普通卡片、连线和场景台', async ({
     await toolbar.getByRole('button', { name: '新建生成式卡片' }).click()
     await page.getByTestId(`canvas-add-${kind}`).click()
   }
-  const upload = async (kind: string, name: string, mimeType: string, source: string) => {
+  const upload = async (kind: 'image' | 'video' | 'audio', name: string, mimeType: string, source: string) => {
     await toolbar.getByRole('button', { name: '上传文件' }).click()
     const file = page.waitForEvent('filechooser')
     await page.getByTestId(`canvas-upload-${kind}`).click()
     const picker = await file
-    expect(await picker.element().getAttribute('accept')).toBe(`${kind}/*`)
+    const extraExtension = { image: '.heic', video: '.mov', audio: '.m4a' }[kind]
+    expect((await picker.element().getAttribute('accept'))?.split(',')).toEqual(
+      expect.arrayContaining([`${kind}/*`, extraExtension]),
+    )
     await picker.setFiles({ name, mimeType, buffer: await readFile(new URL(source, import.meta.url)) })
   }
   const create = async (name: string) => {

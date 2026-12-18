@@ -4148,6 +4148,9 @@ describe('ProductionView 底部工具条(添加素材节点 + 智能补全)', ()
     const toolbar = await screen.findByTestId('production-toolbar')
     expect(within(toolbar).queryByTestId('production-add-text')).not.toBeInTheDocument()
     fireEvent.click(within(toolbar).getByRole('button', { name: '新建生成式卡片' }))
+    const menu = (await screen.findByTestId('production-add-imageGen')).parentElement!
+    expect(within(menu).queryByText('生成')).not.toBeInTheDocument()
+    expect(within(menu).queryByText('编辑')).not.toBeInTheDocument()
     fireEvent.change(await screen.findByLabelText('搜索节点'), { target: { value: '文本' } })
     expect(screen.queryByTestId('production-add-imageGen')).not.toBeInTheDocument()
     fireEvent.click(screen.getByTestId('production-add-text'))
@@ -6686,7 +6689,9 @@ describe('ProductionView 摄影棚与视频', () => {
     await chooseProductionAddAction('upload-video')
     const picker = within(toolbar).getByTestId('production-upload-media-input')
     expect(toolbar.querySelectorAll('input[type="file"]')).toHaveLength(1)
-    expect(picker).toHaveAttribute('accept', 'video/*')
+    expect(picker.getAttribute('accept')?.split(',')).toEqual(
+      expect.arrayContaining(['video/*', '.mov', '.mkv']),
+    )
     fireEvent.change(picker, { target: { files: [file] } })
     await waitFor(() => expect(upload).toHaveBeenCalledWith(file, 'production_video'))
     const player = await screen.findByLabelText('take.webm')
@@ -6697,6 +6702,30 @@ describe('ProductionView 摄影棚与视频', () => {
     expect(screen.queryByLabelText('take.webm')).not.toBeInTheDocument()
     fireEvent.click(screen.getByTestId(`roll-select-${roll.id}`))
     expect(await screen.findByLabelText('take.webm')).toBeInTheDocument()
+  })
+
+  test('上传菜单不显示格式说明，并按扩展名识别更多媒体格式', async () => {
+    const { session, entityStore } = makeWorld()
+    addRoll(session, { sceneId: 'scene_001' as SceneId })
+    const upload = vi.fn<AppRuntime['assetStore']['upload']>(async () => ({ assetId: 'asset_mkv' }))
+    renderView(session, entityStore, { fetchFn: fakeApi(() => []).fetchFn, upload })
+
+    const toolbar = await screen.findByTestId('production-toolbar')
+    fireEvent.click(within(toolbar).getByRole('button', { name: '上传文件' }))
+    expect(screen.getByTestId('production-upload-image')).toHaveTextContent('图片')
+    expect(screen.getByTestId('production-upload-video')).toHaveTextContent('视频')
+    expect(screen.queryByText('JPG / PNG')).not.toBeInTheDocument()
+    expect(screen.queryByText('MP4 / WebM')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByTestId('production-upload-video'))
+    const picker = within(toolbar).getByTestId('production-upload-media-input')
+    fireEvent.change(picker, { target: { files: [new File(['clip'], 'take.mkv')] } })
+    await waitFor(() => {
+      expect(upload).toHaveBeenCalledTimes(1)
+      const [file, type] = upload.mock.calls[0] ?? []
+      expect(type).toBe('production_video')
+      expect(file).toMatchObject({ name: 'take.mkv', type: 'video/x-matroska' })
+    })
   })
 
   test('选择其他类型的文件时显示格式 Alert，关闭后仍可上传', async () => {

@@ -9,7 +9,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { useTranslation } from '@/i18n'
 import { errorText } from '@/i18n/ui-error'
 import { cardIcons } from '../canvas/card-icons.js'
-import type { MediaKind } from '../canvas/cards.js'
+import { mediaAccept, mediaKindOf, normalizeMediaFile, type MediaKind } from '../canvas/media.js'
 import { EntityPickerContent, type ProductionEntityGroup } from './ProductionEntityPicker.js'
 import { ProductionMediaPicker } from './ProductionMediaPicker.js'
 import type { CanvasModeControl } from './useCanvasMode.js'
@@ -36,7 +36,6 @@ type ToolbarProps = {
 
 const toolClass = 'size-[34px] pointer-coarse:size-11 shrink rounded-lg aria-pressed:bg-accent-tint aria-pressed:text-accent-action aria-expanded:bg-accent-tint! aria-expanded:text-accent-action!'
 const headingClass = 'px-2 pt-1.5 pb-1 text-xs font-medium text-muted-foreground'
-const formats = { image: 'JPG / PNG', video: 'MP4 / WebM', audio: 'MP3 / WAV' }
 
 function ToolbarMenu({ label, icon: Icon, trigger, children, primary, busy }: {
   label: string
@@ -83,36 +82,23 @@ function MenuRow({ icon: Icon, label, testId, detail, onClick }: {
 function CreateCards({ tools, close }: { tools: ToolbarProps; close(): void }) {
   const { t } = useTranslation()
   const [query, setQuery] = useState('')
-  const groups = [
-    { label: t('production.toolbar.generate'), actions: [
-      { kind: 'imageGen', add: tools.onAddImage },
-      ...(tools.workspace === 'canvas' ? [{ kind: 'videoGen' as const, add: tools.onAddVideo }] : []),
-    ] },
-    { label: t('common.edit'), actions: [
-      { kind: 'text', add: tools.onAddText },
-      ...(tools.workspace === 'canvas' ? [{ kind: 'imageEdit' as const, add: tools.onAddImageEdit }] : []),
-    ] },
-  ] as const
+  const actions = [
+    { kind: 'imageGen' as const, add: tools.onAddImage },
+    ...(tools.workspace === 'canvas' ? [{ kind: 'videoGen' as const, add: tools.onAddVideo }] : []),
+    { kind: 'text' as const, add: tools.onAddText },
+    ...(tools.workspace === 'canvas' ? [{ kind: 'imageEdit' as const, add: tools.onAddImageEdit }] : []),
+  ]
   const keyword = query.trim().toLocaleLowerCase()
-  const sections = groups.map(({ label, actions }) => {
-    const matches = actions.filter(({ kind }) => t(`canvas.${kind}`).toLocaleLowerCase().includes(keyword))
-    if (!matches.length) return null
-    return (
-      <div key={label}>
-        <div className={headingClass}>{label}</div>
-        {matches.map(({ kind, add }) => (
-          <MenuRow key={kind} label={t(`canvas.${kind}`)} icon={cardIcons[kind]}
-            testId={`${tools.workspace}-add-${kind}`} onClick={() => { close(); add() }} />
-        ))}
-      </div>
-    )
-  })
+  const matches = actions.filter(({ kind }) => t(`canvas.${kind}`).toLocaleLowerCase().includes(keyword))
   return (
     <>
       <InputClear value={query} onChange={setQuery} aria-label={t('production.toolbar.searchNodes')}
         placeholder={t('production.toolbar.searchNodes')} autoFocus />
-      {sections}
-      {!sections.some(Boolean) && <p role="status" className="py-3 text-center text-xs text-muted-foreground">{t('production.toolbar.noNodeMatch')}</p>}
+      {matches.map(({ kind, add }) => (
+        <MenuRow key={kind} label={t(`canvas.${kind}`)} icon={cardIcons[kind]}
+          testId={`${tools.workspace}-add-${kind}`} onClick={() => { close(); add() }} />
+      ))}
+      {!matches.length && <p role="status" className="py-3 text-center text-xs text-muted-foreground">{t('production.toolbar.noNodeMatch')}</p>}
     </>
   )
 }
@@ -164,18 +150,20 @@ export function CanvasToolbar(tools: ToolbarProps) {
   const resourceButton = useRef<HTMLButtonElement>(null)
   const uploadButton = useRef<HTMLButtonElement>(null)
   const input = useRef<HTMLInputElement>(null)
+  const selectedKind = useRef<MediaKind | undefined>(undefined)
   const kinds: MediaKind[] = workspace === 'production' ? ['image', 'video'] : ['image', 'video', 'audio']
 
-  async function upload(file: File, accept: string) {
-    const [kind, subtype] = file.type.split('/')
-    if (!subtype || !accept.split(',').includes(`${kind}/*`)) {
+  async function upload(file: File, kind?: MediaKind) {
+    const mediaFile = normalizeMediaFile(file)
+    const media = mediaKindOf(mediaFile)
+    if (!media || !kinds.includes(media) || (kind && media !== kind)) {
       setInvalid(true)
       return
     }
     setUploading(true)
     try {
-      if (kind === 'audio' && tools.workspace === 'canvas') await tools.onUploadMedia(file, kind)
-      else if (kind === 'image' || kind === 'video') await tools.onUploadMedia(file, kind)
+      if (media === 'audio' && tools.workspace === 'canvas') await tools.onUploadMedia(mediaFile, media)
+      else if (media === 'image' || media === 'video') await tools.onUploadMedia(mediaFile, media)
     } catch (error) {
       toast.error(errorText(error, t))
     } finally {
@@ -194,11 +182,12 @@ export function CanvasToolbar(tools: ToolbarProps) {
         {(close) => <>
           <div className={headingClass}>{t('production.toolbar.uploadLocal')}</div>
           {kinds.map((kind) => (
-            <MenuRow key={kind} icon={cardIcons[kind]} label={t(`canvas.${kind}`)} detail={formats[kind]}
+            <MenuRow key={kind} icon={cardIcons[kind]} label={t(`canvas.${kind}`)}
               testId={`${workspace}-upload-${kind}`} onClick={() => {
+                selectedKind.current = kind
                 close()
                 if (!input.current) return
-                input.current.accept = `${kind}/*`
+                input.current.accept = mediaAccept[kind]
                 input.current.click()
               }} />
           ))}
@@ -229,11 +218,13 @@ export function CanvasToolbar(tools: ToolbarProps) {
           {() => tools.settings}
         </ToolbarMenu>
       </>}
-      <input ref={input} type="file" accept={kinds.map((kind) => `${kind}/*`).join(',')} className="hidden"
+      <input ref={input} type="file" accept={kinds.map((kind) => mediaAccept[kind]).join(',')} className="hidden"
         data-testid={`${workspace}-upload-media-input`} onChange={(event) => {
           const file = event.currentTarget.files?.[0]
+          const kind = selectedKind.current
+          selectedKind.current = undefined
           event.currentTarget.value = ''
-          if (file) void upload(file, event.currentTarget.accept)
+          if (file) void upload(file, kind)
         }} />
       {libraryOpen && <ProductionMediaPicker trigger={resourceButton} onImport={tools.onImportMedia} onClose={() => setLibraryOpen(false)} />}
       <AlertDialog open={invalid} onOpenChange={setInvalid}>

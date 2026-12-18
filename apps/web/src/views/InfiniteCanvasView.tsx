@@ -15,6 +15,7 @@ import { importMediaMember } from '@/media-library/api'
 import { CardNode, type FlowCard } from '../canvas/CardNode.js'
 import { cardIcons, cardKinds } from '../canvas/card-icons.js'
 import { useCanvasModels } from '../canvas/GenerationControls.js'
+import { normalizeMediaFile } from '../canvas/media.js'
 import { CanvasWrites, useCanvasWrites } from '../canvas/writes.js'
 import {
   canConnect, canvasNodes, cardSize, editorImage, mediaKind, outputKind, patchCard, placeCard, removeCards, uploadTypes,
@@ -181,8 +182,9 @@ function CanvasWorkspace() {
   async function drop(files: File[], point: CanvasPoint | undefined) {
     for (const file of files) {
       try {
-        const kind = mediaKind(file)
-        const { assetId } = await assetStore.upload(file, uploadTypes[kind])
+        const mediaFile = normalizeMediaFile(file)
+        const kind = mediaKind(mediaFile)
+        const { assetId } = await assetStore.upload(mediaFile, uploadTypes[kind])
         add(kind, point, { assetId, name: file.name })
       } catch (error) {
         toast.error(errorText(error, t))

@@ -18,6 +18,7 @@ import { useFlowCardInteraction } from '../production/flow-context.js'
 import { createImageJob } from '../imagegen/api.js'
 import { canConnect, canvasNodes, cardSize, editorImage, mediaKind, outputKind, patchCard, patchImage, removeCards, textNode, uploadTypes, type Cards } from './cards.js'
 import { cardIcons } from './card-icons.js'
+import { mediaAccept, normalizeMediaFile } from './media.js'
 import { GenerationControls, useCanvasJob, type useCanvasModels } from './GenerationControls.js'
 import { CanvasWrites } from './writes.js'
 
@@ -39,12 +40,17 @@ function UploadArea({ card }: { card: CanvasCard }) {
   const track = useContext(CanvasWrites)
   const [busy, setBusy] = useState(false)
   const kind = outputKind(card.kind)
+  const accept =
+    kind === 'image' || kind === 'video' || kind === 'audio'
+      ? mediaAccept[kind]
+      : undefined
   async function upload(file: File) {
     setBusy(true)
     try {
-      const media = mediaKind(file)
+      const mediaFile = normalizeMediaFile(file)
+      const media = mediaKind(mediaFile)
       if (media !== kind) throw new UiError('production.media.invalidFileType')
-      const { assetId } = await assetStore.upload(file, uploadTypes[media])
+      const { assetId } = await assetStore.upload(mediaFile, uploadTypes[media])
       patchCard(session, card.id, { assetId, name: file.name, inputs: [] })
     } catch (error) {
       toast.error(errorText(error, t))
@@ -65,7 +71,7 @@ function UploadArea({ card }: { card: CanvasCard }) {
       }}>
       <UploadSimple className="size-6" weight="light" />
       {busy ? t('common.loading') : t(card.kind === 'imageEdit' ? 'canvas.editHint' : 'canvas.dropHint')}
-      <input ref={input} type="file" hidden accept={`${kind}/*`} onClick={(event) => event.stopPropagation()}
+      <input ref={input} type="file" hidden accept={accept} onClick={(event) => event.stopPropagation()}
         onChange={(event) => {
           const file = event.target.files?.[0]
           event.target.value = ''

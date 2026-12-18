@@ -5,18 +5,12 @@ import { findCardPosition, productionCardSizes, type CanvasBox, type CanvasPoint
 
 export type CardKind = CanvasCard['kind']
 export type Cards = Record<string, CanvasCard>
-export type MediaKind = 'image' | 'video' | 'audio'
+export { mediaKind, type MediaKind } from './media.js'
 
 export function outputKind(kind: CardKind) {
   if (kind === 'imageGen' || kind === 'imageEdit') return 'image'
   if (kind === 'videoGen') return 'video'
   return kind
-}
-
-export function mediaKind(file: File): MediaKind {
-  const kind = file.type.split('/')[0]
-  if (kind === 'image' || kind === 'video' || kind === 'audio') return kind
-  throw new UiError('production.media.invalidFileType')
 }
 
 export const uploadTypes = { image: 'production_image', video: 'production_video', audio: 'reference_audio' } as const

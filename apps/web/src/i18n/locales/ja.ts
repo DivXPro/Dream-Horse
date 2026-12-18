@@ -1505,7 +1505,6 @@ export const ja: typeof zhCN = {
     },
     toolbar: {
       createCard: '生成カードを新規作成',
-      generate: '生成',
       uploadLocal: '端末からアップロード',
       resources: 'リソースブラウザー',
       dramaResources: '作品のリソース',

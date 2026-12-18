@@ -1509,7 +1509,6 @@ export const ru: typeof zhCN = {
     },
     toolbar: {
       createCard: 'Новая карточка генерации',
-      generate: 'Генерация',
       uploadLocal: 'Загрузить файл с устройства',
       resources: 'Обозреватель ресурсов',
       dramaResources: 'Ресурсы проекта',
