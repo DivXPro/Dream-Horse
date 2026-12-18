@@ -572,7 +572,7 @@ export function AppShell({ onSelectDrama, stageLoadingTiming, canvasWorkspace = 
 
       <CreateDramaDialog open={createOpen} onOpenChange={setCreateOpen} onCreated={onCreated} />
       <DramaLanguageDialog drama={languageTarget} onClose={() => setLanguageTarget(null)} onSaved={onDramaUpdated} />
-      {runtime && !canvasWorkspace && <PiChat />}
+      {runtime && (!canvasWorkspace || isCanvasRoute(route)) && <PiChat key={runtime.dramaId} />}
       <Toaster />
     </div>
   )

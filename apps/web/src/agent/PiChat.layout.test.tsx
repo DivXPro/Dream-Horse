@@ -13,6 +13,9 @@ vi.mock('../views/StageEditorView.js', () => ({
     return <canvas aria-label="3D 场景" />
   },
 }))
+vi.mock('../views/InfiniteCanvasView.js', () => ({
+  default: () => <div data-testid="infinite-canvas" />,
+}))
 
 afterEach(() => {
   cleanup()
@@ -102,4 +105,35 @@ test('the desktop stage opens floating chat over the mounted scene and keeps cha
   } finally {
     window.removeEventListener('keydown', stageShortcut)
   }
+})
+
+test('the infinite canvas mounts an agent scoped to the current canvas', async () => {
+  const canvasId = `canvas-${'a'.repeat(64)}`
+  location.hash = `#/canvas/${canvasId}`
+  const fetchFn = vi.fn<typeof fetch>(async (input) => {
+    const url = String(input)
+    if (url.endsWith('/providers')) return Response.json({ providers: [] })
+    if (url.endsWith('/sessions')) return Response.json({ sessions: [] })
+    if (url.endsWith('/api/dramas')) return Response.json({ dramas: [] })
+    return new Response(null, { status: 404 })
+  })
+  vi.stubGlobal('fetch', fetchFn)
+  const canvasRuntime = {
+    ...runtime,
+    dramaId: canvasId,
+    dramaName: '画布一',
+    agent: { baseUrl: '/api', dramaId: canvasId, fetchFn },
+  }
+  render(
+    <AppRuntimeContext.Provider value={canvasRuntime}>
+      <AppShell canvasWorkspace />
+    </AppRuntimeContext.Provider>,
+  )
+
+  expect(await screen.findByTestId('infinite-canvas')).toBeInTheDocument()
+  const trigger = screen.getByRole('button', { name: '梦马' })
+  fireEvent.click(trigger)
+  await screen.findByText('未配置模型')
+  expect(fetchFn).toHaveBeenCalledWith(`/api/dramas/${canvasId}/agent/providers`, undefined)
+  expect(fetchFn).toHaveBeenCalledWith(`/api/dramas/${canvasId}/agent/sessions`, undefined)
 })

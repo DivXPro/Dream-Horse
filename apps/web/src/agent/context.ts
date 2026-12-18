@@ -147,6 +147,18 @@ export function buildAgentContext(runtime: AppRuntime, route: AppRoute, language
     const { episodeId, sceneId, rollId } = route.productionOrigin
     return `${text.fallback.stageEditor} (stageSceneId=${route.sceneId}, episodeId=${episodeId}, scriptSceneId=${sceneId}, rollId=${rollId})`
   }
+  if (route.name === 'canvas') {
+    const name = runtime.dramaName ?? runtime.dramaId
+    return language === 'zh-CN'
+      ? `${text.fallback.canvas}「${name}」(canvasId=${runtime.dramaId})`
+      : `${text.fallback.canvas} "${name}" (canvasId=${runtime.dramaId})`
+  }
+  if (route.name === 'stageEditor' && route.canvasOrigin) {
+    const name = runtime.dramaName ?? runtime.dramaId
+    return language === 'zh-CN'
+      ? `用户正在编辑无限画布「${name}」中的 3D 场景(sceneId=${route.sceneId}, canvasId=${runtime.dramaId})`
+      : `User is editing a 3D scene in the infinite canvas "${name}" (sceneId=${route.sceneId}, canvasId=${runtime.dramaId})`
+  }
   if (route.name === 'script' || route.name === 'storyboard' || route.name === 'outline') {
     const ref = route.name === 'outline' ? undefined : route.nodeRef
     if (runtime.medium === 'interactive' || ref) {

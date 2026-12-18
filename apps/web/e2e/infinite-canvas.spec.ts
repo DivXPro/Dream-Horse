@@ -2,6 +2,24 @@ import { expect, test } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { createHttpDramaStore, restoreDrama, snapshotRowFromSession } from '@dreamloom/script-core'
 
+test('无限画布提供按画布隔离的 Agent 入口，画布目录不显示 Agent', async ({ page, request }) => {
+  const created = await request.post('/api/canvas', { data: { name: 'Agent 画布' } })
+  expect(created.ok()).toBe(true)
+  const { id } = await created.json()
+  await page.addInitScript(() => localStorage.setItem('dreamloom-language', 'zh-CN'))
+  const sessions = page.waitForRequest((req) =>
+    req.method() === 'GET' && req.url().includes(`/api/dramas/${id}/agent/sessions`))
+  await page.goto(`/#/canvas/${id}`)
+  const trigger = page.getByRole('button', { name: '梦马', exact: true })
+  await expect(trigger).toBeVisible({ timeout: 20000 })
+  await trigger.click()
+  await expect(page.getByTestId('pi-panel')).toBeVisible()
+  await sessions
+  await page.goto('/#/canvas')
+  await expect(page.getByTestId('canvas-catalog')).toBeVisible()
+  await expect(page.getByRole('button', { name: '梦马', exact: true })).toHaveCount(0)
+})
+
 test('画布目录在宽屏并排展示卡片，窄屏单列显示长名称', async ({ page, request }) => {
   const name = '画布目录布局'.repeat(15)
   const response = await request.post('/api/canvas', { data: { name } })

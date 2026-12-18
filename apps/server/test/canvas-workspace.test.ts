@@ -238,3 +238,30 @@ test('工作区复用资产和生成路由，并按请求身份隔离读写', as
     await provider.close()
   }
 })
+
+test('每个无限画布拥有独立的 Agent 会话空间', async () => {
+  const server = app = await buildServer({ dbPath: ':memory:', assetStorage: createLocalObjectStorage(directory) })
+  const first = (await server.inject({ method: 'POST', url: '/api/canvas', payload: { name: '画布一' } })).json<{ id: string }>()
+  const second = (await server.inject({ method: 'POST', url: '/api/canvas', payload: { name: '画布二' } })).json<{ id: string }>()
+
+  const createSession = async (canvasId: string) => {
+    const response = await server.inject({ method: 'POST', url: `/api/dramas/${canvasId}/agent/sessions`, payload: {} })
+    expect(response.statusCode, response.body).toBe(200)
+    return response.json<{ session: { id: string; dramaId: string } }>().session
+  }
+  const firstSession = await createSession(first.id)
+  const secondSession = await createSession(second.id)
+  expect(firstSession.dramaId).toBe(first.id)
+  expect(secondSession.dramaId).toBe(second.id)
+
+  const list = async (canvasId: string) => {
+    const response = await server.inject(`/api/dramas/${canvasId}/agent/sessions`)
+    expect(response.statusCode, response.body).toBe(200)
+    return response.json<{ sessions: { id: string }[] }>().sessions.map(({ id }) => id)
+  }
+  expect(await list(first.id)).toEqual([firstSession.id])
+  expect(await list(second.id)).toEqual([secondSession.id])
+
+  const crossCanvas = await server.inject(`/api/dramas/${first.id}/agent/sessions/${secondSession.id}/messages`)
+  expect(crossCanvas.statusCode).toBe(404)
+})

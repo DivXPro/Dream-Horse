@@ -56,6 +56,23 @@ describe('buildAgentContext (zh-CN)', () => {
     expect(buildAgentContext(rt, { name: 'stageEditor', sceneId: 'scene_001' }, 'zh-CN')).toBe('用户正在编辑 3D 场景')
   })
 
+  test('无限画布视图:带当前画布名称和隔离 id', () => {
+    const canvasId = `canvas-${'a'.repeat(64)}`
+    const runtime = { ...rt, dramaId: canvasId, dramaName: '分镜草稿' }
+    const ctx = buildAgentContext(runtime, { name: 'canvas', canvasId }, 'zh-CN')
+    expect(ctx).toContain('无限画布')
+    expect(ctx).toContain('分镜草稿')
+    expect(ctx).toContain(`canvasId=${canvasId}`)
+  })
+
+  test('无限画布中的 3D 场景:带场景和画布 id', () => {
+    const canvasId = `canvas-${'b'.repeat(64)}`
+    const runtime = { ...rt, dramaId: canvasId, dramaName: '布景草图' }
+    const ctx = buildAgentContext(runtime, { name: 'stageEditor', sceneId: 'scene_001', canvasOrigin: true, canvasId }, 'zh-CN')
+    expect(ctx).toContain('sceneId=scene_001')
+    expect(ctx).toContain(`canvasId=${canvasId}`)
+  })
+
   test('分镜视图:剧集 + 表格页签', () => {
     const route: AppRoute = { name: 'storyboard', episodeId: 'episode_001', tab: 'table' }
     const ctx = buildAgentContext(rt, route, 'zh-CN')
@@ -123,6 +140,15 @@ describe('buildAgentContext (en)', () => {
 
   test('home route: exact fallback sentence', () => {
     expect(buildAgentContext(rt, { name: 'home' }, 'en')).toBe('User is on the home screen')
+  })
+
+  test('canvas route: names the canvas and its id', () => {
+    const canvasId = `canvas-${'c'.repeat(64)}`
+    const runtime = { ...rt, dramaId: canvasId, dramaName: 'Storyboard drafts' }
+    const ctx = buildAgentContext(runtime, { name: 'canvas', canvasId }, 'en')
+    expect(ctx).toContain('infinite canvas')
+    expect(ctx).toContain('Storyboard drafts')
+    expect(ctx).toContain(`canvasId=${canvasId}`)
   })
 
   test('storyboard view: episode title verbatim, English tab name', () => {
