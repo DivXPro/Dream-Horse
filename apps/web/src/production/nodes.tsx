@@ -1,5 +1,7 @@
 export { ImageFlowNode } from './ImageFlowNode.js'
 export { TextFlowNode } from './TextFlowNode.js'
+export { LabelFlowNode } from './LabelFlowNode.js'
+export { FieldFlowNode } from './FieldFlowNode.js'
 export { RollFlowNode } from './RollFlowNode.js'
 export { SetFlowNode, CharacterFlowNode, PropFlowNode } from './EntityFlowNodes.js'
 export { ShootFlowNode } from './ShootFlowNode.js'

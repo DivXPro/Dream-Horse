@@ -7,12 +7,16 @@ export const productionCardSizes = {
   image: { width: 320, height: 356 },
   video: { width: 288, height: 206 },
   text: { width: 320, height: 310 },
+  label: { width: 240, height: 64 },
+  field: { width: 640, height: 420 },
   character: { width: 320, height: 356 },
   set: { width: 320, height: 356 },
   prop: { width: 320, height: 356 },
   roll: { width: 760, height: 480 },
   shoot: { width: 569, height: 356 },
 }
+
+export const productionFieldMinSize = { width: 280, height: 180 }
 
 const gap = 24
 

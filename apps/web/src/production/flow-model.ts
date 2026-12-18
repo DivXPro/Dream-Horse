@@ -1,5 +1,5 @@
 import { ROLL_MAX_SEC, productionShotReferenceNodeIds, resolveInlineMentionText } from '@dreamloom/script-core'
-import type { Character, EntityDictionary, Set, ProductionImageNode, ProductionRoll, ProductionShot, ProductionStageNode, ProductionTextNode, ProductionVideoNode, Prop } from '@dreamloom/script-core'
+import type { Character, EntityDictionary, Set, ProductionFieldNode, ProductionImageNode, ProductionLabelNode, ProductionRoll, ProductionShot, ProductionStageNode, ProductionTextNode, ProductionVideoNode, Prop } from '@dreamloom/script-core'
 import { findCardPosition, productionCardSizes, type CanvasBox } from './card-placement.js'
 
 /**
@@ -13,7 +13,7 @@ import { findCardPosition, productionCardSizes, type CanvasBox } from './card-pl
  * 汇入拍摄节点;胶片的选择与管理在画布上方的胶片卡条(RollStrip)。
  */
 
-export type FlowNodeKind = 'roll' | 'set' | 'character' | 'prop' | 'image' | 'text' | 'stage' | 'video' | 'shoot'
+export type FlowNodeKind = 'roll' | 'set' | 'character' | 'prop' | 'image' | 'text' | 'label' | 'field' | 'stage' | 'video' | 'shoot'
 export type FlowInputKind = 'text' | 'image' | 'character' | 'set' | 'prop'
 type ShotReferenceHandle = `image:shot:${string}`
 export const STAGE_EXPORT_HANDLE = 'stage-export'
@@ -40,6 +40,9 @@ export type FlowNodeModel = {
   prop?: Prop
   image?: ProductionImageNode
   text?: ProductionTextNode
+  label?: ProductionLabelNode
+  field?: ProductionFieldNode
+  parentId?: string
 }
 
 export type FlowEdgeModel = {
@@ -92,6 +95,8 @@ export type SceneFlowInput = {
   imageNodes?: ProductionImageNode[] | undefined
   /** 当前选中卷的文本节点(提示词/备注)。 */
   textNodes?: ProductionTextNode[] | undefined
+  labelNodes?: ProductionLabelNode[] | undefined
+  fieldNodes?: ProductionFieldNode[] | undefined
   stageNodes?: ProductionStageNode[] | undefined
   videoNodes?: ProductionVideoNode[] | undefined
   /** 显式连到拍摄节点的图片节点 id。 */
@@ -174,6 +179,32 @@ export function buildSceneFlow(input: SceneFlowInput): {
   const nodes: FlowNodeModel[] = []
   const edges: FlowEdgeModel[] = []
   const overrides = input.overrides ?? {}
+  const fieldNodes: FlowNodeModel[] = []
+  const fields = [...(input.fieldNodes ?? [])]
+    .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
+  const fieldByNodeId = new Map<string, string>()
+  for (const [index, field] of fields.entries()) {
+    const id = `field:${field.id}`
+    fieldNodes.push({
+      id,
+      kind: 'field',
+      x: overrides[id]?.x ?? index * 32,
+      y: overrides[id]?.y ?? index * 32,
+      field,
+    })
+    for (const nodeId of field.nodeIds ?? []) {
+      if (nodeId !== id) fieldByNodeId.set(nodeId, id)
+    }
+  }
+  const parentIdFor = (nodeId: string): string | undefined => {
+    if (nodeId === 'roll' || nodeId === 'shoot' || nodeId.startsWith('field:')) return undefined
+    return fieldByNodeId.get(nodeId)
+  }
+  const attachParent = (node: FlowNodeModel): FlowNodeModel => {
+    const parentId = parentIdFor(node.id)
+    return parentId ? { ...node, parentId } : node
+  }
+  nodes.push(...fieldNodes)
 
   // 素材列:布景(场景主布景 + 手动添加) + 出场角色 + 道具,固定最左;
   // 隐藏与去重由 resolveRollReferences 统一处理,与显性参考集合保持一致。
@@ -262,7 +293,7 @@ export function buildSceneFlow(input: SceneFlowInput): {
     })
   }
   const visibleRefNodes = refNodes
-  nodes.push(...visibleRefNodes)
+  nodes.push(...visibleRefNodes.map(attachParent))
 
   const stageCards = new Map(refNodes.filter((node) => node.kind === 'stage').map((node) => [node.id, node]))
   const hasStageInReferenceColumn = [...stageCards.values()].some((node) => node.x === REF_X)
@@ -290,12 +321,14 @@ export function buildSceneFlow(input: SceneFlowInput): {
   })
 
   if (studioExports.length > 0) {
-    const occupied = nodes.map((node) => ({
-      x: node.x,
-      y: node.y,
-      ...productionCardSizes[node.kind],
-      ...(node.kind === 'roll' ? { height: 220 + input.shots.length * 200 } : {}),
-    }))
+    const occupied = nodes
+      .filter((node) => node.kind !== 'field' && node.kind !== 'label')
+      .map((node) => ({
+        x: node.x,
+        y: node.y,
+        ...productionCardSizes[node.kind],
+        ...(node.kind === 'roll' ? { height: 220 + input.shots.length * 200 } : {}),
+      }))
     // Give manually placed exports priority before laying out any new ones.
     for (const item of studioExports) {
       const position = overrides[item.id]
@@ -313,7 +346,7 @@ export function buildSceneFlow(input: SceneFlowInput): {
         ...(item.kind === 'image' ? { image: item.image } : {}),
       }
       if (!overrides[item.id]) occupied.push({ ...position, ...size })
-      nodes.push(node)
+      nodes.push(attachParent(node))
       refNodes.push(node)
       edges.push({
         id: `${source}->${item.id}`,
@@ -324,6 +357,20 @@ export function buildSceneFlow(input: SceneFlowInput): {
         targetHandle: STAGE_EXPORT_HANDLE,
       })
     }
+  }
+
+  const labelNodes = [...(input.labelNodes ?? [])]
+    .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
+  const labelBaseY = extraBaseY + extraCards.length * CHARACTER_ROW_DY
+  for (const [index, label] of labelNodes.entries()) {
+    const id = `label:${label.id}`
+    nodes.push(attachParent({
+      id,
+      kind: 'label',
+      x: overrides[id]?.x ?? REF_X,
+      y: overrides[id]?.y ?? labelBaseY + index * 96,
+      label,
+    }))
   }
 
   // 连线:素材 → 拍摄(弱样式);胶片 → 拍摄(主线)。

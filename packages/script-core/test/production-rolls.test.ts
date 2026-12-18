@@ -12,7 +12,9 @@ import {
 import type {
   ProductionRoll,
   ProductionRollId,
+  ProductionFieldNodeId,
   ProductionImageNodeId,
+  ProductionLabelNodeId,
   ProductionShot,
   ProductionShotId,
   SceneId,
@@ -302,6 +304,64 @@ describe('drama production rolls', () => {
     expect(session.getProductionRoll('proll_images' as ProductionRollId)).toMatchObject({
       name: '仅修改卷名',
       imageNodes: [expect.objectContaining({ id: 'pimage_1', imageAssetId: 'asset_keep' })],
+    })
+  })
+
+  it('round-trips label and field nodes and preserves them on metadata-only updates', () => {
+    const session = createDramaSession(seedFeatureFilm())
+    session.upsertProductionRoll(makeRoll({
+      id: 'proll_annotations',
+      sceneId: 'scene_001',
+      order: 0,
+      labelNodes: [{
+        id: 'plabel_1' as ProductionLabelNodeId,
+        text: '开场灯光',
+        createdAt: 10,
+        updatedAt: 20,
+      }],
+      fieldNodes: [{
+        id: 'pfield_1' as ProductionFieldNodeId,
+        name: '灯光区',
+        width: 640,
+        height: 420,
+        color: 'purple',
+        nodeIds: ['label:plabel_1'],
+        createdAt: 11,
+        updatedAt: 21,
+      }],
+      nodePositions: {
+        'field:pfield_1': { x: 100, y: 120 },
+        'label:plabel_1': { x: 140, y: 160 },
+      },
+    }))
+
+    const current = session.getProductionRoll('proll_annotations' as ProductionRollId)!
+    const { labelNodes: _labelNodes, fieldNodes: _fieldNodes, ...metadata } = current
+    session.upsertProductionRoll({ ...metadata, name: '标注卷' })
+
+    const reloaded = createDramaSession(exportDramaSnapshot(session))
+    expect(reloaded.getProductionRoll('proll_annotations' as ProductionRollId)).toMatchObject({
+      name: '标注卷',
+      labelNodes: [{
+        id: 'plabel_1',
+        text: '开场灯光',
+        createdAt: 10,
+        updatedAt: 20,
+      }],
+      fieldNodes: [{
+        id: 'pfield_1',
+        name: '灯光区',
+        width: 640,
+        height: 420,
+        color: 'purple',
+        nodeIds: ['label:plabel_1'],
+        createdAt: 11,
+        updatedAt: 21,
+      }],
+      nodePositions: {
+        'field:pfield_1': { x: 100, y: 120 },
+        'label:plabel_1': { x: 140, y: 160 },
+      },
     })
   })
 

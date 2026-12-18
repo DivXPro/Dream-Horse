@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode, type RefObject } from 'react'
-import { ArrowLeft, CaretRight, CircleNotch, Cursor, FolderOpen, Hand, Plus, SlidersHorizontal, UploadSimple, type Icon } from '@phosphor-icons/react'
+import { ArrowLeft, CaretRight, CircleNotch, Cursor, FolderOpen, FrameCorners, Hand, Plus, SlidersHorizontal, TextAa, UploadSimple, type Icon } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
@@ -27,6 +27,8 @@ type ToolbarProps = {
   onUploadMedia(file: File, kind: MediaKind): Promise<void>
 } | {
   workspace: 'production'
+  onAddLabel(): void
+  onAddField(): void
   onUploadMedia(file: File, kind: 'image' | 'video'): Promise<void>
   settings: ReactNode
   groups: ProductionEntityGroup[]
@@ -82,20 +84,60 @@ function MenuRow({ icon: Icon, label, testId, detail, onClick }: {
 function CreateCards({ tools, close }: { tools: ToolbarProps; close(): void }) {
   const { t } = useTranslation()
   const [query, setQuery] = useState('')
-  const actions = [
-    { kind: 'imageGen' as const, add: tools.onAddImage },
-    ...(tools.workspace === 'canvas' ? [{ kind: 'videoGen' as const, add: tools.onAddVideo }] : []),
-    { kind: 'text' as const, add: tools.onAddText },
-    ...(tools.workspace === 'canvas' ? [{ kind: 'imageEdit' as const, add: tools.onAddImageEdit }] : []),
+  const actions: { kind: string; label: string; icon: Icon; add(): void }[] = [
+    {
+      kind: 'imageGen',
+      label: t('canvas.imageGen'),
+      icon: cardIcons.imageGen,
+      add: tools.onAddImage,
+    },
+    ...(tools.workspace === 'canvas'
+      ? [{
+          kind: 'videoGen',
+          label: t('canvas.videoGen'),
+          icon: cardIcons.videoGen,
+          add: tools.onAddVideo,
+        }]
+      : []),
+    {
+      kind: 'text',
+      label: t('canvas.text'),
+      icon: cardIcons.text,
+      add: tools.onAddText,
+    },
+    ...(tools.workspace === 'production'
+      ? [
+          {
+            kind: 'label',
+            label: t('canvas.label'),
+            icon: TextAa,
+            add: tools.onAddLabel,
+          },
+          {
+            kind: 'field',
+            label: t('canvas.field'),
+            icon: FrameCorners,
+            add: tools.onAddField,
+          },
+        ]
+      : []),
+    ...(tools.workspace === 'canvas'
+      ? [{
+          kind: 'imageEdit',
+          label: t('canvas.imageEdit'),
+          icon: cardIcons.imageEdit,
+          add: tools.onAddImageEdit,
+        }]
+      : []),
   ]
   const keyword = query.trim().toLocaleLowerCase()
-  const matches = actions.filter(({ kind }) => t(`canvas.${kind}`).toLocaleLowerCase().includes(keyword))
+  const matches = actions.filter(({ label }) => label.toLocaleLowerCase().includes(keyword))
   return (
     <>
       <InputClear value={query} onChange={setQuery} aria-label={t('production.toolbar.searchNodes')}
         placeholder={t('production.toolbar.searchNodes')} autoFocus />
-      {matches.map(({ kind, add }) => (
-        <MenuRow key={kind} label={t(`canvas.${kind}`)} icon={cardIcons[kind]}
+      {matches.map(({ kind, label, icon, add }) => (
+        <MenuRow key={kind} label={label} icon={icon}
           testId={`${tools.workspace}-add-${kind}`} onClick={() => { close(); add() }} />
       ))}
       {!matches.length && <p role="status" className="py-3 text-center text-xs text-muted-foreground">{t('production.toolbar.noNodeMatch')}</p>}

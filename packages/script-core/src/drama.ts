@@ -13,7 +13,9 @@ import type {
   ProductionSettings,
   ProductionRoll,
   ProductionRollId,
+  ProductionFieldNode,
   ProductionImageNode,
+  ProductionLabelNode,
   ProductionStageNode,
   ProductionTextNode,
   ProductionVideoNode,
@@ -248,6 +250,8 @@ function moveShotInOrder<Item extends { id: string }>(
 const productionNodeMaps = {
   image: 'productionImageNodes',
   text: 'productionTextNodes',
+  label: 'productionLabelNodes',
+  field: 'productionFieldNodes',
   stage: 'productionStageNodes',
   video: 'productionVideoNodes',
 }
@@ -292,6 +296,8 @@ function projectProductionRoll(doc: LoroDoc, raw: ProductionRoll): ProductionRol
   }
   const imageNodes = readProductionNodes<ProductionImageNode>(doc, productionNodeMaps.image, raw.id)
   const textNodes = readProductionNodes<ProductionTextNode>(doc, productionNodeMaps.text, raw.id)
+  const labelNodes = readProductionNodes<ProductionLabelNode>(doc, productionNodeMaps.label, raw.id)
+  const fieldNodes = readProductionNodes<ProductionFieldNode>(doc, productionNodeMaps.field, raw.id)
   const stageNodes = readProductionNodes<ProductionStageNode>(doc, productionNodeMaps.stage, raw.id)
   const videoNodes = readProductionNodes<ProductionVideoNode>(doc, productionNodeMaps.video, raw.id)
   return {
@@ -299,6 +305,8 @@ function projectProductionRoll(doc: LoroDoc, raw: ProductionRoll): ProductionRol
     order: readProductionRollOrder(doc, raw),
     ...(imageNodes !== undefined ? { imageNodes } : {}),
     ...(textNodes !== undefined ? { textNodes } : {}),
+    ...(labelNodes !== undefined ? { labelNodes } : {}),
+    ...(fieldNodes !== undefined ? { fieldNodes } : {}),
     ...(stageNodes !== undefined ? { stageNodes } : {}),
     ...(videoNodes !== undefined ? { videoNodes } : {}),
   }
@@ -333,7 +341,7 @@ function writeKeyedNodeCollection<T extends { id: string }>(
 }
 
 function writeProductionRoll(doc: LoroDoc, roll: ProductionRoll): void {
-  const { imageNodes, textNodes, stageNodes, videoNodes, ...rollValue } = roll
+  const { imageNodes, textNodes, labelNodes, fieldNodes, stageNodes, videoNodes, ...rollValue } = roll
   const rolls = getProductionRollsMap(doc)
   const previous = rolls.get(roll.id) as ProductionRoll | undefined
   if (previous && readProductionRollOrder(doc, previous) !== roll.order) {
@@ -343,6 +351,8 @@ function writeProductionRoll(doc: LoroDoc, roll: ProductionRoll): void {
 
   writeKeyedNodeCollection(doc, roll.id, productionNodeMaps.image, imageNodes, previous?.imageNodes)
   writeKeyedNodeCollection(doc, roll.id, productionNodeMaps.text, textNodes, previous?.textNodes)
+  writeKeyedNodeCollection(doc, roll.id, productionNodeMaps.label, labelNodes, previous?.labelNodes)
+  writeKeyedNodeCollection(doc, roll.id, productionNodeMaps.field, fieldNodes, previous?.fieldNodes)
   writeKeyedNodeCollection(doc, roll.id, productionNodeMaps.stage, stageNodes, previous?.stageNodes)
   writeKeyedNodeCollection(doc, roll.id, productionNodeMaps.video, videoNodes, previous?.videoNodes)
 }

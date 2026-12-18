@@ -46,6 +46,25 @@ export const ProductionImageNodeIdSchema: z.ZodType<ProductionImageNodeId> = z.s
 export type ProductionTextNodeId = Brand<'ProductionTextNodeId'>
 export const ProductionTextNodeIdSchema: z.ZodType<ProductionTextNodeId> = z.string()
 
+export type ProductionLabelNodeId = Brand<'ProductionLabelNodeId'>
+export const ProductionLabelNodeIdSchema: z.ZodType<ProductionLabelNodeId> = z.string()
+
+export type ProductionFieldNodeId = Brand<'ProductionFieldNodeId'>
+export const ProductionFieldNodeIdSchema: z.ZodType<ProductionFieldNodeId> = z.string()
+
+export const ProductionFieldColorSchema = z.enum([
+  'neutral',
+  'cyan',
+  'lime',
+  'purple',
+  'orange',
+  'red',
+  'green',
+  'pink',
+  'teal',
+])
+export type ProductionFieldColor = z.infer<typeof ProductionFieldColorSchema>
+
 const ID_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789'
 const ID_SUFFIX_LENGTH = 12
 
@@ -824,6 +843,30 @@ export const ProductionTextNodeSchema = z.object({
 })
 export type ProductionTextNode = z.infer<typeof ProductionTextNodeSchema>
 
+/** A free-floating canvas annotation that does not participate in generation or connections. */
+export const ProductionLabelNodeSchema = z.object({
+  id: ProductionLabelNodeIdSchema,
+  text: z.string(),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+})
+export type ProductionLabelNode = z.infer<typeof ProductionLabelNodeSchema>
+
+/** A named canvas container that groups related nodes and moves them together. */
+export const ProductionFieldNodeSchema = z.object({
+  id: ProductionFieldNodeIdSchema,
+  /** 缺省按当前语言显示「Field」。 */
+  name: z.string().optional(),
+  width: z.number().positive(),
+  height: z.number().positive(),
+  color: ProductionFieldColorSchema.optional(),
+  /** 容器内节点的完整画布 id;坐标仍记录在 nodePositions(绝对坐标)。 */
+  nodeIds: z.array(z.string()).optional(),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+})
+export type ProductionFieldNode = z.infer<typeof ProductionFieldNodeSchema>
+
 export const ProductionStageNodeSchema = z.object({
   /** The ID of an existing Camera Studio scene in the same drama. */
   id: z.string(),
@@ -884,6 +927,10 @@ export const ProductionRollSchema = z.object({
   imageNodes: z.array(ProductionImageNodeSchema).optional(),
   /** 本卷用户创建的文本节点;旧快照缺省为空。 */
   textNodes: z.array(ProductionTextNodeSchema).optional(),
+  /** 本卷画布上的 Label 标注;旧快照缺省为空。 */
+  labelNodes: z.array(ProductionLabelNodeSchema).optional(),
+  /** 本卷画布上的 Field 分组容器;旧快照缺省为空。 */
+  fieldNodes: z.array(ProductionFieldNodeSchema).optional(),
   stageNodes: z.array(ProductionStageNodeSchema).optional(),
   videoNodes: z.array(ProductionVideoNodeSchema).optional(),
   /** 显式连到拍摄节点的图片/文本节点 id。 */

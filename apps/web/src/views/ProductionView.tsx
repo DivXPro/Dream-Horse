@@ -20,13 +20,19 @@ import { InpaintBackdrop } from '../production/InpaintBackdrop.js'
 import '@xyflow/react/dist/style.css'
 import {
   ArrowsOut,
+  ClipboardText,
+  Copy,
+  CopySimple,
   Cube,
   Eye,
   EyeSlash as EyeOff,
+  FrameCorners,
   ImageSquare,
   Park,
   Package,
+  PencilSimple,
   SelectionAll,
+  TextAa,
   TextT,
   Trash as Trash2,
   User,
@@ -38,7 +44,9 @@ import type {
   Set,
   ProductionRoll,
   ProductionRollId,
+  ProductionFieldNodeId,
   ProductionImageNodeId,
+  ProductionLabelNodeId,
   ProductionTextNodeId,
   ProductionShot,
   Prop,
@@ -65,13 +73,24 @@ import {
   buildSceneFlow,
   flowInputKindForNodeId,
   resolveRollReferences,
+  rollDisplayName,
   shotIdForReferenceHandle,
   type FlowNodeKind,
 } from '../production/flow-model.js'
+import {
+  createProductionNodeClipboard,
+  duplicateProductionNodeClipboard,
+  pasteProductionNodeClipboard,
+  productionNodeCopyable,
+  productionNodeRenameable,
+  type ProductionNodeClipboard,
+} from '../production/node-clipboard.js'
 import { findCardPosition, productionCardSizes, type CanvasPoint } from '../production/card-placement.js'
 import { addProductionMedia } from '../production/production-media.js'
 import { useArtStyles } from '../production/art-styles.js'
 import {
+  patchProductionImageNode,
+  productionImageDefaultName,
   productionImageNextDefaultName,
   setProductionImageReferenceNode,
 } from '../production/image-nodes.js'
@@ -79,7 +98,7 @@ import {
   setProductionShootExcludedNode,
   setProductionShootReferenceNode,
 } from '../production/shoot-references.js'
-import { setProductionTextReferenceNode } from '../production/text-nodes.js'
+import { patchProductionTextNode, setProductionTextReferenceNode } from '../production/text-nodes.js'
 import {
   ProductionFlowContext,
   type ProductionFlowContextValue,
@@ -88,7 +107,9 @@ import {
 } from '../production/flow-context.js'
 import {
   CharacterFlowNode,
+  FieldFlowNode,
   ImageFlowNode,
+  LabelFlowNode,
   SetFlowNode,
   PropFlowNode,
   RollFlowNode,
@@ -109,18 +130,74 @@ import { StageFlowNode, VideoFlowNode } from '../production/ProductionAssetNodes
 import { ProductionStagePicker } from '../production/ProductionStagePicker.js'
 import { RollStrip, type RollOrderHistory } from '../production/RollStrip.js'
 import { SceneRail, type SceneRailItem } from '../production/SceneRail.js'
+import { SceneNameDialog } from '../stage/SceneNameDialog.js'
 import {
   CanvasContextMenu,
   type CanvasMenuEntry,
 } from '../production/CanvasContextMenu.js'
 import { rollShootSettings } from '../production/reference-config.js'
 import { sameProductionPosition, type ProductionPosition } from '../production/position.js'
+import { labelFlowNodeId, patchProductionLabelNode } from '../production/label-nodes.js'
+import {
+  assignNodeToField,
+  detachNodeFromFields,
+  fieldContainingBox,
+  fieldFlowNodeId,
+  isProductionFieldMemberKind,
+  patchProductionFieldNode,
+  positionedProductionFields,
+  shiftFieldMemberPositions,
+} from '../production/field-nodes.js'
 
 type CanvasMenuState =
   | { kind: 'pane'; x: number; y: number; flowX: number; flowY: number }
-  | { kind: 'node'; x: number; y: number; nodeId: string }
+  | { kind: 'node'; x: number; y: number; flowX: number; flowY: number; nodeId: string }
   | { kind: 'edge'; x: number; y: number; edgeId: string }
-  | { kind: 'selection'; x: number; y: number }
+  | { kind: 'selection'; x: number; y: number; flowX: number; flowY: number }
+
+type RenameNodeState =
+  | {
+      rollId: ProductionRollId
+      kind: 'image'
+      nodeId: ProductionImageNodeId
+      nameLabel: string
+      initialName: string
+    }
+  | {
+      rollId: ProductionRollId
+      kind: 'text'
+      nodeId: ProductionTextNodeId
+      nameLabel: string
+      initialName: string
+    }
+  | {
+      rollId: ProductionRollId
+      kind: 'video'
+      nodeId: string
+      nameLabel: string
+      initialName: string
+    }
+  | {
+      rollId: ProductionRollId
+      kind: 'label'
+      nodeId: ProductionLabelNodeId
+      nameLabel: string
+      initialName: string
+    }
+  | {
+      rollId: ProductionRollId
+      kind: 'field'
+      nodeId: ProductionFieldNodeId
+      nameLabel: string
+      initialName: string
+    }
+  | {
+      rollId: ProductionRollId
+      kind: 'roll'
+      nodeId: 'roll'
+      nameLabel: string
+      initialName: string
+    }
 
 type EntityPickerState = {
   kind: ProductionEntityKind
@@ -204,6 +281,36 @@ function RevealCanvasCard({ nodeId, force, onRevealed }: {
 const isDeletableFlowNode = (node: Node): boolean =>
   node.type !== 'roll' && node.type !== 'shoot' && node.deletable !== false
 
+function absoluteNodePositions(nodes: readonly Node[]): Map<string, CanvasPoint> {
+  const byId = new Map(nodes.map((node) => [node.id, node]))
+  const resolved = new Map<string, CanvasPoint>()
+  const resolve = (node: Node, seen: globalThis.Set<string>): CanvasPoint => {
+    const cached = resolved.get(node.id)
+    if (cached) return cached
+    if (!node.parentId || seen.has(node.id)) {
+      const position = { x: node.position.x, y: node.position.y }
+      resolved.set(node.id, position)
+      return position
+    }
+    const parent = byId.get(node.parentId)
+    if (!parent) {
+      const position = { x: node.position.x, y: node.position.y }
+      resolved.set(node.id, position)
+      return position
+    }
+    seen.add(node.id)
+    const parentPosition = resolve(parent, seen)
+    const position = {
+      x: parentPosition.x + node.position.x,
+      y: parentPosition.y + node.position.y,
+    }
+    resolved.set(node.id, position)
+    return position
+  }
+  for (const node of nodes) resolve(node, new globalThis.Set<string>())
+  return resolved
+}
+
 const isEditableTarget = (target: EventTarget | null): boolean =>
   target instanceof HTMLElement &&
   target.closest('input, textarea, select, [contenteditable="true"]') !== null
@@ -218,6 +325,8 @@ const nodeTypes: NodeTypes = {
   prop: PropFlowNode,
   image: ImageFlowNode,
   text: TextFlowNode,
+  label: LabelFlowNode,
+  field: FieldFlowNode,
   stage: StageFlowNode,
   video: VideoFlowNode,
   shoot: ShootFlowNode,
@@ -566,6 +675,8 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
       added: addedEntities,
       imageNodes: selectedRoll.imageNodes,
       textNodes: selectedRoll.textNodes,
+      labelNodes: selectedRoll.labelNodes,
+      fieldNodes: selectedRoll.fieldNodes,
       stageNodes: selectedRoll.stageNodes,
       videoNodes: selectedRoll.videoNodes,
       shootReferenceNodeIds: selectedRoll.shootReferenceNodeIds,
@@ -580,34 +691,48 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
     })
   }, [currentInput, selectedRoll, selectedShots, currentProps, addedEntities])
 
-  const modelNodes = useMemo<Node[]>(() =>
-    flow.nodes.map((node) => ({
-      id: node.id,
-      type: node.kind,
-      position: { x: node.x, y: node.y },
-      deletable: node.kind !== 'roll' && node.kind !== 'shoot',
-      connectable:
-        node.kind === 'image' ||
-        node.kind === 'text' ||
-        node.kind === 'character' ||
-        node.kind === 'set' ||
-        node.kind === 'prop' ||
-        node.kind === 'roll' ||
-        node.kind === 'shoot',
-      data:
-        node.kind === 'set'
-          ? { setId: node.id.slice('set:'.length) }
-          : node.kind === 'character'
-            ? { characterId: node.character!.id }
-            : node.kind === 'prop'
-              ? { propId: node.prop!.id }
-              : node.kind === 'image'
-                ? { nodeId: node.image!.id }
-                : node.kind === 'text'
-                  ? { nodeId: node.text!.id }
-                  : {},
-    })),
-  [flow.nodes])
+  const modelNodes = useMemo<Node[]>(() => {
+    const byId = new Map(flow.nodes.map((node) => [node.id, node]))
+    return flow.nodes.map((node) => {
+      const parent = node.parentId ? byId.get(node.parentId) : undefined
+      return {
+        id: node.id,
+        type: node.kind,
+        position: parent
+          ? { x: node.x - parent.x, y: node.y - parent.y }
+          : { x: node.x, y: node.y },
+        ...(node.parentId ? { parentId: node.parentId } : {}),
+        ...(node.kind === 'field'
+          ? { width: node.field!.width, height: node.field!.height }
+          : {}),
+        deletable: node.kind !== 'roll' && node.kind !== 'shoot',
+        connectable:
+          node.kind === 'image' ||
+          node.kind === 'text' ||
+          node.kind === 'character' ||
+          node.kind === 'set' ||
+          node.kind === 'prop' ||
+          node.kind === 'roll' ||
+          node.kind === 'shoot',
+        data:
+          node.kind === 'set'
+            ? { setId: node.id.slice('set:'.length) }
+            : node.kind === 'character'
+              ? { characterId: node.character!.id }
+              : node.kind === 'prop'
+                ? { propId: node.prop!.id }
+                : node.kind === 'image'
+                  ? { nodeId: node.image!.id }
+                  : node.kind === 'text'
+                    ? { nodeId: node.text!.id }
+                    : node.kind === 'label'
+                      ? { nodeId: node.label!.id }
+                      : node.kind === 'field'
+                        ? { fieldId: node.field!.id }
+                        : {},
+      }
+    })
+  }, [flow.nodes])
   const [previousModel, setPreviousModel] = useState({ rollId: selectedRollId, nodes: modelNodes })
   const [rfNodes, setRfNodes] = useState(modelNodes)
   // 在提交前同步节点与连线，切卷时用新模型初始化 React Flow。
@@ -619,14 +744,30 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
       return modelNodes.map((node) => {
         const existing = previousById.get(node.id)
         if (!existing || existing.type !== node.type) return node
-        // 同类节点的数据由 ID 决定，沿用 React Flow 的尺寸和交互状态。
+        // 沿用 React Flow 的测量尺寸和交互状态，同时接收模型层的位置、父级与尺寸变更。
         const position = existing.dragging ? existing.position : node.position
-        if (position.x === existing.position.x && position.y === existing.position.y) return existing
-        return { ...existing, position }
+        const sameData =
+          Object.keys(existing.data).length === Object.keys(node.data).length &&
+          Object.entries(node.data).every(([key, value]) => Object.is(existing.data[key], value))
+        const unchanged =
+          position.x === existing.position.x &&
+          position.y === existing.position.y &&
+          existing.parentId === node.parentId &&
+          existing.width === node.width &&
+          existing.height === node.height &&
+          existing.connectable === node.connectable &&
+          existing.deletable === node.deletable &&
+          sameData
+        if (unchanged) return existing
+        const { parentId: _existingParentId, ...existingRest } = existing
+        return { ...existingRest, ...node, position }
       })
     })
   }
   const [contextMenu, setContextMenu] = useState<CanvasMenuState | null>(null)
+  const [nodeClipboard, setNodeClipboard] = useState<ProductionNodeClipboard | null>(null)
+  const [renameTarget, setRenameTarget] = useState<RenameNodeState | null>(null)
+  const [pendingSelection, setPendingSelection] = useState<string[] | null>(null)
   const [entityPicker, setEntityPicker] = useState<EntityPickerState | null>(null)
   const [stagePicker, setStagePicker] = useState<{ rollId: string; position?: { x: number; y: number } } | null>(null)
   const [nodeReveal, setNodeReveal] = useState<{ rollId: string; nodeId: string; force: boolean } | null>(null)
@@ -730,10 +871,13 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
       x: canvas.right - CANVAS_INSERT_MARGIN,
       y: canvas.bottom - CANVAS_TOOLBAR_CLEARANCE,
     })
-    const obstacles = instance.getNodes().filter((node) => !node.hidden).map((node) => {
+    const currentNodes = instance.getNodes()
+    const absolutePositions = absoluteNodePositions(currentNodes)
+    const obstacles = currentNodes.filter((node) => !node.hidden).map((node) => {
       const size = productionCardSizes[node.type as FlowNodeKind] ?? productionCardSizes.image
+      const position = absolutePositions.get(node.id) ?? node.position
       return {
-        ...node.position,
+        ...position,
         width: node.measured?.width ?? size.width,
         height: node.measured?.height ?? size.height,
       }
@@ -759,6 +903,22 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
   }, [])
   const clearNodeReveal = useCallback(() => setNodeReveal(null), [])
   const selectedNodes = useMemo(() => rfNodes.filter((node) => node.selected), [rfNodes])
+  const selectedNodesRef = useRef(selectedNodes)
+  useLayoutEffect(() => {
+    selectedNodesRef.current = selectedNodes
+  }, [selectedNodes])
+  useEffect(() => {
+    if (pendingSelection === null) return
+    const available = new Set(rfNodes.map((node) => node.id))
+    if (!pendingSelection.some((id) => available.has(id))) return
+    const selected = new Set(pendingSelection)
+    setRfNodes((nodes) =>
+      nodes.map((node) =>
+        node.selected === selected.has(node.id) ? node : { ...node, selected: selected.has(node.id) },
+      ),
+    )
+    setPendingSelection(null)
+  }, [pendingSelection, rfNodes])
   const selectAllNodes = useCallback(() => {
     setRfNodes((nodes) =>
       nodes.map((node) => (node.selected === true ? node : { ...node, selected: true })),
@@ -772,6 +932,182 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
   const fitCanvas = useCallback(() => {
     flowInstanceRef.current?.fitView({ padding: 0.16, duration: 220 })
   }, [])
+  const copyNodes = useCallback((nodes: readonly Node[]) => {
+    if (!activeRollId) return false
+    const roll = session.getProductionRoll(activeRollId)
+    if (!roll) return false
+    const positions = absoluteNodePositions(rfNodes)
+    const clipboard = createProductionNodeClipboard(
+      roll,
+      nodes
+        .filter((node) => productionNodeCopyable(node.type as FlowNodeKind))
+        .map((node) => ({
+          id: node.id,
+          position: positions.get(node.id) ?? node.position,
+        })),
+      Object.fromEntries(positions),
+    )
+    if (!clipboard) return false
+    setNodeClipboard(clipboard)
+    return true
+  }, [activeRollId, rfNodes, session])
+  const pasteAnchor = useCallback((clipboard: ProductionNodeClipboard): CanvasPoint => {
+    const instance = flowInstanceRef.current
+    const canvas = flowContainerRef.current?.getBoundingClientRect()
+    if (instance && canvas) {
+      const pointer = nearbyPointer.current
+      const inside = pointer.x >= canvas.left && pointer.x <= canvas.right &&
+        pointer.y >= canvas.top && pointer.y <= canvas.bottom
+      if (inside) return instance.screenToFlowPosition(pointer)
+      if (clipboard.sourceRollId === activeRollId) {
+        return { x: clipboard.origin.x + 24, y: clipboard.origin.y + 24 }
+      }
+      const center = instance.screenToFlowPosition({
+        x: canvas.left + canvas.width / 2,
+        y: canvas.top + canvas.height / 2,
+      })
+      return { x: center.x - 120, y: center.y - 80 }
+    }
+    return { x: clipboard.origin.x + 24, y: clipboard.origin.y + 24 }
+  }, [activeRollId])
+  const pasteNodes = useCallback((anchor?: CanvasPoint) => {
+    if (!activeRollId || !nodeClipboard) return false
+    const roll = session.getProductionRoll(activeRollId)
+    if (!roll) return false
+    const result = pasteProductionNodeClipboard(roll, nodeClipboard, anchor ?? pasteAnchor(nodeClipboard))
+    if (!result) return false
+    session.upsertProductionRoll(result.roll)
+    setPendingSelection(result.nodeIds)
+    return true
+  }, [activeRollId, nodeClipboard, pasteAnchor, session])
+  const duplicateNodes = useCallback((nodes: readonly Node[]) => {
+    if (!activeRollId) return false
+    const roll = session.getProductionRoll(activeRollId)
+    if (!roll) return false
+    const positions = absoluteNodePositions(rfNodes)
+    const result = duplicateProductionNodeClipboard(
+      roll,
+      nodes
+        .filter((node) => productionNodeCopyable(node.type as FlowNodeKind))
+        .map((node) => ({
+          id: node.id,
+          position: positions.get(node.id) ?? node.position,
+        })),
+      32,
+      Object.fromEntries(positions),
+    )
+    if (!result) return false
+    session.upsertProductionRoll(result.roll)
+    setPendingSelection(result.nodeIds)
+    return true
+  }, [activeRollId, rfNodes, session])
+  const openRenameNode = useCallback((node: Node) => {
+    if (!activeRollId || !currentRollModel) return false
+    const roll = session.getProductionRoll(activeRollId)
+    if (!roll) return false
+    const kind = node.type as FlowNodeKind
+    if (!productionNodeRenameable(kind)) return false
+    if (kind === 'image') {
+      const entry = roll.imageNodes?.find((item) => `image:${item.id}` === node.id)
+      if (!entry) return false
+      const defaultLabel = productionImageDefaultName(roll.imageNodes ?? [], entry.id)
+      setRenameTarget({
+        rollId: activeRollId,
+        kind,
+        nodeId: entry.id as ProductionImageNodeId,
+        nameLabel: t('production.nodes.imageName'),
+        initialName: entry.name?.trim() || (defaultLabel ? t(defaultLabel.key, defaultLabel.params) : ''),
+      })
+    } else if (kind === 'text') {
+      const ordered = [...(roll.textNodes ?? [])].sort((left, right) =>
+        left.createdAt - right.createdAt || left.id.localeCompare(right.id))
+      const index = ordered.findIndex((item) => `text:${item.id}` === node.id)
+      const entry = ordered[index]
+      if (!entry) return false
+      setRenameTarget({
+        rollId: activeRollId,
+        kind,
+        nodeId: entry.id as ProductionTextNodeId,
+        nameLabel: t('production.nodes.textName'),
+        initialName: entry.name?.trim() || t('production.textDefaultName', { index: index + 1 }),
+      })
+    } else if (kind === 'video') {
+      const entry = roll.videoNodes?.find((item) => `video:${item.id}` === node.id)
+      if (!entry) return false
+      setRenameTarget({
+        rollId: activeRollId,
+        kind,
+        nodeId: entry.id,
+        nameLabel: t('production.nodes.videoName'),
+        initialName: entry.name,
+      })
+    } else if (kind === 'label') {
+      const entry = roll.labelNodes?.find((item) => labelFlowNodeId(item.id) === node.id)
+      if (!entry) return false
+      setRenameTarget({
+        rollId: activeRollId,
+        kind,
+        nodeId: entry.id,
+        nameLabel: t('production.nodes.labelText'),
+        initialName: entry.text,
+      })
+    } else if (kind === 'field') {
+      const entry = roll.fieldNodes?.find((item) => fieldFlowNodeId(item.id) === node.id)
+      if (!entry) return false
+      setRenameTarget({
+        rollId: activeRollId,
+        kind,
+        nodeId: entry.id,
+        nameLabel: t('production.nodes.fieldName'),
+        initialName: entry.name?.trim() || t('production.canvas.fieldDefaultName'),
+      })
+    } else {
+      const display = rollDisplayName(roll, currentRollModel.index)
+      setRenameTarget({
+        rollId: activeRollId,
+        kind: 'roll',
+        nodeId: 'roll',
+        nameLabel: t('production.roll.nameInput'),
+        initialName: t(display.key, display.params),
+      })
+    }
+    setContextMenu(null)
+    return true
+  }, [activeRollId, currentRollModel, session, t])
+  const commitRename = useCallback(async (name: string) => {
+    if (!renameTarget) return
+    const roll = session.getProductionRoll(renameTarget.rollId)
+    if (!roll) return
+    if (renameTarget.kind === 'image') {
+      const next = patchProductionImageNode(roll, renameTarget.nodeId, { name })
+      if (next) session.upsertProductionRoll(next)
+      return
+    }
+    if (renameTarget.kind === 'text') {
+      const next = patchProductionTextNode(roll, renameTarget.nodeId, { name })
+      if (next) session.upsertProductionRoll(next)
+      return
+    }
+    if (renameTarget.kind === 'video') {
+      session.upsertProductionRoll({
+        ...roll,
+        videoNodes: (roll.videoNodes ?? []).map((node) =>
+          node.id === renameTarget.nodeId ? { ...node, name } : node),
+      })
+      return
+    }
+    if (renameTarget.kind === 'label') {
+      const next = patchProductionLabelNode(roll, renameTarget.nodeId, { text: name })
+      if (next) session.upsertProductionRoll(next)
+      return
+    }
+    if (renameTarget.kind === 'field') {
+      const next = patchProductionFieldNode(roll, renameTarget.nodeId, { name })
+      if (next) session.upsertProductionRoll(next)
+      return
+    }
+    session.upsertProductionRoll({ ...roll, name })
+  }, [renameTarget, session])
 
   const updateNearbyNode = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
@@ -845,18 +1181,66 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
       if (!currentRollModel) return
       const latest = session.getProductionRoll(currentRollModel.roll.id)
       if (!latest) return
-      // 框选后拖动会一次移动整组节点；React Flow 把本次实际拖动的节点
-      // 作为第三个参数传入，全部落盘，避免只有被按住的那张卡记住位置。
+      // React Flow 的子节点坐标相对父 Field，落盘统一换算为画布绝对坐标。
+      const absolute = new Map(flow.nodes.map((node) => [
+        node.id,
+        { x: node.x, y: node.y },
+      ]))
+      const draggedFields = draggedNodes.filter((node) => node.type === 'field')
+      const fieldsById = new Map(
+        (latest.fieldNodes ?? []).map((field) => [fieldFlowNodeId(field.id), field]),
+      )
       const nodePositions = { ...(latest.nodePositions ?? {}) }
-      for (const node of draggedNodes) {
-        nodePositions[node.id] = { x: node.position.x, y: node.position.y }
+      for (const node of draggedFields) {
+        const field = fieldsById.get(node.id)
+        if (!field) continue
+        const previous = absolute.get(node.id) ?? node.position
+        const position = { x: node.position.x, y: node.position.y }
+        const delta = { x: position.x - previous.x, y: position.y - previous.y }
+        absolute.set(node.id, position)
+        nodePositions[node.id] = position
+        const shifted = shiftFieldMemberPositions(
+          Object.fromEntries(absolute),
+          field,
+          delta,
+        )
+        for (const childId of field.nodeIds ?? []) {
+          const childPosition = shifted[childId]
+          if (!childPosition) continue
+          absolute.set(childId, childPosition)
+          nodePositions[childId] = childPosition
+        }
       }
-      session.upsertProductionRoll({
+      for (const node of draggedNodes) {
+        if (node.type === 'field') continue
+        const parent = node.parentId ? absolute.get(node.parentId) : undefined
+        const position = parent
+          ? { x: parent.x + node.position.x, y: parent.y + node.position.y }
+          : { x: node.position.x, y: node.position.y }
+        absolute.set(node.id, position)
+        nodePositions[node.id] = position
+      }
+      let next: ProductionRoll = {
         ...latest,
         nodePositions,
-      })
+      }
+      const fields = positionedProductionFields(next, Object.fromEntries(absolute))
+      const now = Date.now()
+      for (const node of draggedNodes) {
+        const kind = node.type as FlowNodeKind
+        if (!isProductionFieldMemberKind(kind)) continue
+        const position = absolute.get(node.id)
+        if (!position) continue
+        const size =
+          node.measured?.width !== undefined && node.measured.height !== undefined
+            ? { width: node.measured.width, height: node.measured.height }
+            : productionCardSizes[kind] ?? productionCardSizes.image
+        const target = fieldContainingBox(fields, { ...position, ...size })
+        next = assignNodeToField(next, node.id, target?.field.id ?? null, now)
+      }
+      session.upsertProductionRoll(next)
     },
-    [currentRollModel, session],
+    [currentRollModel, flow.nodes, session],
   )
 
   const setShotReferenceConnection = useCallback(
@@ -1037,16 +1421,46 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
       if (!currentRollModel) return
       const latest = session.getProductionRoll(currentRollModel.roll.id)
       if (!latest) return
+      if (nodeId.startsWith('field:')) {
+        const field = latest.fieldNodes?.find((item) => fieldFlowNodeId(item.id) === nodeId)
+        const nodePositions = { ...(latest.nodePositions ?? {}) }
+        const absolute = absoluteNodePositions(rfNodes)
+        for (const childId of field?.nodeIds ?? []) {
+          if (!nodePositions[childId]) {
+            const position = absolute.get(childId)
+            if (position) nodePositions[childId] = position
+          }
+        }
+        delete nodePositions[nodeId]
+        session.upsertProductionRoll({
+          ...latest,
+          fieldNodes: (latest.fieldNodes ?? []).filter((item) => fieldFlowNodeId(item.id) !== nodeId),
+          nodePositions,
+        })
+        return
+      }
+      if (nodeId.startsWith('label:')) {
+        const nodePositions = { ...(latest.nodePositions ?? {}) }
+        delete nodePositions[nodeId]
+        session.upsertProductionRoll(detachNodeFromFields({
+          ...latest,
+          labelNodes: (latest.labelNodes ?? []).filter(
+            (item) => labelFlowNodeId(item.id) !== nodeId,
+          ),
+          nodePositions,
+        }, nodeId))
+        return
+      }
       if (nodeId.startsWith('stage:') || nodeId.startsWith('video:')) {
         const nodePositions = { ...(latest.nodePositions ?? {}) }
         delete nodePositions[nodeId]
-        session.upsertProductionRoll({
+        session.upsertProductionRoll(detachNodeFromFields({
           ...latest,
           nodePositions,
           ...(nodeId.startsWith('stage:')
             ? { stageNodes: (latest.stageNodes ?? []).filter((node) => `stage:${node.id}` !== nodeId) }
             : { videoNodes: (latest.videoNodes ?? []).filter((node) => `video:${node.id}` !== nodeId) }),
-        })
+        }, nodeId))
         return
       }
       if (nodeId.startsWith('image:') || nodeId.startsWith('text:')) {
@@ -1084,7 +1498,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
                 }
               : node,
           )
-        session.upsertProductionRoll({
+        session.upsertProductionRoll(detachNodeFromFields({
           ...latest,
           imageNodes,
           textNodes,
@@ -1103,11 +1517,11 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
                 ),
               }
             : {}),
-        })
+        }, nodeId))
         return
       }
       if (latest.hiddenNodeIds?.includes(nodeId)) return
-      session.upsertProductionRoll({
+      session.upsertProductionRoll(detachNodeFromFields({
         ...latest,
         hiddenNodeIds: [...(latest.hiddenNodeIds ?? []), nodeId],
         ...(latest.shootExcludedNodeIds !== undefined
@@ -1117,9 +1531,9 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
               ),
             }
           : {}),
-      })
+      }, nodeId))
     },
-    [currentRollModel, session, setShotReferenceConnection],
+    [currentRollModel, rfNodes, session, setShotReferenceConnection],
   )
 
   // 工具条添加节点:写入当前卷 addedNodeIds;若卡片此前被隐藏则一并恢复。
@@ -1184,6 +1598,63 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
       if (!position) revealNode(latest.id, nodeId)
     },
     [currentRollModel, positionInViewport, revealNode, session, t],
+  )
+
+  const addLabelNodeAt = useCallback(
+    (position?: CanvasPoint) => {
+      if (!currentRollModel) return
+      const latest = session.getProductionRoll(currentRollModel.roll.id)
+      if (!latest) return
+      const now = Date.now()
+      const id = createId('plabel') as ProductionLabelNodeId
+      const nodeId = labelFlowNodeId(id)
+      const destination = position ?? positionInViewport('label', latest.id)
+      session.upsertProductionRoll({
+        ...latest,
+        labelNodes: [
+          ...(latest.labelNodes ?? []),
+          { id, text: '', createdAt: now, updatedAt: now },
+        ],
+        ...(destination
+          ? { nodePositions: { ...latest.nodePositions, [nodeId]: destination } }
+          : {}),
+      })
+      setPendingSelection([nodeId])
+      if (!position) revealNode(latest.id, nodeId)
+    },
+    [currentRollModel, positionInViewport, revealNode, session],
+  )
+
+  const addFieldNodeAt = useCallback(
+    (position?: CanvasPoint) => {
+      if (!currentRollModel) return
+      const latest = session.getProductionRoll(currentRollModel.roll.id)
+      if (!latest) return
+      const now = Date.now()
+      const id = createId('pfield') as ProductionFieldNodeId
+      const nodeId = fieldFlowNodeId(id)
+      const destination = position ?? positionInViewport('field', latest.id)
+      session.upsertProductionRoll({
+        ...latest,
+        fieldNodes: [
+          ...(latest.fieldNodes ?? []),
+          {
+            id,
+            width: productionCardSizes.field.width,
+            height: productionCardSizes.field.height,
+            color: 'neutral',
+            createdAt: now,
+            updatedAt: now,
+          },
+        ],
+        ...(destination
+          ? { nodePositions: { ...latest.nodePositions, [nodeId]: destination } }
+          : {}),
+      })
+      setPendingSelection([nodeId])
+      if (!position) revealNode(latest.id, nodeId)
+    },
+    [currentRollModel, positionInViewport, revealNode, session],
   )
 
   const addImageNodeAt = useCallback(
@@ -1274,7 +1745,18 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
         })),
       )
     }
-    setContextMenu({ kind: 'node', x: event.clientX, y: event.clientY, nodeId: node.id })
+    const flowPosition = flowInstanceRef.current?.screenToFlowPosition({
+      x: event.clientX,
+      y: event.clientY,
+    }) ?? { x: 0, y: 0 }
+    setContextMenu({
+      kind: 'node',
+      x: event.clientX,
+      y: event.clientY,
+      flowX: flowPosition.x,
+      flowY: flowPosition.y,
+      nodeId: node.id,
+    })
   }, [])
 
   const onEdgeContextMenu = useCallback((event: React.MouseEvent, edge: Edge) => {
@@ -1288,7 +1770,17 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
     event.preventDefault()
     event.stopPropagation()
     setEntityPicker(null)
-    setContextMenu({ kind: 'selection', x: event.clientX, y: event.clientY })
+    const flowPosition = flowInstanceRef.current?.screenToFlowPosition({
+      x: event.clientX,
+      y: event.clientY,
+    }) ?? { x: 0, y: 0 }
+    setContextMenu({
+      kind: 'selection',
+      x: event.clientX,
+      y: event.clientY,
+      flowX: flowPosition.x,
+      flowY: flowPosition.y,
+    })
   }, [])
 
   const onPaneContextMenu = useCallback((event: React.MouseEvent | MouseEvent) => {
@@ -1321,6 +1813,7 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
       if (
         inpaintNodeId !== null ||
         imageEditorNodeId !== null ||
+        renameTarget !== null ||
         isEditableTarget(event.target)
       ) {
         return
@@ -1336,35 +1829,100 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
         fitCanvas()
         return
       }
+      if (event.key === 'Escape') {
+        setContextMenu(null)
+        setEntityPicker(null)
+        clearNodeSelection()
+        return
+      }
+      if (contextMenu !== null || entityPicker !== null || stagePicker !== null) return
+      const modifier = event.metaKey || event.ctrlKey
+      if (event.shiftKey && !modifier && !event.altKey) {
+        if (event.code === 'KeyA') {
+          event.preventDefault()
+          addLabelNodeAt()
+          return
+        }
+        if (event.code === 'Digit9') {
+          event.preventDefault()
+          addFieldNodeAt()
+          return
+        }
+      }
+      if (modifier && !event.altKey) {
+        const key = event.key.toLowerCase()
+        const selected = selectedNodesRef.current
+        if (key === 'c') {
+          if (window.getSelection()?.toString()) return
+          if (copyNodes(selected)) event.preventDefault()
+          return
+        }
+        if (key === 'v') {
+          if (!nodeClipboard) return
+          if (selected.length === 1 && selected[0]?.type === 'shoot') return
+          const uploadSelected = currentRollModel?.roll.imageNodes?.some(
+            (node) => node.kind === 'upload' && selected.some((item) => item.id === `image:${node.id}`),
+          ) ?? false
+          if (uploadSelected) return
+          if (pasteNodes()) event.preventDefault()
+          return
+        }
+        if (key === 'd') {
+          if (duplicateNodes(selected)) event.preventDefault()
+          return
+        }
+        if (key === 'e' && selected.length === 1) {
+          if (openRenameNode(selected[0]!)) event.preventDefault()
+          return
+        }
+      }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a') {
         event.preventDefault()
         selectAllNodes()
         setContextMenu(null)
         return
       }
-      if (event.key === 'Escape') {
-        setContextMenu(null)
-        setEntityPicker(null)
-        clearNodeSelection()
-      }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [clearNodeSelection, fitCanvas, imageEditorNodeId, inpaintNodeId, selectAllNodes])
+  }, [
+    clearNodeSelection,
+    contextMenu,
+    copyNodes,
+    currentRollModel,
+    addFieldNodeAt,
+    addLabelNodeAt,
+    duplicateNodes,
+    entityPicker,
+    fitCanvas,
+    imageEditorNodeId,
+    inpaintNodeId,
+    nodeClipboard,
+    openRenameNode,
+    pasteNodes,
+    renameTarget,
+    selectAllNodes,
+    stagePicker,
+  ])
 
   const menuEntries = useMemo<CanvasMenuEntry[]>(() => {
     if (!contextMenu) return []
     const deleteShortcut = isMacPlatform() ? '⌫' : 'Del'
     const selectAllShortcut = isMacPlatform() ? '⌘A' : 'Ctrl+A'
+    const copyShortcut = isMacPlatform() ? '⌘C' : 'Ctrl+C'
+    const pasteShortcut = isMacPlatform() ? '⌘V' : 'Ctrl+V'
+    const duplicateShortcut = isMacPlatform() ? '⌘D' : 'Ctrl+D'
+    const renameShortcut = isMacPlatform() ? '⌘E' : 'Ctrl+E'
     const selectedCount = selectedNodes.length
+    const deletableSelected = selectedNodes.filter(isDeletableFlowNode)
     const deleteSelectionEntry: CanvasMenuEntry = {
       type: 'item',
       key: 'delete-selection',
-      label: t('production.canvas.deleteSelection', { count: selectedCount }),
+      label: t('production.canvas.deleteSelection', { count: deletableSelected.length }),
       icon: <Trash2 />,
       shortcut: deleteShortcut,
       destructive: true,
-      onSelect: () => deleteFlowNodes(selectedNodes),
+      onSelect: () => deleteFlowNodes(deletableSelected),
     }
     const viewEntries: CanvasMenuEntry[] = [
       {
@@ -1462,8 +2020,34 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
           icon: <ImageSquare />,
           onSelect: () => addImageNodeAt({ x: contextMenu.flowX, y: contextMenu.flowY }),
         },
+        {
+          type: 'item',
+          key: 'add-label',
+          label: t('production.canvas.addLabel'),
+          icon: <TextAa />,
+          onSelect: () => addLabelNodeAt({ x: contextMenu.flowX, y: contextMenu.flowY }),
+        },
+        {
+          type: 'item',
+          key: 'add-field',
+          label: t('production.canvas.addField'),
+          icon: <FrameCorners />,
+          onSelect: () => addFieldNodeAt({ x: contextMenu.flowX, y: contextMenu.flowY }),
+        },
+        ...(nodeClipboard !== null
+          ? [
+              {
+                type: 'item' as const,
+                key: 'paste',
+                label: t('production.canvas.paste'),
+                icon: <ClipboardText />,
+                shortcut: pasteShortcut,
+                onSelect: () => pasteNodes({ x: contextMenu.flowX, y: contextMenu.flowY }),
+              },
+            ]
+          : []),
         ...viewEntries,
-        ...(selectedCount > 0 ? [deleteSelectionEntry] : []),
+        ...(deletableSelected.length > 0 ? [deleteSelectionEntry] : []),
       ]
     }
 
@@ -1486,40 +2070,122 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
       ]
     }
 
-    if (contextMenu.kind === 'selection' || selectedCount > 1) {
-      return [...viewEntries, deleteSelectionEntry]
-    }
+    const menuNodes =
+      contextMenu.kind === 'node' && selectedCount <= 1
+        ? rfNodes.filter((item) => item.id === contextMenu.nodeId)
+        : selectedNodes
+    if (menuNodes.length === 0) return viewEntries
+    const singleNode = menuNodes.length === 1 ? menuNodes[0]! : null
+    const targetKind = singleNode ? (singleNode.type as FlowNodeKind) : null
+    const shootTarget = targetKind === 'shoot'
+    const copyableNodes = menuNodes.filter((item) =>
+      productionNodeCopyable(item.type as FlowNodeKind))
+    const canCopy = !shootTarget && copyableNodes.length > 0
+    const canPaste = !shootTarget && nodeClipboard !== null
+    const canRename =
+      singleNode !== null && targetKind !== null && productionNodeRenameable(targetKind)
+    const nodeEntries: CanvasMenuEntry[] = [
+      ...(canCopy
+        ? [
+            {
+              type: 'item' as const,
+              key: 'copy',
+              label: t('production.canvas.copy'),
+              icon: <Copy />,
+              shortcut: copyShortcut,
+              onSelect: () => copyNodes(copyableNodes),
+            },
+          ]
+        : []),
+      ...(canPaste
+        ? [
+            {
+              type: 'item' as const,
+              key: 'paste',
+              label: t('production.canvas.paste'),
+              icon: <ClipboardText />,
+              shortcut: pasteShortcut,
+              onSelect: () => pasteNodes({ x: contextMenu.flowX, y: contextMenu.flowY }),
+            },
+          ]
+        : []),
+      ...(canCopy
+        ? [
+            {
+              type: 'item' as const,
+              key: 'duplicate',
+              label: t('production.canvas.duplicate'),
+              icon: <CopySimple />,
+              shortcut: duplicateShortcut,
+              onSelect: () => duplicateNodes(copyableNodes),
+            },
+          ]
+        : []),
+      ...(canRename
+        ? [
+            {
+              type: 'item' as const,
+              key: 'rename',
+              label: t('production.canvas.renameNode'),
+              icon: <PencilSimple />,
+              shortcut: renameShortcut,
+              onSelect: () => {
+                if (singleNode) openRenameNode(singleNode)
+              },
+            },
+          ]
+        : []),
+    ]
 
-    const node = rfNodes.find((item) => item.id === contextMenu.nodeId)
-    if (!node) return viewEntries
-    const deletable = isDeletableFlowNode(node)
+    if (singleNode === null) {
+      return [
+        ...nodeEntries,
+        ...viewEntries,
+        ...(deletableSelected.length > 0 ? [deleteSelectionEntry] : []),
+      ]
+    }
     return [
+      ...nodeEntries,
       ...viewEntries,
-      ...(deletable
+      ...(isDeletableFlowNode(singleNode)
         ? [
             {
               type: 'item' as const,
               key: 'delete-node',
               label:
-                node.type === 'image' || node.type === 'text' || node.type === 'stage' || node.type === 'video'
+                singleNode.type === 'image' ||
+                singleNode.type === 'text' ||
+                singleNode.type === 'stage' ||
+                singleNode.type === 'video'
                   ? t('production.canvas.deleteCard')
-                  : t('production.canvas.removeNode'),
+                  : singleNode.type === 'label'
+                    ? t('production.canvas.deleteLabel')
+                    : singleNode.type === 'field'
+                      ? t('production.canvas.removeField')
+                      : t('production.canvas.removeNode'),
               icon: <Trash2 />,
               shortcut: deleteShortcut,
               destructive: true,
-              onSelect: () => deleteFlowNodes([node]),
+              onSelect: () => deleteFlowNodes([singleNode]),
             },
           ]
         : []),
     ]
   }, [
     activeRollId,
+    addFieldNodeAt,
     addImageNodeAt,
+    addLabelNodeAt,
     addTextNodeAt,
     contextMenu,
+    copyNodes,
     deleteFlowNodes,
+    duplicateNodes,
     fitCanvas,
+    nodeClipboard,
     onEdgesDelete,
+    openRenameNode,
+    pasteNodes,
     rfEdges,
     rfNodes,
     selectAllNodes,
@@ -1753,6 +2419,21 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
                     onNodesChange={onNodesChange}
                     onNodeDragStop={onNodeDragStop}
                     onNodesDelete={onNodesDelete}
+                    onBeforeDelete={async ({ nodes, edges }) => {
+                      const deleting = new Set(nodes.map((node) => node.id))
+                      const removable = nodes.filter((node) =>
+                        node.selected === true ||
+                        !node.parentId ||
+                        !deleting.has(node.parentId),
+                      )
+                      const removableIds = new Set(removable.map((node) => node.id))
+                      return {
+                        nodes: removable,
+                        edges: edges.filter((edge) =>
+                          removableIds.has(edge.source) || removableIds.has(edge.target),
+                        ),
+                      }
+                    }}
                     onConnect={onConnect}
                     onConnectStart={() => {
                       setConnecting(true)
@@ -1807,6 +2488,8 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
                       onPickStage={() => setStagePicker({ rollId: currentRollModel.roll.id })}
                       onAddImage={() => addImageNodeAt()}
                       onAddText={() => addTextNodeAt()}
+                      onAddLabel={() => addLabelNodeAt()}
+                      onAddField={() => addFieldNodeAt()}
                       onUploadMedia={uploadToolbarMedia}
                       onImportMedia={(entryId, assetId, name) => importToolbarMedia(currentRollModel.roll.id, entryId, assetId, name)}
                     />
@@ -1824,6 +2507,17 @@ function ProductionWorkspace({ initialPosition }: { initialPosition: ProductionP
                       if (!open) setContextMenu(null)
                     }}
                   />
+                  {renameTarget && (
+                    <SceneNameDialog
+                      key={`${renameTarget.rollId}:${renameTarget.nodeId}`}
+                      title={t('production.canvas.renameNode')}
+                      nameLabel={renameTarget.nameLabel}
+                      initialName={renameTarget.initialName}
+                      submitLabel={t('common.save')}
+                      onClose={() => setRenameTarget(null)}
+                      onSubmit={commitRename}
+                    />
+                  )}
                   <EntityPickerMenu
                     picker={entityPicker}
                     onClose={() => setEntityPicker(null)}

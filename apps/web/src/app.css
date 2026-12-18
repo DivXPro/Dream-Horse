@@ -825,6 +825,120 @@ html[data-window-controls='custom'] body::before {
     var(--shadow-flow-card);
 }
 
+/* Field 分组容器:细描边 + 极淡填充,颜色由 Field 节点的 data-field-color 驱动。 */
+.dl-flow-field {
+  --field-color: #78716c;
+}
+
+.dark .dl-flow-field {
+  --field-color: #d6d3d1;
+}
+
+.dl-flow-field[data-field-color='cyan'] {
+  --field-color: #0891b2;
+}
+
+.dark .dl-flow-field[data-field-color='cyan'] {
+  --field-color: #67e8f9;
+}
+
+.dl-flow-field[data-field-color='lime'] {
+  --field-color: #65a30d;
+}
+
+.dark .dl-flow-field[data-field-color='lime'] {
+  --field-color: #bef264;
+}
+
+.dl-flow-field[data-field-color='purple'] {
+  --field-color: #7c3aed;
+}
+
+.dark .dl-flow-field[data-field-color='purple'] {
+  --field-color: #c4b5fd;
+}
+
+.dl-flow-field[data-field-color='orange'] {
+  --field-color: #ea580c;
+}
+
+.dark .dl-flow-field[data-field-color='orange'] {
+  --field-color: #fdba74;
+}
+
+.dl-flow-field[data-field-color='red'] {
+  --field-color: #dc2626;
+}
+
+.dark .dl-flow-field[data-field-color='red'] {
+  --field-color: #fca5a5;
+}
+
+.dl-flow-field[data-field-color='green'] {
+  --field-color: #16a34a;
+}
+
+.dark .dl-flow-field[data-field-color='green'] {
+  --field-color: #86efac;
+}
+
+.dl-flow-field[data-field-color='pink'] {
+  --field-color: #db2777;
+}
+
+.dark .dl-flow-field[data-field-color='pink'] {
+  --field-color: #f9a8d4;
+}
+
+.dl-flow-field[data-field-color='teal'] {
+  --field-color: #0d9488;
+}
+
+.dark .dl-flow-field[data-field-color='teal'] {
+  --field-color: #5eead4;
+}
+
+.dl-flow-field-surface {
+  border: 1.5px solid color-mix(in srgb, var(--field-color) 55%, transparent);
+  background: color-mix(in srgb, var(--field-color) 4%, transparent);
+  transition:
+    border-color 150ms ease-out,
+    background-color 150ms ease-out,
+    box-shadow 150ms ease-out;
+}
+
+.dl-flow-field:hover .dl-flow-field-surface,
+.react-flow__node.selected .dl-flow-field-surface {
+  border-color: color-mix(in srgb, var(--field-color) 82%, transparent);
+  background: color-mix(in srgb, var(--field-color) 6%, transparent);
+}
+
+.react-flow__node.selected .dl-flow-field-surface {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--field-color) 45%, transparent);
+}
+
+.dl-flow-field-title {
+  border: 1px solid color-mix(in srgb, var(--field-color) 38%, var(--border));
+  background: color-mix(in srgb, var(--field-color) 8%, var(--card));
+  box-shadow: 0 2px 8px -4px rgb(0 0 0 / 0.22);
+  transition:
+    border-color 150ms ease-out,
+    background-color 150ms ease-out;
+}
+
+.dl-flow-field:hover .dl-flow-field-title,
+.react-flow__node.selected .dl-flow-field-title {
+  border-color: color-mix(in srgb, var(--field-color) 65%, var(--border));
+}
+
+.dl-flow-field .react-flow__resize-control.handle {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  border: 1.5px solid var(--background);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.28);
+}
+
 .dl-interactive-canvas.react-flow {
   --interactive-play-route: #287a24;
   background-color: #f0f1ee;

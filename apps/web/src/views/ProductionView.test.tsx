@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { Group as KonvaGroup } from 'konva/lib/Group'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { ThemeProvider } from 'next-themes'
-import type { Node, OnNodesChange, Viewport } from '@xyflow/react'
+import type { Edge, Node, OnBeforeDelete, OnNodesChange, Viewport } from '@xyflow/react'
 import {
   createEpisode,
   createId,
@@ -17,7 +17,9 @@ import {
 import type {
   EntityStore,
   InteractiveProject,
+  ProductionFieldNode,
   ProductionImageNode,
+  ProductionLabelNode,
   ProductionRoll,
   ProductionShot,
   ProductionTextNode,
@@ -45,6 +47,7 @@ const xyflowMocks = vi.hoisted(() => ({
   canvasCommit: vi.fn<(nodes: Node[], onNodesChange?: OnNodesChange) => void>(),
   fitView: vi.fn(),
   zoomTo: vi.fn(),
+  dragNode: undefined as undefined | ((nodeId: string, position: { x: number; y: number }) => void),
 }))
 
 const konvaMocks = vi.hoisted(() => ({
@@ -149,6 +152,7 @@ vi.mock('@xyflow/react', async (importOriginal) => {
     edges,
     onNodeDragStop,
     onNodesDelete,
+    onBeforeDelete,
     onNodesChange,
     onInit,
     onConnect,
@@ -192,6 +196,7 @@ vi.mock('@xyflow/react', async (importOriginal) => {
     }[]
     onNodeDragStop?: (event: unknown, node: MockFlowNode, draggedNodes: MockFlowNode[]) => void
     onNodesDelete?: (nodes: MockFlowNode[]) => void
+    onBeforeDelete?: OnBeforeDelete<MockFlowNode, Edge>
     onNodesChange?: OnNodesChange
     onInit?: (instance: {
       screenToFlowPosition(position: { x: number; y: number }): { x: number; y: number }
@@ -238,6 +243,12 @@ vi.mock('@xyflow/react', async (importOriginal) => {
         fitView: xyflowMocks.fitView,
       })
     }, [onInit])
+    xyflowMocks.dragNode = (nodeId, position) => {
+      const node = nodes.find((item) => item.id === nodeId)
+      if (!node) return
+      const moved = { ...node, position }
+      onNodeDragStop?.(null, moved, [moved])
+    }
     const fakeContextMenuEvent = {
       clientX: 120,
       clientY: 80,
@@ -336,6 +347,25 @@ vi.mock('@xyflow/react', async (importOriginal) => {
           }}
         >
           拖动所选
+        </button>
+        <button
+          type="button"
+          data-testid="rf-delete-group-with-children"
+          onClick={async () => {
+            const parent = nodes.find((node) => node.type === 'field')
+            if (!parent) return
+            const candidates = nodes.filter(
+              (node) => node.id === parent.id || node.parentId === parent.id,
+            )
+            const result = await onBeforeDelete?.({ nodes: candidates, edges: [] })
+            if (result === false) return
+            const allowed = result === true || result === undefined
+              ? { nodes: candidates, edges: [] }
+              : result
+            onNodesDelete?.(allowed.nodes)
+          }}
+        >
+          删除含子节点的分组
         </button>
         {edges.map((edge) => (
           <div
@@ -519,6 +549,27 @@ vi.mock('@xyflow/react', async (importOriginal) => {
       </div>
     )
   },
+  NodeResizer: ({
+    isVisible,
+    onResizeEnd,
+  }: {
+    isVisible?: boolean
+    onResizeEnd?: (
+      event: unknown,
+      params: { x: number; y: number; width: number; height: number },
+    ) => void
+  }) => {
+    if (!isVisible) return null
+    return (
+      <button
+        type="button"
+        data-testid="rf-node-resizer"
+        onClick={() => onResizeEnd?.(null, { x: 40, y: 60, width: 720, height: 460 })}
+      >
+        调整分组大小
+      </button>
+    )
+  },
   Position: { Top: 'top', Left: 'left', Right: 'right' },
   MarkerType: { ArrowClosed: 'arrowclosed' },
   BackgroundVariant: { Dots: 'dots' },
@@ -536,6 +587,7 @@ afterEach(() => {
   xyflowMocks.canvasCommit.mockClear()
   xyflowMocks.fitView.mockClear()
   xyflowMocks.zoomTo.mockClear()
+  xyflowMocks.dragNode = undefined
   for (const key of Object.keys(localStorage)) {
     if (key.startsWith('dreamloom:production-viewport:')) localStorage.removeItem(key)
   }
@@ -7708,5 +7760,533 @@ describe('ProductionView 画布交互', () => {
         'set:set_001',
       ),
     )
+  })
+
+  test('节点菜单可复制并在指针位置粘贴', async () => {
+    const { session, entityStore, roll } = readyCanvas()
+    renderView(session, entityStore)
+
+    const node = await screen.findByTestId('rf-node-image:pimage_a')
+    fireEvent.click(within(node).getByTestId('rf-context-node-image:pimage_a'))
+    const firstMenu = await screen.findByTestId('production-context-menu')
+    expect(within(firstMenu).getByTestId('production-context-copy')).toHaveTextContent('复制')
+    expect(within(firstMenu).getByTestId('production-context-duplicate')).toHaveTextContent('创建副本')
+    expect(within(firstMenu).getByTestId('production-context-rename')).toHaveTextContent('重命名节点')
+    expect(within(firstMenu).queryByTestId('production-context-paste')).not.toBeInTheDocument()
+    expect(within(firstMenu).getAllByRole('menuitem').at(-1)).toBe(
+      within(firstMenu).getByTestId('production-context-delete-node'),
+    )
+
+    fireEvent.click(within(firstMenu).getByTestId('production-context-copy'))
+    fireEvent.click(screen.getByTestId('rf-pane-context'))
+    const paneMenu = await screen.findByTestId('production-context-menu')
+    fireEvent.click(within(paneMenu).getByTestId('production-context-paste'))
+
+    await waitFor(() => {
+      expect(session.getProductionRoll(roll.id)?.imageNodes).toHaveLength(3)
+    })
+    const latest = session.getProductionRoll(roll.id)!
+    const pasted = latest.imageNodes!.find(
+      (item) => item.id !== 'pimage_a' && item.id !== 'pimage_b',
+    )!
+    expect(pasted.name).toBe('卡片 A')
+    expect(latest.nodePositions?.[`image:${pasted.id}`]).toEqual({ x: 100, y: 50 })
+    await waitFor(() => {
+      const committed = xyflowMocks.canvasCommit.mock.lastCall?.[0] as Node[] | undefined
+      expect(committed?.find((item) => item.id === `image:${pasted.id}`)?.selected).toBe(true)
+    })
+  })
+
+  test('节点菜单可创建副本，副本相对原位置偏移并被选中', async () => {
+    const { session, entityStore, roll } = readyCanvas()
+    renderView(session, entityStore)
+
+    const node = await screen.findByTestId('rf-node-image:pimage_a')
+    const startX = Number(node.getAttribute('data-x'))
+    const startY = Number(node.getAttribute('data-y'))
+    fireEvent.click(within(node).getByTestId('rf-context-node-image:pimage_a'))
+    fireEvent.click(await screen.findByTestId('production-context-duplicate'))
+
+    await waitFor(() => {
+      expect(session.getProductionRoll(roll.id)?.imageNodes).toHaveLength(3)
+    })
+    const latest = session.getProductionRoll(roll.id)!
+    const duplicate = latest.imageNodes!.find(
+      (item) => item.id !== 'pimage_a' && item.id !== 'pimage_b',
+    )!
+    expect(latest.nodePositions?.[`image:${duplicate.id}`]).toEqual({
+      x: startX + 32,
+      y: startY + 32,
+    })
+    await waitFor(() => {
+      const committed = xyflowMocks.canvasCommit.mock.lastCall?.[0] as Node[] | undefined
+      expect(committed?.find((item) => item.id === `image:${duplicate.id}`)?.selected).toBe(true)
+    })
+  })
+
+  test('拍摄节点菜单与快捷键都不执行复制、粘贴、创建副本和重命名', async () => {
+    const { session, entityStore, roll } = readyCanvas()
+    renderView(session, entityStore)
+
+    const image = await screen.findByTestId('rf-node-image:pimage_a')
+    fireEvent.click(within(image).getByTestId('rf-context-node-image:pimage_a'))
+    fireEvent.click(await screen.findByTestId('production-context-copy'))
+
+    const shoot = await screen.findByTestId('rf-node-shoot')
+    fireEvent.click(within(shoot).getByTestId('rf-context-node-shoot'))
+    const menu = await screen.findByTestId('production-context-menu')
+    expect(within(menu).queryByTestId('production-context-copy')).not.toBeInTheDocument()
+    expect(within(menu).queryByTestId('production-context-paste')).not.toBeInTheDocument()
+    expect(within(menu).queryByTestId('production-context-duplicate')).not.toBeInTheDocument()
+    expect(within(menu).queryByTestId('production-context-rename')).not.toBeInTheDocument()
+    expect(within(menu).queryByTestId('production-context-delete-node')).not.toBeInTheDocument()
+    fireEvent.keyDown(window, { key: 'Escape' })
+
+    fireEvent.click(within(shoot).getByTestId('rf-select-shoot'))
+    fireEvent.keyDown(window, { key: 'c', metaKey: true })
+    fireEvent.keyDown(window, { key: 'd', metaKey: true })
+    fireEvent.keyDown(window, { key: 'e', metaKey: true })
+    fireEvent.keyDown(window, { key: 'v', metaKey: true })
+    expect(session.getProductionRoll(roll.id)?.imageNodes).toHaveLength(2)
+    expect(screen.queryByRole('dialog', { name: '重命名节点' })).not.toBeInTheDocument()
+    expect(screen.queryByTestId('production-context-menu')).not.toBeInTheDocument()
+  })
+
+  test('多选菜单可批量创建副本，删除保持末尾', async () => {
+    const { session, entityStore, roll } = readyCanvas()
+    renderView(session, entityStore)
+
+    const nodeA = await screen.findByTestId('rf-node-image:pimage_a')
+    const nodeB = screen.getByTestId('rf-node-image:pimage_b')
+    fireEvent.click(within(nodeA).getByTestId('rf-select-image:pimage_a'))
+    fireEvent.click(within(nodeB).getByTestId('rf-select-image:pimage_b'))
+    fireEvent.click(screen.getByTestId('rf-selection-context'))
+
+    const menu = await screen.findByTestId('production-context-menu')
+    expect(within(menu).getByTestId('production-context-copy')).toBeInTheDocument()
+    expect(within(menu).getByTestId('production-context-duplicate')).toBeInTheDocument()
+    expect(within(menu).queryByTestId('production-context-rename')).not.toBeInTheDocument()
+    expect(within(menu).getAllByRole('menuitem').at(-1)).toBe(
+      within(menu).getByTestId('production-context-delete-selection'),
+    )
+    fireEvent.click(within(menu).getByTestId('production-context-duplicate'))
+
+    await waitFor(() => {
+      expect(session.getProductionRoll(roll.id)?.imageNodes).toHaveLength(4)
+    })
+    const committed = xyflowMocks.canvasCommit.mock.lastCall?.[0] as Node[] | undefined
+    expect(committed?.filter((item) => item.selected === true)).toHaveLength(2)
+  })
+
+  test('节点菜单可重命名图片与胶片', async () => {
+    const { session, entityStore, roll } = readyCanvas()
+    renderView(session, entityStore)
+
+    const image = await screen.findByTestId('rf-node-image:pimage_a')
+    fireEvent.click(within(image).getByTestId('rf-context-node-image:pimage_a'))
+    fireEvent.click(await screen.findByTestId('production-context-rename'))
+    const imageDialog = await screen.findByRole('dialog', { name: '重命名节点' })
+    const imageInput = within(imageDialog).getByLabelText('图片名称')
+    expect(imageInput).toHaveValue('卡片 A')
+    fireEvent.change(imageInput, { target: { value: '夜景主图' } })
+    fireEvent.click(within(imageDialog).getByRole('button', { name: '保存' }))
+    await waitFor(() => {
+      expect(
+        session.getProductionRoll(roll.id)?.imageNodes?.find((item) => item.id === 'pimage_a')?.name,
+      ).toBe('夜景主图')
+    })
+
+    const rollNode = await screen.findByTestId('rf-node-roll')
+    fireEvent.click(within(rollNode).getByTestId('rf-context-node-roll'))
+    const rollMenu = await screen.findByTestId('production-context-menu')
+    expect(within(rollMenu).queryByTestId('production-context-copy')).not.toBeInTheDocument()
+    expect(within(rollMenu).queryByTestId('production-context-duplicate')).not.toBeInTheDocument()
+    fireEvent.click(within(rollMenu).getByTestId('production-context-rename'))
+    const rollDialog = await screen.findByRole('dialog', { name: '重命名节点' })
+    const rollInput = within(rollDialog).getByLabelText('胶片名称')
+    fireEvent.change(rollInput, { target: { value: '雨夜入口' } })
+    fireEvent.click(within(rollDialog).getByRole('button', { name: '保存' }))
+    await waitFor(() => {
+      expect(session.getProductionRoll(roll.id)?.name).toBe('雨夜入口')
+    })
+  })
+
+  test('切换胶片后可粘贴剪贴板中的节点', async () => {
+    const { session, entityStore, roll } = readyCanvas()
+    const otherRoll = addRoll(session, { sceneId: 'scene_001' as SceneId, order: 1 })
+    renderView(session, entityStore)
+
+    const image = await screen.findByTestId('rf-node-image:pimage_a')
+    fireEvent.click(within(image).getByTestId('rf-context-node-image:pimage_a'))
+    fireEvent.click(await screen.findByTestId('production-context-copy'))
+
+    fireEvent.click(screen.getByTestId(`roll-select-${otherRoll.id}`))
+    await waitFor(() => {
+      expect(screen.queryByTestId('rf-node-image:pimage_a')).not.toBeInTheDocument()
+    })
+    fireEvent.click(screen.getByTestId('rf-pane-context'))
+    fireEvent.click(await screen.findByTestId('production-context-paste'))
+
+    await waitFor(() => {
+      expect(session.getProductionRoll(otherRoll.id)?.imageNodes).toHaveLength(1)
+    })
+    expect(session.getProductionRoll(roll.id)?.imageNodes).toHaveLength(2)
+  })
+})
+
+describe('ProductionView Label 与 Field', () => {
+  const imageNode = (
+    id = 'pimage_a',
+    over: Partial<ProductionImageNode> = {},
+  ): ProductionImageNode => ({
+    id: id as ProductionImageNode['id'],
+    prompt: '',
+    createdAt: 1,
+    updatedAt: 1,
+    ...over,
+  })
+
+  const labelNode = (
+    id = 'plabel_1',
+    over: Partial<ProductionLabelNode> = {},
+  ): ProductionLabelNode => ({
+    id: id as ProductionLabelNode['id'],
+    text: '',
+    createdAt: 1,
+    updatedAt: 1,
+    ...over,
+  })
+
+  const fieldNode = (
+    id = 'pfield_1',
+    over: Partial<ProductionFieldNode> = {},
+  ): ProductionFieldNode => ({
+    id: id as ProductionFieldNode['id'],
+    width: 640,
+    height: 420,
+    createdAt: 1,
+    updatedAt: 1,
+    ...over,
+  })
+
+  test('工具条创建标签并在画布内联编辑、右键重命名和删除', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    renderView(session, entityStore)
+
+    const toolbar = await screen.findByTestId('production-toolbar')
+    fireEvent.click(within(toolbar).getByRole('button', { name: '新建生成式卡片' }))
+    fireEvent.click(await screen.findByTestId('production-add-label'))
+    await waitFor(() =>
+      expect(session.getProductionRoll(roll.id)?.labelNodes).toHaveLength(1),
+    )
+    const labelId = session.getProductionRoll(roll.id)!.labelNodes![0]!.id
+    const input = await screen.findByTestId(`label-input-${labelId}`)
+    fireEvent.change(input, { target: { value: '开场灯光' } })
+    fireEvent.keyDown(input, { key: 'Enter', metaKey: true })
+    await waitFor(() =>
+      expect(session.getProductionRoll(roll.id)?.labelNodes?.[0]?.text).toBe('开场灯光'),
+    )
+    expect(await screen.findByTestId(`label-text-${labelId}`)).toHaveTextContent('开场灯光')
+
+    const labelNode = await screen.findByTestId(`rf-node-label:${labelId}`)
+    fireEvent.click(within(labelNode).getByTestId(`rf-context-node-label:${labelId}`))
+    const menu = await screen.findByTestId('production-context-menu')
+    expect(within(menu).getByTestId('production-context-delete-node')).toHaveTextContent(
+      '删除标签',
+    )
+    fireEvent.click(within(menu).getByTestId('production-context-rename'))
+    const dialog = await screen.findByRole('dialog', { name: '重命名节点' })
+    const renameInput = within(dialog).getByLabelText('标签文本')
+    expect(renameInput).toHaveValue('开场灯光')
+    fireEvent.change(renameInput, { target: { value: '终场白' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存' }))
+    await waitFor(() =>
+      expect(session.getProductionRoll(roll.id)?.labelNodes?.[0]?.text).toBe('终场白'),
+    )
+
+    fireEvent.click(await screen.findByTestId(`rf-select-label:${labelId}`))
+    fireEvent.click(await screen.findByTestId(`label-delete-${labelId}`))
+    await waitFor(() =>
+      expect(session.getProductionRoll(roll.id)?.labelNodes).toHaveLength(0),
+    )
+  })
+
+  test('工具条创建分组后可改色、内联重命名并调整尺寸', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    renderView(session, entityStore)
+
+    const toolbar = await screen.findByTestId('production-toolbar')
+    fireEvent.click(within(toolbar).getByRole('button', { name: '新建生成式卡片' }))
+    fireEvent.click(await screen.findByTestId('production-add-field'))
+    await waitFor(() =>
+      expect(session.getProductionRoll(roll.id)?.fieldNodes).toHaveLength(1),
+    )
+    const field = session.getProductionRoll(roll.id)!.fieldNodes![0]!
+    const fieldNode = await screen.findByTestId(`rf-node-field:${field.id}`)
+    expect(await within(fieldNode).findByTestId(`field-name-trigger-${field.id}`)).toHaveTextContent(
+      '分组',
+    )
+
+    fireEvent.click(within(fieldNode).getByTestId(`field-color-${field.id}-cyan`))
+    await waitFor(() =>
+      expect(session.getProductionRoll(roll.id)?.fieldNodes?.[0]?.color).toBe('cyan'),
+    )
+
+    fireEvent.click(within(fieldNode).getByTestId(`field-rename-${field.id}`))
+    const nameInput = await screen.findByTestId(`field-name-input-${field.id}`)
+    fireEvent.change(nameInput, { target: { value: '灯光区' } })
+    fireEvent.blur(nameInput)
+    await waitFor(() =>
+      expect(session.getProductionRoll(roll.id)?.fieldNodes?.[0]?.name).toBe('灯光区'),
+    )
+
+    fireEvent.click(await within(fieldNode).findByTestId('rf-node-resizer'))
+    await waitFor(() => {
+      const latest = session.getProductionRoll(roll.id)!
+      expect(latest.fieldNodes?.[0]).toMatchObject({ width: 720, height: 460 })
+      expect(latest.nodePositions?.[`field:${field.id}`]).toEqual({ x: 40, y: 60 })
+    })
+  })
+
+  test('右键空白处与快捷键可创建标签和分组', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, { sceneId: 'scene_001' as SceneId })
+    renderView(session, entityStore)
+
+    fireEvent.click(await screen.findByTestId('rf-pane-context'))
+    const menu = await screen.findByTestId('production-context-menu')
+    expect(within(menu).getByTestId('production-context-add-label')).toHaveTextContent('添加标签')
+    expect(within(menu).getByTestId('production-context-add-field')).toHaveTextContent('添加分组')
+    fireEvent.click(within(menu).getByTestId('production-context-add-label'))
+    await waitFor(() => {
+      const latest = session.getProductionRoll(roll.id)!
+      expect(latest.labelNodes).toHaveLength(1)
+      expect(latest.nodePositions?.[`label:${latest.labelNodes![0]!.id}`]).toEqual({
+        x: 100,
+        y: 50,
+      })
+    })
+
+    fireEvent.click(screen.getByTestId('rf-pane-context'))
+    fireEvent.click(await screen.findByTestId('production-context-add-field'))
+    await waitFor(() => {
+      const latest = session.getProductionRoll(roll.id)!
+      expect(latest.fieldNodes).toHaveLength(1)
+      expect(latest.nodePositions?.[`field:${latest.fieldNodes![0]!.id}`]).toEqual({
+        x: 100,
+        y: 50,
+      })
+    })
+
+    fireEvent.keyDown(window, { key: 'A', code: 'KeyA', shiftKey: true })
+    await waitFor(() =>
+      expect(session.getProductionRoll(roll.id)?.labelNodes).toHaveLength(2),
+    )
+    fireEvent.keyDown(window, { key: '9', code: 'Digit9', shiftKey: true })
+    await waitFor(() =>
+      expect(session.getProductionRoll(roll.id)?.fieldNodes).toHaveLength(2),
+    )
+  })
+
+  test('拖动分组会带动子节点，拖入和拖出会更新归属', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      imageNodes: [imageNode()],
+      fieldNodes: [fieldNode('pfield_group', { nodeIds: ['image:pimage_a'] })],
+      nodePositions: {
+        'field:pfield_group': { x: 100, y: 100 },
+        'image:pimage_a': { x: 250, y: 180 },
+      },
+    })
+    renderView(session, entityStore)
+
+    const child = await screen.findByTestId('rf-node-image:pimage_a')
+    expect(Number(child.getAttribute('data-x'))).toBe(150)
+    expect(Number(child.getAttribute('data-y'))).toBe(80)
+
+    act(() => xyflowMocks.dragNode!('field:pfield_group', { x: 200, y: 150 }))
+    await waitFor(() => {
+      const latest = session.getProductionRoll(roll.id)!
+      expect(latest.nodePositions?.['field:pfield_group']).toEqual({ x: 200, y: 150 })
+      expect(latest.nodePositions?.['image:pimage_a']).toEqual({ x: 350, y: 230 })
+    })
+
+    act(() => xyflowMocks.dragNode!('image:pimage_a', { x: 300, y: 180 }))
+    await waitFor(() => {
+      const latest = session.getProductionRoll(roll.id)!
+      expect(latest.nodePositions?.['image:pimage_a']).toEqual({ x: 500, y: 330 })
+      expect(latest.fieldNodes?.[0]?.nodeIds).toEqual(['image:pimage_a'])
+    })
+
+    act(() => xyflowMocks.dragNode!('image:pimage_a', { x: 900, y: 0 }))
+    await waitFor(() => {
+      const latest = session.getProductionRoll(roll.id)!
+      expect(latest.nodePositions?.['image:pimage_a']).toEqual({ x: 1100, y: 150 })
+      expect(latest.fieldNodes?.[0]?.nodeIds).toBeUndefined()
+    })
+    await waitFor(() => {
+      const detached = screen.getByTestId('rf-node-image:pimage_a')
+      expect(Number(detached.getAttribute('data-x'))).toBe(1100)
+      expect(Number(detached.getAttribute('data-y'))).toBe(150)
+    })
+
+    act(() => xyflowMocks.dragNode!('image:pimage_a', { x: 400, y: 250 }))
+    await waitFor(() => {
+      const latest = session.getProductionRoll(roll.id)!
+      expect(latest.nodePositions?.['image:pimage_a']).toEqual({ x: 400, y: 250 })
+      expect(latest.fieldNodes?.[0]?.nodeIds).toEqual(['image:pimage_a'])
+    })
+  })
+
+  test('调整分组尺寸并移除分组时保留子节点', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      imageNodes: [imageNode()],
+      fieldNodes: [fieldNode('pfield_group', { nodeIds: ['image:pimage_a'] })],
+      nodePositions: {
+        'field:pfield_group': { x: 100, y: 100 },
+        'image:pimage_a': { x: 250, y: 180 },
+      },
+    })
+    renderView(session, entityStore)
+
+    fireEvent.click(await screen.findByTestId('rf-select-field:pfield_group'))
+    const fieldElement = await screen.findByTestId('rf-node-field:pfield_group')
+    fireEvent.click(await within(fieldElement).findByTestId('rf-node-resizer'))
+    await waitFor(() => {
+      const latest = session.getProductionRoll(roll.id)!
+      expect(latest.fieldNodes?.[0]).toMatchObject({ width: 720, height: 460 })
+      expect(latest.nodePositions?.['field:pfield_group']).toEqual({ x: 40, y: 60 })
+      expect(latest.nodePositions?.['image:pimage_a']).toEqual({ x: 250, y: 180 })
+    })
+
+    fireEvent.click(within(fieldElement).getByTestId('field-remove-pfield_group'))
+    await waitFor(() => {
+      const latest = session.getProductionRoll(roll.id)!
+      expect(latest.fieldNodes).toHaveLength(0)
+      expect(latest.imageNodes).toHaveLength(1)
+      expect(latest.nodePositions?.['image:pimage_a']).toEqual({ x: 250, y: 180 })
+    })
+    await waitFor(() => {
+      const detached = screen.getByTestId('rf-node-image:pimage_a')
+      expect(Number(detached.getAttribute('data-x'))).toBe(250)
+      expect(Number(detached.getAttribute('data-y'))).toBe(180)
+    })
+  })
+
+  test('删除分组时只移除分组本身，子节点保持为独立节点', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      imageNodes: [imageNode('pimage_a'), imageNode('pimage_b')],
+      fieldNodes: [fieldNode('pfield_group', {
+        nodeIds: ['image:pimage_a', 'image:pimage_b'],
+      })],
+      nodePositions: {
+        'field:pfield_group': { x: 100, y: 100 },
+        'image:pimage_a': { x: 160, y: 160 },
+        'image:pimage_b': { x: 520, y: 160 },
+      },
+    })
+    renderView(session, entityStore)
+
+    fireEvent.click(await screen.findByTestId('rf-delete-group-with-children'))
+    await waitFor(() => {
+      const latest = session.getProductionRoll(roll.id)!
+      expect(latest.fieldNodes).toHaveLength(0)
+      expect(latest.imageNodes).toHaveLength(2)
+    })
+    expect(await screen.findByTestId('rf-node-image:pimage_a')).toBeInTheDocument()
+    expect(screen.getByTestId('rf-node-image:pimage_b')).toBeInTheDocument()
+  })
+
+  test('删除分组与已选子节点时保留未选子节点', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      imageNodes: [imageNode('pimage_a'), imageNode('pimage_b')],
+      fieldNodes: [fieldNode('pfield_group', {
+        nodeIds: ['image:pimage_a', 'image:pimage_b'],
+      })],
+      nodePositions: {
+        'field:pfield_group': { x: 100, y: 100 },
+        'image:pimage_a': { x: 160, y: 160 },
+        'image:pimage_b': { x: 520, y: 160 },
+      },
+    })
+    renderView(session, entityStore)
+
+    fireEvent.click(await screen.findByTestId('rf-select-field:pfield_group'))
+    fireEvent.click(screen.getByTestId('rf-select-image:pimage_a'))
+    fireEvent.click(screen.getByTestId('rf-delete-group-with-children'))
+    await waitFor(() => {
+      const latest = session.getProductionRoll(roll.id)!
+      expect(latest.fieldNodes).toHaveLength(0)
+      expect(latest.imageNodes?.map((node) => node.id)).toEqual(['pimage_b'])
+    })
+    expect(screen.queryByTestId('rf-node-image:pimage_a')).not.toBeInTheDocument()
+    expect(screen.getByTestId('rf-node-image:pimage_b')).toBeInTheDocument()
+  })
+
+  test('复制粘贴和创建副本会携带分组内的节点并重映射归属', async () => {
+    const { session, entityStore } = makeWorld()
+    const roll = addRoll(session, {
+      sceneId: 'scene_001' as SceneId,
+      imageNodes: [imageNode()],
+      labelNodes: [labelNode('plabel_1', { text: '区域说明' })],
+      fieldNodes: [fieldNode('pfield_group', {
+        color: 'purple',
+        nodeIds: ['image:pimage_a', 'label:plabel_1'],
+      })],
+      nodePositions: {
+        'field:pfield_group': { x: 100, y: 100 },
+        'image:pimage_a': { x: 250, y: 180 },
+        'label:plabel_1': { x: 300, y: 220 },
+      },
+    })
+    renderView(session, entityStore)
+
+    const fieldNodeEl = await screen.findByTestId('rf-node-field:pfield_group')
+    fireEvent.click(within(fieldNodeEl).getByTestId('rf-context-node-field:pfield_group'))
+    const menu = await screen.findByTestId('production-context-menu')
+    expect(within(menu).getByTestId('production-context-delete-node')).toHaveTextContent('移除分组')
+    fireEvent.click(within(menu).getByTestId('production-context-copy'))
+    fireEvent.click(screen.getByTestId('rf-pane-context'))
+    fireEvent.click(await screen.findByTestId('production-context-paste'))
+    await waitFor(() =>
+      expect(session.getProductionRoll(roll.id)?.fieldNodes).toHaveLength(2),
+    )
+
+    let latest = session.getProductionRoll(roll.id)!
+    const pastedField = latest.fieldNodes!.find((field) => field.id !== 'pfield_group')!
+    const pastedImage = latest.imageNodes!.find((node) => node.id !== 'pimage_a')!
+    const pastedLabel = latest.labelNodes!.find((node) => node.id !== 'plabel_1')!
+    expect(pastedField).toMatchObject({
+      color: 'purple',
+      nodeIds: [`image:${pastedImage.id}`, `label:${pastedLabel.id}`],
+    })
+    expect(latest.nodePositions?.[`field:${pastedField.id}`]).toEqual({ x: 100, y: 50 })
+    expect(latest.nodePositions?.[`image:${pastedImage.id}`]).toEqual({ x: 250, y: 130 })
+    expect(latest.nodePositions?.[`label:${pastedLabel.id}`]).toEqual({ x: 300, y: 170 })
+
+    const pastedFieldEl = await screen.findByTestId(`rf-node-field:${pastedField.id}`)
+    fireEvent.click(within(pastedFieldEl).getByTestId(`rf-context-node-field:${pastedField.id}`))
+    fireEvent.click(await screen.findByTestId('production-context-duplicate'))
+    await waitFor(() =>
+      expect(session.getProductionRoll(roll.id)?.fieldNodes).toHaveLength(3),
+    )
+    latest = session.getProductionRoll(roll.id)!
+    const duplicatedField = latest.fieldNodes!.find(
+      (field) => field.id !== 'pfield_group' && field.id !== pastedField.id,
+    )!
+    expect(latest.nodePositions?.[`field:${duplicatedField.id}`]).toEqual({ x: 132, y: 82 })
+    expect(duplicatedField.nodeIds).toHaveLength(2)
+    expect(duplicatedField.nodeIds?.every((id) =>
+      id !== `image:${pastedImage.id}` && id !== `label:${pastedLabel.id}`,
+    )).toBe(true)
   })
 })

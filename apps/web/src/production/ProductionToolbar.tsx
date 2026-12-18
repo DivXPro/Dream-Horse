@@ -56,6 +56,8 @@ export function ProductionToolbar(props: {
   onPickStage(): void
   onAddImage(): void
   onAddText(): void
+  onAddLabel(): void
+  onAddField(): void
   onUploadMedia(file: File, kind: 'image' | 'video'): Promise<void>
   onImportMedia(entryId: string, assetId: string, name: string): Promise<void>
 }) {

@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import { createMemoryEntityStore } from '@dreamloom/script-core'
-import type { Character, CharacterId, Set, ProductionImageNode, ProductionRoll, ProductionShot, Prop, PropId } from '@dreamloom/script-core'
+import type {
+  Character,
+  CharacterId,
+  ProductionFieldNode,
+  ProductionImageNode,
+  ProductionLabelNode,
+  ProductionRoll,
+  ProductionShot,
+  Prop,
+  PropId,
+  Set,
+} from '@dreamloom/script-core'
 import {
   buildSceneFlow,
   firstFrameShot,
@@ -42,6 +53,91 @@ const prop = (id: string): Prop =>
   ({ id, name: `道具${id}`, createdAt: 1, updatedAt: 1 }) as Prop
 
 describe('buildSceneFlow (素材列 → 胶片节点 → 拍摄节点)', () => {
+  it('places labels and fields without deriving connections and parents field members', () => {
+    const { nodes, edges } = buildSceneFlow({
+      set: null,
+      characters: [],
+      props: [],
+      shots: [],
+      fieldNodes: [{
+        id: 'pfield_1' as ProductionFieldNode['id'],
+        width: 640,
+        height: 420,
+        color: 'cyan',
+        nodeIds: ['label:plabel_1', 'image:missing', 'field:pfield_1'],
+        createdAt: 1,
+        updatedAt: 1,
+      }],
+      labelNodes: [{
+        id: 'plabel_1' as ProductionLabelNode['id'],
+        text: '雨夜灯光',
+        createdAt: 2,
+        updatedAt: 2,
+      }],
+      overrides: {
+        'field:pfield_1': { x: 100, y: 120 },
+        'label:plabel_1': { x: 140, y: 160 },
+      },
+    })
+    const field = nodes.find((node) => node.id === 'field:pfield_1')!
+    const label = nodes.find((node) => node.id === 'label:plabel_1')!
+    expect(field).toMatchObject({
+      kind: 'field',
+      x: 100,
+      y: 120,
+      field: expect.objectContaining({ id: 'pfield_1', color: 'cyan' }),
+    })
+    expect(label).toMatchObject({
+      kind: 'label',
+      x: 140,
+      y: 160,
+      parentId: 'field:pfield_1',
+      label: expect.objectContaining({ text: '雨夜灯光' }),
+    })
+    expect(nodes.some((node) => node.id === 'image:missing')).toBe(false)
+    expect(edges.some((edge) =>
+      edge.source.startsWith('label:') ||
+      edge.target.startsWith('label:') ||
+      edge.source.startsWith('field:') ||
+      edge.target.startsWith('field:'),
+    )).toBe(false)
+  })
+
+  it('places fields before children and keeps child positions absolute', () => {
+    const withoutExtras = buildSceneFlow({
+      set: null,
+      characters: [],
+      props: [],
+      shots: [],
+      overrides: { 'image:pimage_child': { x: 260, y: 180 } },
+      fieldNodes: [{
+        id: 'pfield_1' as ProductionFieldNode['id'],
+        width: 640,
+        height: 420,
+        nodeIds: ['image:pimage_child'],
+        createdAt: 1,
+        updatedAt: 1,
+      }],
+      imageNodes: [{
+        id: 'pimage_child' as ProductionImageNode['id'],
+        prompt: '',
+        createdAt: 2,
+        updatedAt: 2,
+      }],
+    })
+    expect(withoutExtras.nodes.map((node) => node.id)).toEqual([
+      'field:pfield_1',
+      'image:pimage_child',
+      'roll',
+      'shoot',
+    ])
+    expect(withoutExtras.nodes.find((node) => node.id === 'image:pimage_child')).toMatchObject({
+      x: 260,
+      y: 180,
+      parentId: 'field:pfield_1',
+    })
+  })
+
   it('把摄影棚导出连到来源卡片，默认放在右边，保留拖动后的位置', () => {
     const input = {
       set: null,
