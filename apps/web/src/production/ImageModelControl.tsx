@@ -126,6 +126,7 @@ export function ImageModelControl({
   className,
   showModelName = false,
   searchable = false,
+  toolbar = false,
 }: {
   providers: readonly ImageGenProviderDto[]
   defaultProvider: string | null
@@ -137,6 +138,7 @@ export function ImageModelControl({
   className?: string
   showModelName?: boolean
   searchable?: boolean
+  toolbar?: boolean
 }) {
   const { t } = useTranslation()
   const warningId = useId()
@@ -160,7 +162,9 @@ export function ImageModelControl({
         'h-7 gap-1 rounded-full border px-2',
         unavailable
           ? 'border-destructive/45 text-destructive'
-          : 'border-border/55 bg-background/45 text-muted-foreground hover:bg-muted! hover:text-foreground!',
+          : toolbar
+            ? 'border-transparent bg-transparent text-muted-foreground hover:bg-muted! hover:text-foreground!'
+            : 'border-border/55 bg-background/45 text-muted-foreground hover:bg-muted! hover:text-foreground!',
         searchable && 'gap-1.5 rounded-lg',
         searchable && !unavailable && 'border-transparent bg-muted/55 text-foreground',
       )}

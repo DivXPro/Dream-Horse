@@ -81,10 +81,10 @@ export function VideoModelControl({
       title={unavailable ? t('agent.chat.modelUnavailable') : displayLabel}
       data-testid={testId}
       className={cn(
-        'h-7 gap-1.5 rounded-full border px-2 text-[13px] font-medium',
+        'h-7 gap-1.5 rounded-full px-2 text-[13px] font-medium',
         unavailable
           ? 'border-destructive/45 text-destructive'
-          : 'border-border/55 bg-background/45 text-muted-foreground hover:bg-muted! hover:text-foreground!',
+          : 'text-muted-foreground hover:bg-muted! hover:text-foreground!',
       )}
     />
   )

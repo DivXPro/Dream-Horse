@@ -530,7 +530,7 @@ export function ImageCard({
             aria-label={t('production.nodes.imageAspectRatio')}
             title={t('production.nodes.imageAspectRatio')}
             data-testid={`image-aspect-ratio-${node.id}`}
-            className="h-7 min-w-14 gap-1.5 rounded-full border border-border/55 bg-background/45 px-2.5 text-[13px] font-medium tabular-nums text-muted-foreground hover:bg-muted! hover:text-foreground!"
+            className="h-7 min-w-14 gap-1.5 rounded-full px-2.5 text-[13px] font-medium tabular-nums text-muted-foreground hover:bg-muted! hover:text-foreground!"
           />
         }
       >
@@ -575,6 +575,7 @@ export function ImageCard({
             disabled={busy}
             collisionBoundary={flow.canvasElement}
             testId={`image-model-${node.id}`}
+            toolbar
             className="min-w-0"
           />
         )}

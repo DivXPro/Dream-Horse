@@ -63,13 +63,27 @@ function referenceKindOf(card: CanvasCard): ReferenceInputKind | null {
   return kind === 'text' || kind === 'image' || kind === 'video' || kind === 'audio' ? kind : null
 }
 
+const VIDEO_NODE_SHORT_EDGE = 320
+
+function ratioParts(ratio: string | undefined): [number, number] {
+  if (!ratio || ratio === 'adaptive') return [16, 9]
+  const [width = Number.NaN, height = Number.NaN] = ratio.split(':').map(Number)
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return [16, 9]
+  return [width, height]
+}
+
 function aspectRatioCss(ratio: string | undefined): string {
-  if (!ratio || ratio === 'adaptive') return '16 / 9'
-  const parts = ratio.split(':').map(Number)
-  const width = parts[0] ?? Number.NaN
-  const height = parts[1] ?? Number.NaN
-  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return '16 / 9'
+  const [width, height] = ratioParts(ratio)
   return `${width} / ${height}`
+}
+
+function nodeWidthForAspectRatio(ratio: string): string {
+  const [width = Number.NaN, height = Number.NaN] = ratio.split('/').map((part) => Number(part.trim()))
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+    return `${VIDEO_NODE_SHORT_EDGE}px`
+  }
+  const scaled = VIDEO_NODE_SHORT_EDGE * Math.max(1, width / height)
+  return `${Math.round(scaled * 100) / 100}px`
 }
 
 function VideoPreviewDialog({
@@ -208,7 +222,7 @@ function SettingPicker({
           title={`${label}: ${value}`}
           data-testid={testId}
           className={cn(
-            'h-7 min-w-0 gap-1.5 rounded-full border border-border/55 bg-background/45 px-2.5 text-[13px] font-medium tabular-nums text-muted-foreground hover:bg-muted! hover:text-foreground!',
+            'h-7 min-w-0 gap-1.5 rounded-full px-2.5 text-[13px] font-medium tabular-nums text-muted-foreground hover:bg-muted! hover:text-foreground!',
             className,
           )}
         />
@@ -311,6 +325,7 @@ export function CanvasVideoGen({
   const displayName = nameDraft.trim() || defaultName
   const selectedAspectRatio = aspectRatioCss(request?.aspectRatio ?? card.aspectRatio)
   const resultAspectRatio = videoRatio ?? selectedAspectRatio
+  const nodeWidth = nodeWidthForAspectRatio(url ? resultAspectRatio : selectedAspectRatio)
 
   const sources = card.inputs.flatMap((sourceId) => cards[sourceId] ? [cards[sourceId]] : [])
   const imageSources = sources.filter((source) => outputKind(source.kind) === 'image')
@@ -683,7 +698,8 @@ export function CanvasVideoGen({
             onRetry={!busy && selectedModel && inputs.prompt && !issue ? runGenerate : undefined}
           />
         ) : undefined}
-        className="group/video w-80"
+        className="group/video"
+        style={{ width: nodeWidth }}
       >
         <ReferenceInputPorts
           nodeType="video"

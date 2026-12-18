@@ -16,7 +16,7 @@ export function outputKind(kind: CardKind) {
 export const uploadTypes = { image: 'production_image', video: 'production_video', audio: 'reference_audio' } as const
 
 export function cardSize(kind: CardKind) {
-  if (kind === 'videoGen') return { width: 320, height: 360 }
+  if (kind === 'videoGen') return { width: 569, height: 356 }
   if (kind === 'audio') return { width: 320, height: 136 }
   return productionCardSizes[kind === 'imageGen' || kind === 'imageEdit' ? 'image' : kind]
 }
