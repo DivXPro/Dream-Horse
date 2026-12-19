@@ -4,7 +4,31 @@
 
 本轮优先交付一名用户与受委托 Agent 在同一场景交替编辑、撤销重做、保存和恢复的工作流。保留多人加入、租约、修订、独立身份和角色校验。下文表格以旧协议 3 单人模式作兼容对照，新建单人 Studio 使用协议 4。
 
-两个仓库的基线分别为 DreamLoom `c0c9128a`、DreamBird `284347f5`。DreamBird 的修改已重新构建并打包为 `vendor/dreamerbird/dreamerbird-workbench-2.10.0-rc.1-studio.6.1.tgz`，同时更新 `pnpm-lock.yaml` 完整性；宿主不再使用 `pnpm.patchedDependencies` 修改 Workbench 包内容。
+两个仓库的基线分别为 DreamLoom `c0c9128a`、DreamBird `284347f5`。DreamBird 的修改已重新构建并打包为 `vendor/dreamerbird/dreamerbird-workbench-2.10.0-rc.1-studio.7.3.tgz`，同时更新 `pnpm-lock.yaml` 完整性；宿主不再使用 `pnpm.patchedDependencies` 修改 Workbench 包内容。
+
+## studio.7.3 增量
+
+本轮从 DreamLoom `b51d70bf`、DreamBird `ef93517a4` 继续开发。单人 Studio 和受委托 Agent 共用协议 4 的权威端、资源租约和签发用户历史。观察用户只用于校验同步。保留协议 3 原有入口。各类手势的范围和剩余组合见[能力矩阵](p4-1-capability-matrix.md)，实际命令和失败记录见[验收报告](p4-1-acceptance-report.md)。
+
+### 骨骼与时间
+
+- DreamBird `a7cacdee2` 让控制点解析和关节编辑共用人体骨骼映射，UE 的 `upperarm_l` 等名称可用于 FK、局部及全身 IK。覆盖真实 Three.js 骨骼层级和四套内置人物。
+- `f24b8e1b3` 在 `poseFrame.ts` 中优先匹配精确时间，再选择同一显示毫秒中距离最近的键，找不到才吸附到帧网格。原来 24 fps 下输入 0.033 会在 0.042 新建姿势键。姿势轨显式插入已有待处理时间时保留给定位置。宿主 `adjustPose` 复用相同的已有键选择逻辑。
+- DreamLoom `eaed3713`、`55b619cf` 增加 `additionalTracks`。每个对象和属性组合只能出现一次，合计最多 64 轨、512 键。按移动方向处理重叠选区。原先统一保留九位小数会漏检 1/30 秒冲突。现在只消除浮点计算误差，未选键碰撞整批失败。预检核对基线和操作内容，最终回执还须晚于基线，允许其他资源先行提交。
+- DreamBird `2a7fe1c23` 把宿主允许的编辑数传给时间轴，旧注册者未指定预算时沿用 64。共享编辑上限为 1024，仍受文本、分片和资源授权约束。路径切线和曲线手柄沿用现有逻辑，新增鼠标和 Agent 同基线对照。
+
+### 动画事务与恢复
+
+- DreamBird `5c552735b` 将匹配、烘焙的历史能力改为有条件可撤销。对象快照恢复修改前后的动作、片段和引用。独占烘焙仍设置写入边界，撤销和重做重新验证场景权限。可逆、单操作的烘焙保留之前的历史边界，用户可继续撤销匹配。不可逆操作和其他独占变更保留原边界。
+- `858cbf1d4` 在新独占回执中记录 `previousBarrier`。恢复时按审计顺序核对独占修订链、写入边界及 `historyBarrier`。旧记录未写新字段时沿用原有边界。新字段进入既有 JSON 持久化，没有新增数据库迁移。
+- Studio 精修原来在本地拒绝超过 64 个修改。现在复用现有分片事务。示例中 147 个删除分两片上传，统一获取租约并只增加一次修订。`5bd89d16` 将默认租约申请和提交等待时间分别设为 30 秒，避免慢提交已经落库而客户端仍需核对。读取与分片保持 10 秒，显式超时优先。超时后仍需按原请求 ID 查回执，租约有效期不变。
+- DreamLoom `5d70eb9b` 在摄影棚存在聊天悬浮按钮时给动作编辑面板底栏预留空间。验收直接点击保存按钮，并检查分片响应。分组入口和手势夹具见 `82377bfd`、`d0e4ce3f`、`58387ef5`、`b1018ac2`。
+
+### 部署与回退
+
+停止写入并备份数据库和对象存储，部署 `f2aaa0d9` 的 Workbench 归档、锁文件及本轮宿主代码。运行 `pnpm install --frozen-lockfile`、`node scripts/with-temp-dir.mjs node scripts/verify-stage-sdk.mjs`，重新构建 Web、桌面和 Agent 依赖，统一更新协议 4 服务端并刷新客户端。首次离线安装需要预先填充 pnpm 缓存。不要并行运行不同版本的写服务。
+
+回退时先导出新增记录，在隔离环境验证旧版对新增历史的读取。旧版不维护独占回执链，也不接受新增多轨参数。使用升级前备份和对应资产验证 DreamLoom `b51d70bf`、DreamBird `ef93517a4` 的配套版本。先处理新增编辑的迁移，再切换服务，避免用旧记录覆盖新版本数据。
 
 ## studio.6.1 增量
 
@@ -169,7 +193,7 @@ Agent / Pipe ─┘             │
 
 ## 兼容性、部署与回滚
 
-- SDK 制品：`vendor/dreamerbird/dreamerbird-workbench-2.10.0-rc.1-studio.6.1.tgz` 大小 45,409,197 字节，SHA-256 `bfd34f01439103b01e673691479f5611a5bdc2d45c8b42c9caf59f6afec2202f`，SHA-512 base64 `It0nNnFMMamxhBieGVBT0/gmOyOJB+cyJtYW4hca1Mt0JTT964GTxakM8s54ZpU0xmZdh4Rboo4DQIBpUECZNw==`。包内 `dist/collaboration.mjs` SHA-256 `dd13f1b0fd615b8fc0fa32c1d77cb441e694a5c2d68dd04188d3ef357ead4e09`，`dist/scene/modeling/kernel.wasm` SHA-256 `fc022e10fd895f3308e63cdd8e1bb61162e626d56b36d82e4c756764f8b2bd11`，`dist/scene/modeling/modeling.worker.js` SHA-256 `d67e4e0fdb1c89b349b186ae73ab3ac6ba8e0c55c44340231331e03591e7960e`；`pnpm-lock.yaml` 使用同一 SHA-512 完整性值。隔离目录离线安装需显式声明匹配的 peer 依赖版本（`react 19.2.8`、`react-dom 19.2.8`、`three 0.187.0`、`@react-three/fiber 9.8.2`、`@types/react 19.2.18`、`@types/react-dom 19.2.4`）并使用已填充的 pnpm store，空 store 需先联网填充一次依赖；本轮在该条件下安装成功且安装后文件哈希与归档一致。
+- SDK 制品：`vendor/dreamerbird/dreamerbird-workbench-2.10.0-rc.1-studio.7.3.tgz` 大小 45,409,297 字节，SHA-256 `7c6f0f56c2d13191ac67e2456bbf8dc4ae5db2336c4bd834221406bde29af2a1`，SHA-512 base64 `j/Z5PtcEzj46K2tqdEIBOGkUz6ro2WeaWIepO0UWDnmNBIkuWURSFVTrtfl8IJV5B3+oP3AQImA1MkcJRNpG/Q==`。包内 `dist/collaboration.mjs` SHA-256 `3969b1ad3ea9428f6aa272875f5d21624d298ca514a8e40347f9afc90be21b43`，`dist/scene/modeling/kernel.wasm` SHA-256 `fc022e10fd895f3308e63cdd8e1bb61162e626d56b36d82e4c756764f8b2bd11`，`dist/scene/modeling/modeling.worker.js` SHA-256 `d67e4e0fdb1c89b349b186ae73ab3ac6ba8e0c55c44340231331e03591e7960e`；`pnpm-lock.yaml` 使用同一 SHA-512 完整性值。隔离目录离线安装需显式声明匹配的 peer 依赖版本（`react 19.2.8`、`react-dom 19.2.8`、`three 0.187.0`、`@react-three/fiber 9.8.2`、`@types/react 19.2.18`、`@types/react-dom 19.2.4`）并使用已填充的 pnpm store，空 store 需先联网填充一次依赖；本轮在该条件下安装成功且安装后文件哈希与归档一致。
 - 协议兼容：协议 3 场景保持旧版快照与协作开关路由，已通过 `stage-sharing.mts` 回归；协议 4 场景启用权威服务端、租约与修订号，已通过 `stage-protocol4.mts`、`p41-consistency.mts` 与 `p41-capabilities.mts`。激活后旧 PATCH、PUT、moves、协作切换均被拒绝，素材库中引用协议 4 场景的条目禁止 PUT 覆盖并返回 409 `ASSET_IN_USE`，封面写入带 `canWrite` 角色条件，旧版补丁文件不再由 pnpm 应用。
 - 数据库迁移：协议 3 使用 `0056_stage_collaboration`，协议 4 使用 `0057_stage_authority`、`0058_stage_authority_archive`、`0059_stage_archived_versions`，全部为增量迁移；已应用迁移文件不改写。
 - WASM 与 Worker：协议 4 需要 ABI 25 的 `kernel.wasm` 与 Worker 协议 26 配套。服务端优先读取 `DREAMLOOM_STAGE_KERNEL_PATH`，未设置时解析 `@dreamerbird/workbench/collaboration/kernel.wasm`；桌面端使用 `server-resources/stage-kernel.wasm`。部署时同步替换 Web 构建产物 `apps/web/dist/assets/kernel-*.wasm`、服务端依赖和桌面资源，避免混用旧 ABI。
@@ -183,6 +207,6 @@ Agent / Pipe ─┘             │
 - 同一脚本未显式指定名称时，本地与协议 4 可能生成不同对象名。消费方应读取回执绑定。动态骨骼、动画绑定和不可逆世界变换下的重挂受领域校验限制。
 - 文件选择与转换由宿主完成。Agent 用授权摘要导入模型，无本地任意路径读取接口。如果宿主未提供目录信息，同名资源无法区分，导入会拒绝歧义项。浏览器验证了同标签页刷新、重选、补传，未做公网长时间丢包压测。
 - 环境为固定 RoomEnvironment。灯光支持内置 Key Light 与宿主注册属性。运动烘焙和匹配需要已有可采样轨道。
-- 真实浏览器已对照 Manny Mixamo 骨骼操控、路径点拖动、单键与双键平移。其他骨架逐一拖动、路径切线、曲线手柄、跨轨道选择和烘焙、精修、匹配的组合仍待按同一基线重放。
+- 四套内置骨架、非零时间 FK、路径切线、曲线手柄、跨轨道平移及步行动作匹配、烘焙和简化已逐项重放。多末端同时拖动、第三方骨架、不同动作组合和其他精修工具尚未逐项对照。
 - 已验收 macOS 本地构建的 Electron、后台 Chromium 和 MCP 工具。真实大模型对话、签名安装包及 Windows、Linux 的平台验收未执行。
 - 任意合法 Geometry recipe 的最坏运行时间上界未以断言固定；当前通过受控语法、8192 字符、32 条语句、64 个组合 token、事务预算与 1000 条编辑 5 秒内测试限制资源使用。

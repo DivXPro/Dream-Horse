@@ -1,6 +1,96 @@
 # P4 单人 Studio 与 Agent 协作验收报告
 
-## studio.6.1 当前结果
+## studio.7.3 验收
+
+本轮起点为 DreamLoom `b51d70bf` 和 DreamBird `ef93517a4`。环境为 macOS arm64、Node 24.15.0、pnpm 10.33.2。DreamBird `858cbf1d4` 对应 Workbench `2.10.0-rc.1-studio.7.3`，Core 延用 studio.6。数据、部署和回退见[实现报告](p4-1-implementation-report.md)。
+
+### 单人 Studio 与受委托 Agent
+
+`apps/web/e2e/p41-gestures.mts` 在最终制品上分五组执行，17 项全部通过。每项新建场景，用两个独立 Chromium 上下文登录编辑者 Bob 和观察者 Alice。实际运行 Fastify、SQLite 临时库、本地对象存储、聊天工具及 WebSocket 编辑器。模型端由本地 HTTP 服务按用例返回固定工具调用。观察端检查同步，不参与并发写入。协议 3 和协议 4 多人回归另列。
+
+鼠标操作后核对权威状态和双端显示，撤销回相同业务起点再由 Agent 重放。每次编辑检查修订只增加一次。路径、曲线和骨骼会读取交互结果构造重放参数，另行断言对侧手柄、方向、位移、角度或未编辑分量。数值比较针对目标误差，持久化对象逐项比较。会话、提交时间、请求号、撤销记录编号、视角和本地选区排除。独立烘焙会为新片段、轨道及动作生成不同 ID，比较时通过实际引用取得各层数据，核对轨道类型、片段参数、全部通道和键。原有轨道、路径点与已存在的键保留 ID。历史恢复比较对应步骤完整的动画文档。
+
+| 组 | 观察结果 | 运行时间 |
+| --- | --- | --- |
+| pose | Manny Mixamo 静态 FK、0 秒、1 秒、1/30 秒的 FK、局部 IK、全身 IK。输入 0.033 后仍只有 0、1/30、2 秒三个键 | 17.984、14.600、18.361、20.851、17.995、16.950 秒 |
+| rigs | Manny UE、Quinn UE、Quinn Mixamo 分别完成 FK、局部 IK、全身 IK，各到 v24 | 35.063、34.357、38.038 秒 |
+| path | 控制点 v8、对齐和自由切线 v16。对齐时对侧长度为 4/3，自由时对侧保持不变 | 16.015、12.692 秒 |
+| timeline | 单键、双键、位置 X/Y 双轨四键、双轨 66 键各到 v9。出入曲线手柄到 v17 | 18.506、16.438、18.168、26.628、16.136 秒 |
+| motion | 真实 Walk In Place 连续两段。支撑脚匹配后入段从 1000 移到 800 ms。5 fps 烘焙含末帧共 51 帧，3 个对象通道和 65 个骨骼通道。误差 0.01 简化 153 个对象键到 6 个。147 个修改分两片，清单和两片响应成功。匹配、烘焙、简化依次撤销和重做，最终 v29 | 129.369 秒，增加服务端重启后 139.634 秒 |
+
+IK 断言检查方向、目标距离改善、同一输入的姿势数据及两端手腕位置。四套骨架按 Manny Mixamo、Manny UE、Quinn UE、Quinn Mixamo 排列，局部 IK 手腕残差分别为 0.101503、0.154670、0.151901、0.105586 米，全身 IK 为 0.003801、0.000204、0.000313、0.000953 米。两种算法的剩余误差不同，局部 IK 的目标距离须小于起始距离的一半。
+
+重启专项在第 23 次修订后关闭两端页面连接和 Fastify 实例，使用原 SQLite 文件、资产目录和端口重新启动服务，原 Chromium 上下文回到相同场景。检查重启前后修订一致、完整动画文档相等和两端烘焙片段显示。再用界面连续撤销三次、重做三次，每一步比较对应的完整文档，最后刷新两端复核。测试重建服务实例，Node 测试进程保持运行。
+
+### 测试、构建和失败复测
+
+按开发顺序执行完整回归，修改后复测受影响模块。以下各行包含重叠用例，数量不累加。
+
+| 项目 | 实际结果 |
+| --- | --- |
+| DreamBird | Scene、Core、utils、saaz 共 337 套 2983 项，另有 8 个快照。非场景和跨模式检查 55 套 257 项，时间轴相关 5 套 37 项。最终历史校验变动后重跑 collaboration 49 套 409 项和 domainBake 6 项通过。SDK 浏览器 10/10。未见 Jest 强制结束 Worker。Three.js CJS 弃用警告仍在。变动文件 ESLint 0 错误，5 条既有规则警告 |
+| 主机 | script-core 443 项，回执调整后相关 42 项。agent-runtime 119 项。stage-runtime 从 4 项增至 5 项，真实 HTTP 分别延迟申请与提交响应 10.25 秒，读取和显式短超时按预期中止。agent-service 30 项含无头摄影棚。desktop 205 项。Web 全量 211 文件 2105 项，最终 Stage 和制品 26 文件 220 项 |
+| 服务端 | 全量 122 文件 1390 项通过。并发运行的 Stage 复测 118/119，50 MiB 用例超过 20 秒。最终制品原样独立重跑该文件 4/4，5、20、50 MiB 有效模型分别 1.570、3.395、8.895 秒。权威存储和协作迁移等另 4 项通过 |
+| 生产构建和安装 | SDK 依赖及 Workbench 构建、SDK 与浏览器类型检查、宿主七包及 Stage E2E 类型检查通过。Web 最终构建 27.86 秒，桌面构建通过。Vite 仍有大块提示。离线冻结安装和隔离消费者验证通过，核对 Web、服务端和 SDK 构建目录的运行时、权威模块、姿势、动作、Worker 和 WASM 字节，编译 WASM 成功 |
+| 浏览器 | 协议 3 的共享、离线和重连通过。协议 4 两人和 Agent 到 v12。`p41-consistency` 通过 1000 条事务、导入隔离和重开。`p41-capabilities` 通过跨对象旋转与姿势键同批平移、1/30 秒移动和复制冲突整批回滚、委托历史及重开。应用四文件 12/12 通过 |
+| 桌面 | Electron 摄影棚、Agent、退出和外壳合跑 32 通过、3 失败、1 项按原项目条件跳过。双会话案例仅在 desktop 执行，camera-subprocess 已有条件见 `camera-agent.spec.ts:750`。临时目录打包 macOS arm64 应用，中文路径重启、令牌隔离、单实例及 Stage 路由 4/4。打包应用退出 1/3 |
+
+桌面失败为 `quit-shortcut.spec.ts:109,126` 的释放按键或失焦取消、持续按住 Command-Q，以及 `smoke.spec.ts:114` 的全屏窗口控件。开发版三项单独重跑仍失败，打包版两个按键用例也复现。原生驱动等待退出提示超时，全屏后控件仍存在。只读查询返回 `CGSSessionScreenIsLocked=Yes`，前台为 `loginwindow`。需要在解锁的 macOS 前台复测。未改跳过条件、焦点判断或断言。外部真实大模型对话、发行签名、安装器与其他操作系统未验收。
+
+开发期间首次打包因面板跨 TypeScript 工程导入及可选编辑器引用失败，改为注册时传入预算。大选区最初以 0.1 秒递增，与 24 fps 网格不对齐，改用每三帧一个键。额外的 1/30 秒测试保留非网格时间冲突断言。恢复测试中先纠正了样本时长与时间轴不一致及恢复参数缺少 state 的错误。精修在重负载下曾发生数据库已提交而确认请求中止，重做按钮保持禁用。修复传输等待时间后按原操作复验，密集事务测试允许等待 45 秒，普通操作保持 12 秒。单次用时包含渲染、工具调用、历史和刷新，不作为服务延迟上限。
+
+### 本轮主要执行命令
+
+沿用下方 studio.6.1 命令段的 `WORK`、Node、Chromium 和临时打包目录约定。下列路径以两个仓库同级存放为例。构建和测试均使用仓库锁定依赖。打包命令生成的候选归档按版本重命名，已提交的项目直接执行冻结安装。
+
+```sh
+cd ../theatre
+ignore='/(\.worktrees|\.claude)/'
+for name in utils saaz core workbench; do pnpm --filter @dreamerbird/$name build; done
+pnpm --dir packages/workbench pack --pack-destination "$WORK"
+pnpm --filter @dreamerbird/workbench typecheck
+node node_modules/jest/bin/jest.js packages/workbench/src/scene packages/core/src packages/utils/src packages/saaz/src --maxWorkers=4 --modulePathIgnorePatterns="$ignore" --silent
+node node_modules/jest/bin/jest.js packages/workbench/src/scene/collaboration --maxWorkers=3 --modulePathIgnorePatterns="$ignore" --silent
+node node_modules/jest/bin/jest.js packages/workbench/src/scene/collaboration/domainBake.test.ts --runInBand --modulePathIgnorePatterns="$ignore" --silent
+git diff --name-only ef93517a4..858cbf1d4 -- packages | xargs pnpm exec eslint --rulesdir ./devEnv/eslint/rules
+pnpm --filter workbench-browser-tests exec tsc -p tsconfig.json --noEmit
+pnpm --filter workbench-browser-tests exec playwright test --output="$WORK/sdk-browser" --reporter=line
+
+cd ../DreamLoom
+pnpm install --offline --frozen-lockfile
+node scripts/with-temp-dir.mjs node scripts/verify-stage-sdk.mjs ../theatre/packages/workbench/dist
+pnpm --filter @dreamloom/script-core build
+pnpm --filter @dreamloom/web build
+pnpm --filter @dreamloom/desktop build
+export DREAMLOOM_TEST_WEB_DIST=1
+for name in stage-runtime script-core agent-runtime server agent-service desktop web; do
+  pnpm --filter @dreamloom/$name exec tsc --noEmit
+done
+pnpm --filter @dreamloom/web exec tsc -p tsconfig.stage-e2e.json --noEmit
+for package in packages/stage-runtime packages/script-core packages/agent-runtime apps/desktop apps/agent-service; do
+  (cd "$package" && node ../../scripts/with-temp-dir.mjs vitest run)
+done
+for package in apps/server apps/web; do
+  (cd "$package" && node ../../scripts/with-temp-dir.mjs vitest run --maxWorkers=4)
+done
+(cd apps/server && node ../../scripts/with-temp-dir.mjs vitest run test/stage*.test.ts --maxWorkers=3)
+(cd apps/server && node ../../scripts/with-temp-dir.mjs vitest run test/stage-model-blobs.test.ts)
+(cd apps/server && node ../../scripts/with-temp-dir.mjs vitest run test/stage-authority*.test.ts test/stage-collaboration*.test.ts --maxWorkers=2)
+(cd apps/web && node ../../scripts/with-temp-dir.mjs vitest run src/stage test/reproducible-build.test.ts --maxWorkers=3)
+for name in stage-sharing stage-protocol4 p41-consistency p41-capabilities; do
+  node scripts/with-temp-dir.mjs node apps/server/node_modules/tsx/dist/cli.mjs --conditions=development apps/web/e2e/$name.mts
+done
+for group in pose rigs path timeline motion; do
+  node scripts/with-temp-dir.mjs node apps/server/node_modules/tsx/dist/cli.mjs --conditions=development apps/web/e2e/p41-gestures.mts "$group"
+done
+node scripts/with-temp-dir.mjs @playwright/test test -c playwright.app.config.ts stage-modeling.spec.ts agent-stage-copy.spec.ts stage-editor.spec.ts set-stage-create.spec.ts --output="$WORK/app" --reporter=line
+cd apps/desktop && node ../../scripts/with-temp-dir.mjs @playwright/test test camera-studio.spec.ts camera-agent.spec.ts smoke.spec.ts quit-shortcut.spec.ts --output="$WORK/studio" --reporter=line
+node ../../scripts/with-temp-dir.mjs @playwright/test test quit-shortcut.spec.ts smoke.spec.ts --grep 'macOS cancels quit|continuous Command-Q|macOS fullscreen' --output="$WORK/native-recheck" --reporter=line
+```
+
+macOS 临时应用沿用下方打包和签名命令，将输出子目录换成 `packaged73`。未更改本机发行包或签名设置。
+
+## studio.6.1 历史结果
 
 本轮起点为 DreamLoom `fb726f1d` 和 DreamBird `16784cded`。环境为 macOS arm64、Node 24.15.0、pnpm 10.33.2。最终制品为 Core `2.10.0-rc.1-studio.6` 和 Workbench `2.10.0-rc.1-studio.6.1`。以下区分开发中回归、制品复测和专项，重叠用例不累加。
 
@@ -491,7 +581,7 @@ node ../../scripts/with-temp-dir.mjs @playwright/test test camera-agent.spec.ts 
 - 同一脚本未显式指定名称时，本地与协议 4 可能生成不同对象名。消费方应读取回执绑定。动态骨骼、动画绑定和不可逆世界变换下的重挂受领域校验限制。
 - 文件选择与转换由宿主完成。Agent 用授权摘要导入模型，无本地任意路径读取接口。如果宿主未提供目录信息，同名资源无法区分，导入会拒绝歧义项。浏览器验证了同标签页刷新、重选、补传，未做公网长时间丢包压测。
 - 环境为固定 RoomEnvironment。灯光支持内置 Key Light 与宿主注册属性。运动烘焙和匹配需要已有可采样轨道。
-- 真实浏览器已对照 Manny Mixamo 骨骼操控、路径点拖动、单键与双键平移。其他骨架逐一拖动、路径切线、曲线手柄、跨轨道选择和烘焙、精修、匹配的组合仍待按同一基线重放。
+- 四套内置骨架、非零时间 FK、路径切线、曲线手柄、跨轨道平移及步行动作匹配、烘焙和简化已逐项重放。多末端同时拖动、第三方骨架、不同动作组合和其他精修工具尚未逐项对照。
 - 已验收 macOS 本地构建的 Electron、后台 Chromium 和 MCP 工具。真实大模型对话、签名安装包及 Windows、Linux 的平台验收未执行。
 - 任意合法 Geometry recipe 的最坏运行时间上界未以断言固定；当前通过受控语法、8192 字符、32 条语句、64 个组合 token、事务预算与 1000 条编辑 5 秒内测试限制资源使用。
 - SDK 隔离离线安装依赖已填充的 pnpm store 或一次联网补齐 peer 依赖，并在隔离目录显式声明匹配的 peer 版本；生产发布前需完成实际平台安装包与真实部署环境复核。

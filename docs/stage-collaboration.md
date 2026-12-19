@@ -8,7 +8,28 @@ Web 和桌面 Studio、Camera Agent 新建剧目场景时都发送 `protocol: 4`
 
 委托中指定 `history: "issuer"` 后，用户可在 Studio 中撤销和重做 Agent 的事务。服务端从认证上下文确定签发者，保留独立的 Agent 审计身份。受委托的 Agent 不能借用用户历史执行撤销。普通委托仍沿用独立历史。
 
-结构化操作 `editGeometry`、`duplicateObject`、`setParent`、`updateProperty`、`transformModels`、`importModel` 和 `editTimelineKeys` 需要协议 4。先用 `listResources` 的 `timelineKeys` 查询已有姿势或变换关键帧和对应修订号。按同一模型、同一属性选取 1 至 512 个时间点，一次移动、复制、删除或修改插值。批量变换按展开后的命令数计入预算。模型导入引用已获访问权限的 GLB 摘要，放置使用返回的资产 ID。宿主负责文件选择和转换。在同一标签页刷新后重新选择原文件，客户端以上传 ID 查询 `GET /uploads/:id?verifyChunks=1`，仅补传缺失或摘要不符的片。显式取消清理会话，过期后重新上传。
+结构化操作 `editGeometry`、`duplicateObject`、`setParent`、`updateProperty`、`transformModels`、`importModel` 和 `editTimelineKeys` 需要协议 4。先用 `listResources` 的 `timelineKeys` 查询已有姿势或变换关键帧和对应修订号。主轨道由 `objectId`、`property`、`timesSeconds` 指定，`additionalTracks` 按相同结构列出其余轨道。各轨道须基于同一修订号。一次操作可移动、复制、删除或修改插值，共用一个 `edit`，限 64 条不同轨道、合计 512 个已有键。任一轨道存在冲突时整组失败。批量变换按展开后的命令数计入预算。模型导入引用已获访问权限的 GLB 摘要，放置使用返回的资产 ID。宿主负责文件选择和转换。在同一标签页刷新后重新选择原文件，客户端以上传 ID 查询 `GET /uploads/:id?verifyChunks=1`，仅补传缺失或摘要不符的片。显式取消清理会话，过期后重新上传。
+
+跨轨道移动示例中，两个分量的四个键一起向后移动一秒。原有第 2 秒键先腾出位置，第 1 秒键再移入，整组只生成一个撤销步骤。
+
+```json
+{
+  "type": "editTimelineKeys",
+  "objectId": "model:TimelineBox",
+  "property": "position.x",
+  "timesSeconds": [1, 2],
+  "additionalTracks": [
+    { "objectId": "model:TimelineBox", "property": "position.y", "timesSeconds": [1, 2] }
+  ],
+  "edit": { "kind": "move", "deltaSeconds": 1 }
+}
+```
+
+## 手势与历史
+
+`p41-gestures.mts` 默认执行全部用例，也可在命令后追加一个或多个组名 `pose rigs path timeline motion`。各组创建独立的场景。播放头、框选和拖动预览留在本地。修改已有姿势时，先按原时间及毫秒显示值匹配原键，再对新位置吸附。
+
+`match_motion`、`bake_motion`、`refine_action` 可分别预检。独占烘焙仍要求完整场景授权，拒绝基于烘焙前修订的写入。仅单独提交且有可逆快照的烘焙可以连续撤销至前一项编辑，历史冲突检查仍生效。编辑和分片合并后共用一个回执。远程申请租约和提交默认各等待 30 秒，读取和分片默认 10 秒。确认丢失时按原请求 ID 核对回执。
 
 ## Agent 编辑与查询
 
