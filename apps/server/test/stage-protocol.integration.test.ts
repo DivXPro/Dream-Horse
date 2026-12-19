@@ -222,7 +222,7 @@ test('members can inspect capabilities and asset health while only editors can i
   const grant = { operations: ['position'], resources: ['*'], maxEdits: 1, ttlMs: 60_000 }
   expect((await post('delegations', grant, headers)).statusCode).toBe(403)
   for (const invalid of [
-    { operations: ['*'] }, { operations: ['constructor'] }, { ttlMs: 300_001 }, { maxEdits: 65 },
+    { operations: ['*'] }, { operations: ['constructor'] }, { ttlMs: 300_001 }, { maxEdits: 1025 },
     { resources: [] }, { resources: [' '] }, { from: 'reader' },
   ]) {
     expect((await post('delegations', { ...grant, ...invalid })).statusCode).toBe(400)
