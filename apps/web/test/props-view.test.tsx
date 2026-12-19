@@ -203,7 +203,7 @@ test('上传失败显示错误提示并保留原道具图', async () => {
     target: { files: [file] },
   })
 
-  expect(await screen.findByText('道具图片上传失败，请重试')).toBeVisible()
+  await waitFor(() => expect(screen.getByText('道具图片上传失败，请重试')).toBeVisible())
   expect(runtime.entityStore.getProp('prop_watch' as PropId)?.imageAssetId).toBe('asset_watch')
   expect(screen.getByRole('img', { name: '旧怀表' })).toHaveAttribute('src', '/api/assets/asset_watch')
 })
