@@ -1,15 +1,21 @@
-# P4.1 编辑能力一致性补齐验收报告
+# P4 单人 Studio 与 Agent 协作验收报告
+
+## 调整后的验收结论
+
+新建协议 4 场景的单人工作流已实跑。Agent 放置 Box，用户在属性面板将 X 从 0 改为 1，Agent 改为 2，用户撤销回 1，重做至 2，刷新仍为 2。另一场景中，Agent 的 65 次变换只推进一个修订，用户撤销和重做后两个独立浏览器分别收敛到 2 和 65。服务端验证重启后恢复用户历史，代理越权撤销被拒绝。
+
+全量回归后对场景复制、相机查询、桌面退出、FBX 关联资源与原生轨道批量编辑做了增量修改，下列结果按执行阶段记录。最终 SDK 为 DreamBird `64bc132d3`，DreamLoom 制品提交为 `154ce4cf`。最后一轮针对 SDK 导入、真实浏览器、服务端、Web、关键帧查询与编辑、生产资源和 MCP 复测。安装包、真实模型对话和逐手势一致性仍待验收。
 
 ## 验收环境与方法
 
 - 环境：macOS，Node 24（`PATH=/opt/homebrew/opt/node@24/bin:$PATH`），pnpm 10，Chromium 与 Google Chrome；DreamLoom 工作目录 `/Users/huhui/Projects/DreamLoom`，DreamBird 工作目录 `/Users/huhui/Projects/theatre`。
-- 基线：DreamLoom `c0c9128a`，DreamBird `284347f5`。所有结果基于当前工作区代码、重新构建的 DreamBird Workbench 与更新后的最终 vendor tarball。
+- 最低基线为 DreamLoom `c0c9128a`、DreamBird `284347f5`。本轮从两个仓库已同步的本地提交 `3e446174`、`916bc8456` 继续开发。全量数据记录执行时的版本，SDK 更新后只对受影响链路复测。
 - 测试类型：领域与权威单元测试、真实协议 4 服务端与临时 SQLite 集成测试、真实 WASM 内核测试、Web 组件测试、桌面进程与 IPC 测试、真实临时服务端与双 Chromium 用户上下文的浏览器端到端脚本、类型检查、生产构建、资源哈希核对及隔离离线安装。
 - 数据库与临时文件：服务端测试通过 `scripts/with-temp-dir.mjs` 在独立临时目录创建真实临时数据库与对象存储；场景恢复通过临时目录中的实际服务端进程验证。
 
 ## 三模式一致性对比口径
 
-三种模式的等价操作以持久化场景状态为最终比较对象。比较覆盖对象键与层级、UID、位置旋转缩放、建模文档与参数、稳定顶点/边/面 ID、UV/法线/材质/顶点色、修改器链、动画轨道与动作、关键帧与分量曲线、骨骼绑定与姿势值、资产 `blobId` 与摘要、撤销重做后的状态以及保存重开后的状态。业务字段中的对象键、稳定 ID、资产摘要与曲线值全部保留参与比较。
+按业务字段分组对照。对象键、层级、位置、旋转、缩放、建模参数、拓扑 ID、UV、法线、材质、修改器、动画轨道、关键帧、骨骼、资产摘要、撤销重做和重开分别由下列测试覆盖。只有同一输入重放的字段列作跨模式等价，其余标为单路径或多客户端收敛。
 
 明确排除的非业务差异：
 
@@ -19,7 +25,9 @@
 - 模式切换信封字段：`protocol`、`collaboration`、`canEdit`、顶层 `revision`、`incarnation` 与历史步骤序号；这些字段反映模式激活与并发代次，撤销重做与重开后的业务状态仍按上述持久化字段比较。
 - 同一数值经 WASM `float32` 存储后再序列化时，颜色等分量允许 `1e-6` 数值容差；位置、拓扑 ID、曲线结构、对象引用与资产摘要按严格相等比较。
 
-上述口径下，单人本地编辑总线与协作权威共用 `applySharedEdits`、`validateEdit` 与历史步骤；DreamBird `p41BatchGeometry.test.ts` 直接比较本地总线提交前后与撤销/重做后的持久化状态严格相等，并验证共享权威事务的原子历史与重启恢复。DreamLoom `p41-consistency.mts` 从同一初始场景出发，经真实浏览器验证单人属性编辑持久化、激活协议 4 后双用户状态收敛、协作撤销重做、Agent Pipe 创建对象、自定义 Geometry Pipe 与混合拓扑拆分、大模型双用户可见、1000 条分片事务提交与刷新重开一致；`p41-capabilities.mts` 另验证双用户快捷键撤销重做、结构菜单复制与父子重挂、材质覆盖与贴图绑定、内置 Manny Mixamo rig 稀疏自定义姿势后 Agent Pipe FK/IK、65 条 Agent Pipe 原子提交、动作条与分量关键帧及刷新持久化。
+- 同一输入对照使用 `headless-camera.test.ts`。真实 MCP 在两个空场景执行相同的实体建模和切割，比较初始及编辑后的统计与拓扑，严格比较最终修改器，重开后复核哈希和结果。修复了配方文本多出换行的问题。旧模式对象名为 `model:参数化长方体`，协议 4 为 `model:part`，按各自回执中 part 的绑定定位。对象名差异保留为兼容性问题。
+- 单路径历史和原子性由 `p41BatchGeometry.test.ts` 等验证。真实 rig、资产、分量曲线和稳定 ID 的具体断言见分项表。
+- 多客户端收敛、旧场景升级、新场景人机交替由浏览器脚本验证。未对整张能力矩阵执行三份场景逐字段重放。
 
 ## 实际执行命令与结果
 
@@ -29,21 +37,21 @@
 cd /Users/huhui/Projects/theatre
 PATH=/opt/homebrew/opt/node@24/bin:$PATH node node_modules/jest/bin/jest.js \
   packages/workbench/src/scene --maxWorkers=4 \
-  --modulePathIgnorePatterns='/(\.worktrees|\.claude)/'
+  --modulePathIgnorePatterns='/(\.worktrees|\.claude)/' --silent
 ```
 
-结果：
+修复后的全量结果如下。
 
-- `Test Suites: 2 failed, 1 skipped, 302 passed, 304 of 305 total`
-- `Tests: 2 failed, 5 skipped, 2685 passed, 2692 total`
-- `Time: 113.466 s`
+- 304 个测试套件全部通过。
+- 2690 项通过。
+- 耗时 30.024 秒。Jest 提示一个 Worker 被强制回收，进程退出码为 0。
 
-两项失败均为既有建模 Worker 时序用例在 Jest 默认 5000 ms 超时失败，单独重跑仅该超时用例失败：
+之前两项超时源于假时钟与生产冷启动、后续请求的超时边界不符。更新断言后全量通过，生产限额未变。涉及以下两项。
 
 - `packages/workbench/src/scene/modeling/runtime.test.ts`：`watchdog rejects queued work, a terminated worker cannot answer for a new session`
 - `packages/workbench/src/scene/modeling/commands.race.test.ts`：`a worker fault (timeout) blocks writes until a clean rebuild`
 
-`t2Blender.test.ts` 与 `tests/scenes/blender/reference.py` 已移除；对应场景回归报告器 3 项测试和剩余 5 个场景 Jest 套件 59 项测试通过，报告器不再要求 T2 阶段或指标。
+此前按要求移除了旧 Blender 回归及其 CI 引用。本轮未删除或跳过用例。
 
 本轮重点新增与修改测试已随上述全量执行通过：`p41BatchGeometry.test.ts`、`p41ActionHistory.test.ts`、`p41RigAndIk.test.ts`、`sharedPathClip.test.ts`、`domainAuthority.test.ts` 等。
 
@@ -54,16 +62,19 @@ cd /Users/huhui/Projects/theatre
 PATH=/opt/homebrew/opt/node@24/bin:$PATH pnpm --filter @dreamerbird/workbench typecheck
 PATH=/opt/homebrew/opt/node@24/bin:$PATH pnpm --filter @dreamerbird/workbench build
 PATH=/opt/homebrew/opt/node@24/bin:$PATH pnpm --filter @dreamerbird/workbench build:scene
-PATH=/opt/homebrew/opt/node@24/bin:$PATH pnpm --dir packages/workbench pack
+PATH=/opt/homebrew/opt/node@24/bin:$PATH pnpm --dir packages/workbench pack --pack-destination /Users/huhui/Projects/DreamLoom/.tmp
 ```
 
-结果：类型检查、生产构建、场景构建与打包均退出码 0；打包产物已覆盖 DreamLoom `vendor/dreamerbird/dreamerbird-workbench-2.10.0-rc.1-async.tgz`。
+结果：类型检查、生产构建、场景构建与打包均退出码 0；打包产物已覆盖 DreamLoom `vendor/dreamerbird/dreamerbird-workbench-2.10.0-rc.1-studio.3.tgz`。
+
+FBX 修改后再次执行 `node node_modules/jest/bin/jest.js packages/workbench/src/scene/assetLibrary packages/workbench/src/scene/collaboration/projectModels --maxWorkers=3 --modulePathIgnorePatterns='/(\.worktrees|\.claude)/' --silent`，26 套件 169 项通过，耗时 5.497 秒。再次执行类型检查、构建与打包成功。
 
 ### 2. DreamLoom 包级与专项测试
 
 ```sh
 cd /Users/huhui/Projects/DreamLoom
-PATH=/opt/homebrew/opt/node@24/bin:$PATH pnpm --filter @dreamloom/stage-runtime test
+(cd packages/stage-runtime && node ../../scripts/with-temp-dir.mjs vitest run)
+(cd apps/agent-service && node ../../scripts/with-temp-dir.mjs vitest run)
 PATH=/opt/homebrew/opt/node@24/bin:$PATH pnpm --filter @dreamloom/agent-runtime test
 PATH=/opt/homebrew/opt/node@24/bin:$PATH pnpm --filter @dreamloom/desktop test
 
@@ -76,7 +87,7 @@ PATH=/opt/homebrew/opt/node@24/bin:$PATH node ../../scripts/with-temp-dir.mjs vi
 | 包 | 测试文件结果 | 测试项结果 |
 | --- | --- | --- |
 | `@dreamloom/stage-runtime` | 1 passed | 4 passed |
-| `@dreamloom/script-core` | 46 passed | 437 passed（4.00 秒） |
+| `@dreamloom/script-core` | 46 passed | 438 passed（4.83 秒） |
 | `@dreamloom/agent-service` | 1 passed, 1 skipped | 29 passed, 1 skipped |
 | `@dreamloom/agent-runtime` | 13 passed | 119 passed |
 | `@dreamloom/desktop` | 21 passed, 1 skipped | 204 passed, 1 skipped |
@@ -91,7 +102,7 @@ DREAMLOOM_TEST_WEB_DIST=1 CHROMIUM_PATH='/Applications/Google Chrome.app/Content
   PATH=/opt/homebrew/opt/node@24/bin:$PATH node ../../scripts/with-temp-dir.mjs vitest run test/headless-camera.test.ts
 ```
 
-结果：`1 passed (1)`。默认不设置 `DREAMLOOM_TEST_WEB_DIST=1` 时该用例按既有条件跳过。
+最终生产 MCP 用例 1 项通过，用例耗时 7.879 秒。桌面生产资源测试同样显式启用，1 项通过。
 
 ### 3. DreamLoom 服务端完整测试
 
@@ -100,18 +111,23 @@ cd /Users/huhui/Projects/DreamLoom/apps/server
 PATH=/opt/homebrew/opt/node@24/bin:$PATH node ../../scripts/with-temp-dir.mjs vitest run
 ```
 
-结果：`Test Files 122 passed (122)`，`Tests 1387 passed (1387)`，耗时 40.87 秒，退出码 0。
+服务端全量 122 个文件 1388 项通过，耗时 34.32 秒。复制与旧入口修改后，场景路由、协议与旧写入专项合计 29 项通过。
 
-最终 SDK 下的 P4.1 专项定向集合包含 19 个测试文件、169 项通过，覆盖分片批量事务、5/20/50 MiB 资产上传、协议 4 模型 blob、真实人物 rig、旧写入口关闭、发布恢复、协议集成与摄影棚委托等路径。
+最终归档下，以下 6 个文件 43 项通过，耗时 14.77 秒。
+
+```sh
+cd apps/server
+node ../../scripts/with-temp-dir.mjs vitest run test/stage-protocol.integration.test.ts test/stage-legacy-write-closure.test.ts test/stage-batch-transactions.test.ts test/stage-blob-uploads.test.ts test/stage-model-blobs.test.ts test/stage-real-rig.integration.test.ts
+```
 
 ### 4. DreamLoom Web 完整测试
 
 ```sh
 cd /Users/huhui/Projects/DreamLoom/apps/web
-PATH=/opt/homebrew/opt/node@24/bin:$PATH node ../../scripts/with-temp-dir.mjs vitest run
+DREAMLOOM_TEST_WEB_DIST=1 PATH=/opt/homebrew/opt/node@24/bin:$PATH node ../../scripts/with-temp-dir.mjs vitest run
 ```
 
-结果：`Test Files 210 passed | 1 skipped (211)`，`Tests 2104 passed | 1 skipped (2105)`，耗时 91.56 秒，退出码 0。跳过项为需生产产物与外部浏览器环境的 `test/workbench-worker.test.ts`。
+Web 全量 211 个文件 2105 项通过，耗时 100.50 秒。增量复测 cameraAgent、API 和 StageCatalogs 合计 78 项通过，agent-runtime 的 runtime 用例 49 项通过。
 
 最终 SDK 下 Web 定向测试：
 
@@ -133,16 +149,22 @@ PATH=/opt/homebrew/opt/node@24/bin:$PATH pnpm --filter @dreamloom/web build
 PATH=/opt/homebrew/opt/node@24/bin:$PATH pnpm --filter @dreamloom/web exec tsc --noEmit
 PATH=/opt/homebrew/opt/node@24/bin:$PATH pnpm --filter @dreamloom/server exec tsc --noEmit
 PATH=/opt/homebrew/opt/node@24/bin:$PATH pnpm --filter @dreamloom/desktop build
+for pkg in desktop agent-service stage-runtime script-core agent-runtime; do
+  pnpm --filter "@dreamloom/$pkg" exec tsc --noEmit
+done
+export DREAMLOOM_TEST_WEB_DIST=1
+(cd apps/web && node ../../scripts/with-temp-dir.mjs vitest run test/reproducible-build.test.ts test/workbench-worker.test.ts)
+(cd apps/desktop && node ../../scripts/with-temp-dir.mjs vitest run test/modeling-assets.test.ts)
 ```
 
-结果：Web Vite 生产构建、Web 类型检查、服务端类型检查与桌面端生产构建均退出码 0。Web 生产构建产出 `apps/web/dist/assets/kernel-C9ICga7G.wasm`。
+Web、桌面生产构建及以上 7 个包的类型检查均通过。最终 Web 构建耗时 23.39 秒。Vite 提示大分块，桌面 CJS 构建提示 import.meta。最终 Web 制品及 Worker 测试 15 项通过，其中慢启动、超时与恢复用例耗时 30.010 秒。
 
 ### 6. WASM 与 Worker 生产资源
 
 核对结果：
 
 - Web 生产资源 `apps/web/dist/assets/kernel-C9ICga7G.wasm`、DreamBird 构建 `packages/workbench/dist/scene/modeling/kernel.wasm`、锁文件安装后的 `dist/scene/modeling/kernel.wasm` 与最终 tarball 内 `kernel.wasm` 的 SHA-256 均为 `fc022e10fd895f3308e63cdd8e1bb61162e626d56b36d82e4c756764f8b2bd11`。
-- 最终包内 `dist/collaboration.mjs` SHA-256 为 `b7954c6a563b6ade20b38d5faf61b7f00a3e4e1ce961769c17f3b42e286102b6`；包内 `dist/scene/modeling/modeling.worker.js` SHA-256 为 `d67e4e0fdb1c89b349b186ae73ab3ac6ba8e0c55c44340231331e03591e7960e`。
+- 最终包内 `dist/collaboration.mjs` SHA-256 为 `c631b24ef4531c851f0ce31113e34455877365b33eaa044745c84fdcb78811a4`；包内 `dist/scene/modeling/modeling.worker.js` SHA-256 为 `d67e4e0fdb1c89b349b186ae73ab3ac6ba8e0c55c44340231331e03591e7960e`。
 - Web 生产 Worker 资源 `apps/web/dist/assets/modeling.worker-CaJFDnFt.js` SHA-256 为 `694cd89da050605c38abd0c6b9b6bdda309e89dddf0bcfd391eebc11ffafeefe`。
 - `modelingProtocol = 25`，`modelingWorkerProtocol = 26`；服务端通过 `DREAMLOOM_STAGE_KERNEL_PATH` 或安装包解析同一 `kernel.wasm`，桌面端使用 `server-resources/stage-kernel.wasm`。
 
@@ -150,14 +172,14 @@ PATH=/opt/homebrew/opt/node@24/bin:$PATH pnpm --filter @dreamloom/desktop build
 
 DreamLoom 根 `package.json` 与 `pnpm-lock.yaml` 引用本地 vendor tarball：
 
-- 文件：`vendor/dreamerbird/dreamerbird-workbench-2.10.0-rc.1-async.tgz`
-- 大小：45,185,357 字节
-- SHA-256：`2059936929790c88c7108ad4f7dd55d1f612d6fdd6b2d058582d5187139154c1`
-- SHA-512 base64 完整性：`RBHVbzmT4OnJfI2hWqbbMO5ElzKGJRvCvjKqdJqyrZKSIdU9v+KkowIyWLUKPaw3MqhpwmxcU150LL3haA9BMQ==`
+- 文件：`vendor/dreamerbird/dreamerbird-workbench-2.10.0-rc.1-studio.3.tgz`
+- 大小：45,186,217 字节
+- SHA-256：`ea2efe03f33a5e1f35f84d558637a18af99adb6b58edda3a4270bb6b5e851df2`
+- SHA-512 base64 完整性：`Uh+tc/ILWZnjWNIWMdsSV2i4Xokr4wRBzsmxcJJeZymfJ/t7ggbeDmHQBIhEpJ3Y7PbX/3Oe8/9h2mink3qTXg==`
 
-`pnpm-lock.yaml` 的 integrity 与上述 SHA-512 一致。隔离目录仅声明五个 vendor tarball 并显式声明匹配的 peer 依赖版本（`react 19.2.8`、`react-dom 19.2.8`、`three 0.187.0`、`@react-three/fiber 9.8.2`、`@types/react 19.2.18`、`@types/react-dom 19.2.4`），使用已填充的 pnpm store 执行 `pnpm install --offline --frozen-lockfile --ignore-workspace --ignore-scripts`，安装成功，安装后的 `collaboration.mjs` 与 `kernel.wasm` 哈希与归档一致。空 store 环境需先联网填充一次依赖。
+`pnpm-lock.yaml` 的 integrity 与上述 SHA-512 一致。隔离目录仅声明五个 vendor tarball 并显式声明匹配的 peer 依赖版本（`react 19.2.8`、`react-dom 19.2.8`、`three 0.187.0`、`@react-three/fiber 9.8.2`、`@types/react 19.2.18`、`@types/react-dom 19.2.4`），先执行 `pnpm install --offline --ignore-workspace --ignore-scripts --lockfile-only`，再使用已填充的 pnpm store 执行 `pnpm install --offline --frozen-lockfile --ignore-workspace --ignore-scripts`，安装 115 个包成功，安装后的 `collaboration.mjs` 、`modeling.worker.js` 与 `kernel.wasm` 哈希与归档一致。空 store 环境需先联网填充一次依赖。
 
-本轮工作区测试与构建针对最终 tarball 构建产物；安装后的 `collaboration.mjs` 与 `kernel.wasm` 哈希与归档一致。
+最终工作区执行 `pnpm install --offline --frozen-lockfile`。`collaboration.mjs`、`kernel.wasm` 和 Worker 与独立消费者安装结果一致。
 
 ### 8. 浏览器端到端回归
 
@@ -180,9 +202,39 @@ node scripts/with-temp-dir.mjs node apps/server/node_modules/tsx/dist/cli.mjs \
 - `stage-sharing.mts`（旧协议 3）：覆盖协作开关、双人移动、412 冲突、草稿保留与放弃、丢失确认后的幂等键重放、丢失版本通知后的追赶与撤销、离线提交与重连、画布连接保持。
 - `stage-protocol4.mts`（协议 4）：覆盖双用户加入、协作撤销重做、Camera Agent 命令、修订冲突、Scene Pipe 创建对象、结构重命名，以及激活后旧 PATCH、PUT、moves 路径不再写入。
 - `p41-consistency.mts`（协议 4.1 专项）：真实临时服务端与临时数据库、两个独立 Chromium 上下文；单人编辑持久化后激活协议 4，双用户协同撤销重做收敛，Agent Pipe 创建对象，Geometry Pipe 生成模型并按顶点/边/面稳定 ID 混合拆分，8,393,291 字节 GLB 经分片上传并完成内容寻址存储，双用户可见且摘要校验一致，1000 条编辑分片事务提交后刷新重开仍显示属性值 1000，页面无错误。
+  上传专项在分片索引 1 连续三次失败后刷新并重选，复用会话，仅补传该片，Agent 使用已授权摘要导入。glTF 携带 BIN 和 PNG，FBX 携带 PNG，转换后分别为 7,370,692 和 6,581,416 字节。两者均检查网格、基础色纹理、内嵌图像、缓冲区、内容摘要、双用户重开和持久化引用。
 - `p41-capabilities.mts`（协议 4.1 能力专项）：真实临时服务端、临时数据库与两个独立 Chromium 上下文；覆盖双用户快捷键撤销/重做收敛、共享结构菜单对象复制与父子重挂、材质标量覆盖、贴图上传并绑定 `mapBlobId` 后存储摘要校验、内置 Manny Mixamo rig 稀疏自定义姿势后 Agent Pipe FK/IK 提交、65 条 Agent Pipe `solid` 命令单修订原子提交并持久化 65 个对象、共享 UI 动作条与贝塞尔分量关键帧创建、刷新后持久化与无页面错误。
+  新增单人场景、65 项结构化变换、复制重挂、Key Light 强度、贴图、自定义相机路径和时间键、实际 Mixamo Walk In Place 轨道与片段混合、Pipe 预检与执行失败无部分写入。上述证据来自浏览器操作与状态断言。
 
 Agent 浏览器验收边界：`stage-protocol4.mts`、`p41-consistency.mts` 与 `p41-capabilities.mts` 使用 Playwright `page.routeWebSocket` 桥接 `/api/dramas/:dramaId/stage-agent` 的 Agent WebSocket 传输。页面连接的临时服务端、SQLite 数据库、认证与剧目成员校验、服务端授权、协议 4 权威、租约与资产上传均使用真实实现；桥接只替代 Agent 传输通道，独立真实模型对话服务未在本环境验收。
+
+### 9. 原生关键帧增量验收
+
+`a2c5bed` 的 `listResources(kind="timelineKeys")` 从权威快照分页读取模型姿势或变换分量的时间、插值、控制柄和修订。使用 Manny Mixamo 的 1 秒与 2 秒姿势键，在 3、4 秒创建副本，检查新 ID 与相同姿势值。故意让 4 秒键先移动到 5 秒，随后 2 秒键与 3 秒键碰撞。断言整场景未变且无新增修订。删除复制键后，把 1、2 秒键一起移动到 2、3 秒，验证原 ID 保留，用户撤销和重做，再验证两枚旋转键的贝塞尔控制柄、分页、角度换算与重开。真实双上下文 `p41-capabilities.mts` 退出码 0。
+
+```sh
+(cd packages/script-core && node ../../scripts/with-temp-dir.mjs vitest run test/camera-agent.test.ts)
+(cd packages/agent-runtime && node ../../scripts/with-temp-dir.mjs vitest run test/camera-studio.test.ts test/runtime.test.ts test/boundary.test.ts)
+(cd apps/web && node ../../scripts/with-temp-dir.mjs vitest run src/stage/sharedCameraAgent.test.ts src/stage/cameraAgent.test.ts src/stage/browserCameraAgent.test.ts src/stage/desktopCameraAgent.test.ts)
+(cd apps/agent-service && node ../../scripts/with-temp-dir.mjs vitest run test/agent-service.test.ts)
+```
+
+以上各组分别通过 37、82、80、29 项。已复查 script-core、agent-runtime、Web、服务端、桌面端和 agent-service 类型，并重新构建 Web 和桌面端，验证生产资源和无头 MCP。
+
+### 10. macOS 桌面端
+
+```sh
+cd apps/desktop
+node node_modules/electron/install.js
+node scripts/ensure-electron-native.mjs
+node ../../scripts/with-temp-dir.mjs @playwright/test test camera-studio.spec.ts camera-agent.spec.ts --output=../../.tmp/p4-electron-results --reporter=line
+node ../../scripts/with-temp-dir.mjs @playwright/test test camera-studio.spec.ts camera-agent.spec.ts --grep "macOS application menu|restores snapshots|inspect modeling access" --output=../../.tmp/p4-studio-results --reporter=line
+node ../../scripts/with-temp-dir.mjs @playwright/test test camera-agent.spec.ts --grep "inspect modeling access|names and opens a copy|preserves an instance rename" --output=../../.tmp/p4-studio-results --reporter=line
+```
+
+本机恢复 Electron 38.8.6 运行时和原生 SQLite 后，首次 28 项中 25 项通过、2 项失败、1 项按原有项目条件跳过，耗时 7.9 分钟。双会话切换场景仅在内嵌 Agent 项目运行且通过。启动期间退出引发阻塞对话框，另一个用例依赖已变更的工具栏结构。修复后菜单、快照恢复与导出、两种进程的新场景协议与修订验证共 4 项通过，耗时 1.2 分钟。主进程、窗口、菜单 Vitest 复测 40 项通过。桌面对话由测试服务提供脚本响应，工具、IPC、场景、数据库、渲染与导出实际运行。
+
+最终生产构建下，两种 Agent 进程新建场景、复制并继续编辑、实例重命名与复制保留共 6 项通过，耗时 32.4 秒。
 
 ## 性能数据
 
@@ -190,15 +242,16 @@ Agent 浏览器验收边界：`stage-protocol4.mts`、`p41-consistency.mts` 与 
 
 | 场景 | 观测耗时 | 来源 |
 | --- | --- | --- |
-| DreamBird 场景模块全量（305 个测试文件） | 113.466 s | DreamBird Jest 全量日志 |
-| DreamLoom 服务端全量（122 个文件 1387 项） | 40.87 s | 服务端完整测试 |
-| DreamLoom Web 全量（211 个文件 2104 项通过、1 项跳过） | 91.56 s | Web 完整测试 |
-| DreamLoom `script-core` 全量（46 个文件 437 项） | 4.00 s | script-core 完整测试 |
-| 分片批量事务定向文件 12 项（含 65/256/1000 条与委托 256 条） | 约 2.4 s | `stage-batch-transactions.test.ts` 最终日志 |
-| 协议 4 模型 blob 5 MiB 导入与重开撤销重做 | 约 1.6 s | `stage-model-blobs.test.ts` 最终日志 |
-| 协议 4 模型 blob 20 MiB 导入与重开撤销重做 | 约 3.5 s | `stage-model-blobs.test.ts` 最终日志 |
-| 协议 4 模型 blob 50 MiB 导入与重开撤销重做 | 约 7.7 s | `stage-model-blobs.test.ts` 最终日志 |
+| DreamBird 场景 304 套件 2690 项 | 30.024 s | Jest |
+| DreamLoom 服务端 122 个文件 1388 项 | 34.32 s | Vitest |
+| DreamLoom Web 211 个文件 2105 项 | 100.50 s | 含生产 Worker |
+| script-core 46 个文件 438 项 | 4.83 s | Vitest |
+| 65、256、1000 条等批量事务共 12 项 | 1.927 s | `stage-batch-transactions.test.ts` |
+| 5 MiB GLB 导入、重启、撤销重做 | 1.486 s | `stage-model-blobs.test.ts` |
+| 20 MiB GLB 导入与重启 | 3.237 s | 同上 |
+| 50 MiB GLB 导入与重启 | 7.904 s | 同上 |
 | 四个真实浏览器 E2E 脚本 | 退出码均 0，未统一记录墙钟 | 浏览器回归执行结果 |
+| 协议 3 三次操作，第三次含断线 | 总耗时 60、95、4970 ms，发出请求至同伴 13、38、4920 ms | `stage-sharing.mts` |
 
 浏览器 `p41-consistency.mts` 中，大于 5 MiB 的 GLB 实际缓冲长度为 8,393,291 字节，脚本完成后服务端下载原始载荷大于 5 MiB 且 SHA-256 与 `uploadedBlobId` 一致；1000 条编辑经 HTTP 分片事务提交并刷新后持久化属性为 1000。
 
@@ -212,8 +265,12 @@ Agent 浏览器验收边界：`stage-protocol4.mts`、`p41-consistency.mts` 与 
 6. 路径片段与 `path_orientation` 缺少逆操作、`default` 无法恢复未设置状态，父子重挂 `exclusive` 与能力声明不一致；已在 `domainPathClip.ts`、`domainPipe.ts`、`domainParent.ts` 修复，并由 `sharedPathClip.test.ts` 与 `domainAuthority.test.ts` 覆盖跨重开撤销重做与对象快照历史。
 7. 旧版 Scene Pipe 的部分命令参数转换不一致：`fk/ik model` 选项仅接受 `limits` 且 `ik` 不允许 `true`，`path`/`anchor` 变换未映射，`root_motion` 丢失 `synchronization`，`updateGroup` 多字段只生成单条命令，`meshKnife/meshJoin/meshEdit/modeling` 缺少数量与预算校验；已在 `sharedCameraAgent.ts` 修复并通过 `sharedCameraAgent.test.ts` 全部断言。
 8. 新增 `updateMaterial` 结构化材质操作后，`sharedCameraAgent.test.ts` 与 `cameraAgent.test.ts`、`packages/script-core/test/camera-agent.test.ts` 覆盖颜色、标量、五个贴图槽、回执精确匹配、无槽拒绝与非法字段拒绝；`p41-capabilities.mts` 在真实双端浏览器覆盖材质标量覆盖与贴图上传绑定。
-9. DreamBird 全量回归中 2 项建模 Worker 测试在 Jest 5000 ms 超时失败，单独重跑仍仅该超时用例失败，属既有基线时序问题。
-10. `script-core` 全量在默认沙箱下两个 HTTP contract 文件因 `listen EPERM` 失败，提升本地端口权限后 46 个文件 437 项全部通过。
+9. DreamBird 两项 Worker 超时按实际冷启动和复用时限修复，见第 1 节。
+10. `script-core` 全量在默认沙箱下两个 HTTP contract 文件因 `listen EPERM` 失败，提升本地端口权限后 46 个文件 438 项全部通过。
+11. 服务端初次 1387 项通过、1 项失败。50 MiB 夹具单一位置访问器超过四百万顶点上限。改为含有效法线的真实网格后通过，未放宽预算。
+12. Web 初次 2103 项通过、1 项失败、1 项条件跳过。制品测试仍指向旧归档名。更新后同时核验 overrides 和各归档 SHA-512，显式启用生产资源测试后全量通过。
+13. Electron 启动退出与菜单测试修复过程见第 10 节。
+14. 复制场景增量修改后，Camera Studio 工具测试的两个平台分支仍断言旧请求体。`035a958` 要求请求中同时具备名称与 `inheritProtocol: true`，两项复测通过。
 
 ## P4.1 分项验收结论
 
@@ -221,24 +278,26 @@ Agent 浏览器验收边界：`stage-protocol4.mts`、`p41-consistency.mts` 与 
 | --- | --- | --- |
 | P4.1-A 编辑能力排查 | `docs/p4-1-capability-matrix.md` 覆盖清单所列全部能力维度，区分持久化、本地视图与受限操作，逐项列实现位置、测试证据与剩余缺口 | 已完成；未提供入口的能力如实列为缺口 |
 | P4.1-B 高级 Geometry Pipe 配方 | `p41BatchGeometry.test.ts` 覆盖受控 recipe、修改器链确定性、烘焙后继续编辑、多来源布尔与冻结、拒绝非法 recipe；`p41-consistency.mts` 覆盖真实双端 Geometry Pipe 建模；`sharedCameraAgent.test.ts` 覆盖 Pipe 数量/结构/预算校验 | 已完成；未见任意合法 recipe 最坏运行时间上界断言 |
-| P4.1-C 旧版复杂 Scene Pipe | `sharedCameraAgent.test.ts` 28 项覆盖动作键/曲线/选区、IK、`fk/ik limits` 转发、路径/锚点变换、`root_motion` settings、运动工具显式 gate、`bake_motion`、`refine_action`、`match_motion`、`display_path`、接触与待定姿势、`ik_contact` 采样、`follow` 路径键、结构化路由与材质共享提交；协议 4 浏览器脚本覆盖真实执行与委托；`p41-capabilities.mts` 覆盖 65 条 Agent Pipe 单修订提交 | 显式白名单覆盖清单能力；`property/texture/parent` 等未映射命令继续按原错误语义拒绝 |
-| P4.1-D 大型模型上传 | `stage-blob-uploads.test.ts` 8 项覆盖 5/20/50 MiB、重试、摘要、去重、取消、隔离、重启续传与长空闲补传；`stage-model-blobs.test.ts` 覆盖 5/20/50 MiB 稳定引用、重启与撤销重做、跨剧目拒绝；`httpLibrarySource.largeUpload.test.ts` 覆盖单机 5/20/50 MiB；`p41-consistency.mts` 上传 8,393,291 字节 GLB | 服务端、Web、单机与协议 4 已完成；Agent 无上传入口，未见弱网/长断线 E2E |
-| P4.1-E 批量事务 | `p41BatchGeometry.test.ts` 与 `stage-batch-transactions.test.ts` 覆盖 65/256/1000 条原子事务、整体撤销重做、部分失败无残留、预算、委托、幂等与重启；`p41-consistency.mts` 真实浏览器 1000 条提交并重开；`p41-capabilities.mts` 覆盖 65 条 Agent Pipe 单修订提交 | 已完成；Agent 结构化单次恰好 65 条跨 64 阈值的专项断言未见，由委托 256 条分片与浏览器 65 条 Agent Pipe 覆盖 |
+| P4.1-C 复杂 Scene Pipe | 共享 Agent 28 项、65 步原子提交、属性与贴图、复制重挂、预检失败、MCP 同输入几何对照 | 受控映射已验证，旧版分步失败、名称和本地副作用差异保留 |
+| P4.1-D 大型模型 | 5/20/50 MiB 网格、外部关联文件、上传恢复与摘要、权限隔离、重启、Agent 引用和双用户刷新 | 实测通过，文件选择由宿主负责 |
+| P4.1-E 批量事务 | 服务端 65/256/1000 条、委托 256 条、浏览器 65 项结构化及 65 步 Pipe、1000 条 HTTP 分片和重开 | 单修订和用户整体撤销重做通过 |
 | P4.1-F 混合元素选区拆分 | `p41BatchGeometry.test.ts` 覆盖七种元素组合、多对象、不连续与重叠、无效与过期拒绝、拓扑记录与变换保留、撤销重做与继续编辑；`p41-consistency.mts` 覆盖混合选区拆分 | 已完成；单机 UI 混合选区无独立浏览器 E2E |
-| P4.1-G 真实人物与动画 IK | `stage-real-rig.integration.test.ts` 使用内置真实 Manny、Quinn、Mixamo 骨骼 rig，覆盖 FK、局部/全身 IK、位置与旋转目标、镜像、指定时间姿势键、预设与自定义姿势、注册片段、混合层、分量曲线、多选关键帧事务、人机交替、并发与重启恢复；`p41RigAndIk.test.ts` 覆盖 rig 推导、缓存、空/稀疏姿势补齐、布尔 `limits` 与镜像历史；`p41-capabilities.mts` 覆盖真实浏览器内置 Manny Mixamo rig 稀疏自定义姿势后 Agent Pipe FK/IK 并刷新持久化 | 协议 4 真实 rig 集成与浏览器稀疏姿势 FK/IK 已完成；未覆盖交互式骨骼操控器浏览器 E2E |
+| P4.1-G 真实人物与动画 IK | `stage-real-rig.integration.test.ts` 使用内置真实 Manny、Quinn、Mixamo 骨骼 rig，覆盖 FK、局部/全身 IK、位置与旋转目标、镜像、指定时间姿势键、预设与自定义姿势、注册片段、混合层、分量曲线、多选关键帧事务、人机交替、并发与重启恢复；`p41RigAndIk.test.ts` 覆盖 rig 推导、缓存、空/稀疏姿势补齐、布尔 `limits` 与镜像历史；`p41-capabilities.mts` 覆盖真实浏览器内置 Manny Mixamo rig 稀疏自定义姿势后 Agent Pipe FK/IK 、实际步行动画混合并刷新持久化 | 协议 4 真实 rig 集成与浏览器稀疏姿势 FK/IK 已完成；未覆盖交互式骨骼操控器浏览器 E2E |
 | P4.1-H 权限并发与异常恢复 | `stage-protocol.integration.test.ts`、`stage-batch-transactions.test.ts`、`stage-blob-uploads.test.ts`、`stage-model-blobs.test.ts`、`stage-legacy-write-closure.test.ts`、`stage-library-routes.test.ts`、`stage-sharing.mts` 覆盖多人同/异对象、用户与 Agent、只读成员、授权过期与撤销、断线重连、丢失确认、服务端重启、重复请求、旧版本冲突、版本恢复回滚与旧协议写路径关闭 | 已完成；默认单机身份不能区分多个真实用户；真实模型对话与打包桌面 OS 验收未执行 |
 
 ## 未验收项与已知剩余问题
 
-- 本轮验收不宣称三种模式在所有入口达到完全一致。能力矩阵记录了仍存在的入口缺口：Agent 无对象复制、文件导入、任意父子重挂、灯光属性与环境编辑结构化入口；Scene Pipe 显式白名单未映射 `property`/`texture`/`parent`。共享结构菜单的对象复制与父子重挂已有 `p41-capabilities.mts` 真实浏览器证据。
-- DreamBird 全量回归中 2 项建模 Worker 测试在 Jest 5000 ms 超时失败，单独重跑仍超时，属既有基线时序问题。
-- 打包桌面端安装包的真实操作系统端到端验收、跨平台发布与独立真实模型对话服务未执行；浏览器 Agent 验收通过 Playwright WebSocket 路由桥接传输，页面所连服务端、临时数据库、成员校验、协议 4 权威与资产链路均使用真实实现。
-- 真实浏览器 E2E 未覆盖视口 Gizmo 拖拽、路径点/相机路径动画、动画混合/烘焙/精修/匹配、灯光属性/环境编辑、单机混合选区拆分及交互式骨骼操控器；上述路径由真实协议 4 服务端集成测试、真实 rig 测试、领域测试与组件测试覆盖。
-- Agent 结构化单次调用恰好 65 条并自动跨 64 阈值转分片的专项断言未见；服务端分片委托约束、委托 256 条分片事务与浏览器 65 条 Agent Pipe 原子提交分别有测试覆盖。单机 1000 条顺序编辑已由 `cameraAgent.test.ts` 覆盖。
-- 大文件上传未覆盖弱网或长断线条件的端到端续传；已覆盖缺失/损坏分片重试、摘要校验、取消清理、隔离、服务重启续传与长空闲补传缺失分片。
+- 旧协议 3 场景保留本地执行器。六个新增结构化编辑操作要求先激活协议 4。旧 Pipe 在后续步骤失败时保留前序结果，协议 4 将持久化步骤一次提交，提交后的导出和播放失败不会撤销已提交事务。
+- 同一脚本未显式指定名称时，本地与协议 4 可能生成不同对象名。消费方应读取回执绑定。动态骨骼、动画绑定和不可逆世界变换下的重挂受领域校验限制。
+- 文件选择与转换由宿主完成。Agent 用授权摘要导入模型，无本地任意路径读取接口。关联资源按文件名解析，有同名文件的多层目录存在歧义。浏览器验证了同标签页刷新、重选、补传，未做公网长时间丢包压测。
+- 环境为固定 RoomEnvironment。灯光支持内置 Key Light 与宿主注册属性。运动烘焙和匹配需要已有可采样轨道。
+- 真实浏览器覆盖关键工作流。Gizmo 拖拽、路径控制点、骨骼操控器、时间轴全部手势及烘焙、精修、匹配的组合尚未逐项从同一基线重放。
+- 已验收 macOS 本地构建的 Electron、后台 Chromium 和 MCP 工具。真实大模型对话、签名安装包及 Windows、Linux 的平台验收未执行。
 - 任意合法 Geometry recipe 的最坏运行时间上界未以断言固定；当前通过受控语法、8192 字符、32 条语句、64 个组合 token、事务预算与 1000 条编辑 5 秒内测试限制资源使用。
 - SDK 隔离离线安装依赖已填充的 pnpm store 或一次联网补齐 peer 依赖，并在隔离目录显式声明匹配的 peer 版本；生产发布前需完成实际平台安装包与真实部署环境复核。
 
 ## 部署与回滚
 
 部署前备份数据库、对象资产、旧锁文件和发布制品；协议 4 迁移使用增量 `0057_stage_authority`、`0058_stage_authority_archive`、`0059_stage_archived_versions`，不得改写已应用迁移。Web、服务端、桌面端、Worker 与 `kernel.wasm` 必须作为同一批次发布，确认 ABI 25、Worker 协议 26 与最终 SDK 哈希一致。回滚时先停止新写入并备份数据库，整体回退服务端、Web/桌面静态资源与资源文件，保留协议 4 表与已上传 blob 及授权行；恢复场景使用协议 4 `versions`/`restore` 或数据库备份，回滚期间禁止协议 4 与旧 PATCH/PUT/moves 混写同一场景。完整部署与回滚说明见 `docs/p4-1-implementation-report.md` 的兼容性、部署与回滚章节及 `docs/dreambird-integration.md`。
+
+若回退版本无法读取签发人历史或静态父级记录，需要恢复匹配的数据库和对象存储快照。切换前单独备份升级后的增量编辑，先在隔离环境验证恢复。
