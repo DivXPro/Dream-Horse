@@ -153,6 +153,19 @@ export async function runGestures(...checks: ((harness: GestureHarness) => Promi
         },
         undo: timeout => change(() => page.getByRole('button', { name: '撤销我的操作' }).click(), timeout),
         redo: timeout => change(() => page.getByRole('button', { name: '重做我的操作' }).click(), timeout),
+        restart: async () => {
+          const version = await revision()
+          const clients = [page, observer]
+          const urls = clients.map(client => client.url())
+          await Promise.all(clients.map(client => client.goto('about:blank')))
+          editorId = undefined
+          await app!.close()
+          app = await openServer()
+          await app.listen({ host: '127.0.0.1', port: Number(new URL(target).port) })
+          await Promise.all(clients.map((client, index) => client.goto(urls[index]!, { waitUntil: 'domcontentloaded' })))
+          await sync(version)
+          expect(await revision()).toBe(version)
+        },
         reopen: async () => {
           editorId = undefined
           const version = await revision()
@@ -188,6 +201,7 @@ export interface GestureHarness {
   read(): Promise<any>
   undo(timeout?: number): Promise<void>
   redo(timeout?: number): Promise<void>
+  restart(): Promise<void>
   reopen(): Promise<void>
   drag(from: Point, to: Point): Promise<void>
   commitStudio(action: () => Promise<void>, timeout?: number): Promise<void>

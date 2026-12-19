@@ -65,7 +65,7 @@ function bakedLayers(doc: Animation) {
   }))
 }
 
-export async function checkMotion({ page, observer, edit, send, read, undo, redo, reopen, commitStudio }: GestureHarness) {
+export async function checkMotion({ page, observer, edit, send, read, undo, redo, reopen, restart, commitStudio }: GestureHarness) {
   const pages = [page, observer]
   const assetId = await uploadWalk(page)
   await edit({
@@ -213,6 +213,10 @@ export async function checkMotion({ page, observer, edit, send, read, undo, redo
     tool: 'refine', data: { stripId: objectStrip.id, before: frames * 3, after: 6, changedChannels: 3 },
   })
   expect(await snapshot()).toEqual(refined)
+  await restart()
+  expect(await snapshot()).toEqual(refined)
+  for (const client of pages) await openTimeline(client)
+  await verifyBaked()
   for (const expected of [baked, aligned, original]) {
     await undo(transactionTimeout)
     expect(await snapshot()).toEqual(expected)
