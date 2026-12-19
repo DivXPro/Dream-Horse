@@ -56,7 +56,7 @@ export function buildAgentService(options: AgentServiceOptions) {
   const steerInboxes = new Map<string, ReturnType<typeof createSteerInbox>>()
   const steerKey = (scope: AgentSessionScope, turnId: string) =>
     JSON.stringify([scope.dramaId, scope.userId, scope.sessionId, turnId])
-  const app = Fastify({ logger: false, bodyLimit: 10 * 1024 * 1024 })
+  const app = Fastify({ logger: false, bodyLimit: 100 * 1024 * 1024 })
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof AgentRequestError) {
       return reply.code(error.statusCode).send({ error: { code: error.code, message: error.message } })

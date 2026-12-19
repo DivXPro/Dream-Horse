@@ -4,7 +4,7 @@ import { actionInstruction, buildRewriteSystemPrompt } from '@dreamloom/agent-ru
 import { isAgentLocale, resolveAgentLocale } from '@dreamloom/agent-runtime/i18n/locale'
 
 /**
- * 请求体上限是 10 MiB,而 prompt 只能容纳一个小片段:所有标量字段都要截断,
+ * 请求体上限是 100 MiB,而 prompt 只能容纳一个小片段:所有标量字段都要截断,
  * 否则一个超长 instruction/标题就能把上下文挤掉。selection.text 是载荷本身,不截断。
  */
 const MAX_INSTRUCTION_CHARS = 2_000

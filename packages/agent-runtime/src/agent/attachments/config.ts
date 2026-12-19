@@ -1,7 +1,7 @@
 import type { AgentAttachmentLimits } from './types.js'
 
 export const DEFAULT_AGENT_ATTACHMENT_LIMITS: AgentAttachmentLimits = {
-  maxBytes: 20 * 1024 * 1024,
+  maxBytes: 100 * 1024 * 1024,
   maxPerMessage: 10,
   maxSessionBytes: 200 * 1024 * 1024,
   textInlineMaxBytes: 64 * 1024,
@@ -19,7 +19,7 @@ function positiveInt(value: string | undefined, fallback: number): number {
  * Attachment limits from the environment, falling back per-key to
  * `DEFAULT_AGENT_ATTACHMENT_LIMITS` on missing or invalid values:
  *
- *   AGENT_ATTACHMENT_MAX_BYTES            (default 20 MiB)
+ *   AGENT_ATTACHMENT_MAX_BYTES            (default 100 MiB)
  *   AGENT_ATTACHMENT_MAX_PER_MESSAGE      (default 10)
  *   AGENT_ATTACHMENT_MAX_SESSION_BYTES    (default 200 MiB)
  *   AGENT_ATTACHMENT_TEXT_INLINE_MAX_BYTES (default 64 KiB)

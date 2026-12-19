@@ -217,8 +217,8 @@ export async function buildServer(opts: BuildServerOptions): Promise<FastifyInst
     : undefined
   // 单机形态的隐式身份:所有剧目归属列落固定本地用户。
   await ensureLocalUser(db)
-  // Keep the 10 MiB limit for large pasted messages and legacy transcript imports.
-  const app = Fastify({ logger: false, bodyLimit: 10 * 1024 * 1024 })
+  // Keep the 100 MiB limit for large pasted messages and legacy transcript imports.
+  const app = Fastify({ logger: false, bodyLimit: 100 * 1024 * 1024 })
   await app.register(websocket, { options: { maxPayload: 1024 } })
   await app.register(multipart, {
     limits: { fileSize: opts.maxUploadBytes ?? DEFAULT_MAX_UPLOAD_BYTES },

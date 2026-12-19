@@ -545,7 +545,7 @@ describe('agent routes', () => {
     // Long sessions re-send the whole transcript: >1 MiB must not 413.
     const created = await app.inject({ method: 'POST', url: `/api/dramas/${WS}/agent/sessions`, payload: {} })
     const { session } = created.json()
-    const longText = '长文本'.repeat(600 * 1024) // ~1.8 MiB, well under the 10 MiB cap
+    const longText = '长文本'.repeat(600 * 1024) // ~1.8 MiB, well under the 100 MiB cap
     const put = await app.inject({
       method: 'PUT',
       url: `/api/dramas/${WS}/agent/sessions/${session.id}/messages`,
