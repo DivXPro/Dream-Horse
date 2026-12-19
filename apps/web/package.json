@@ -18,6 +18,7 @@
     "@dnd-kit/utilities": "^3.2.2",
     "@dreamerbird/workbench": "2.10.0-rc.1",
     "@dreamerbird/core": "2.10.0-rc.1",
+    "@dreamerbird/threeik": "0.4.0",
     "@dreamerbird/r3f": "2.10.0-rc.1",
     "@dreamloom/script-core": "workspace:*",
     "@dreamloom/script-react": "workspace:*",

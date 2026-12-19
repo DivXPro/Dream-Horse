@@ -6,6 +6,7 @@ import type {
 import type { StageBlobRef } from '@dreamloom/script-core'
 import { localizedAssetName, type AssetNameTranslations } from './localizedAssetName.js'
 import { stageFetch, stageFetchResponse } from './api.js'
+import { stageBlobChunkedThreshold, uploadStageBlobChunked } from './stageBlobUpload.js'
 import { builtinMannequins, legacyMannequins, legacyMannequinRig, mannequinBlobUrl, mannequinRig } from './builtinMannequins.js'
 
 type LocalizedName = { name: string; nameI18n?: AssetNameTranslations }
@@ -101,6 +102,9 @@ export function createHttpLibrarySource({
       await stageFetch(fetchFn, `${root}/entries/${encodeURIComponent(id)}`, { method: 'DELETE' })
     },
     async putBlob(data, opts) {
+      if (data.size > stageBlobChunkedThreshold) {
+        return uploadStageBlobChunked(root, fetchFn, data, opts)
+      }
       const form = new FormData()
       form.set('file', data, 'stage-asset.bin')
       const response = await stageFetch<{ blobId: string }>(fetchFn, `${root}/blobs`, {

@@ -1,4 +1,4 @@
-import { cameraPipePlan, editSharedCamera, editSharedStage, sharedCameraSnapshot, submitCameraEdits, type SharedCameraScene } from './sharedCameraAgent.js'
+import { cameraPipePlan, editSharedCamera, editSharedStage, sharedCameraSnapshot, submitCameraEdits, type SharedCameraScene, type SharedMotionHost } from './sharedCameraAgent.js'
 import { pipeError } from './pipeError.js'
 import { withModelingAccess } from './modelingAccess.js'
 import { characterPathClipProgress, parseCharacterPathTimeline } from '@camera-sdk/characterPaths/timeline.js'
@@ -114,7 +114,10 @@ async function inspectMountedModel(
 }
 
 export async function runCameraAgentCommand(
-  editor: Pick<WorkbenchHandle, 'api' | 'getCommittedSceneState' | 'flushState'> & { sceneProps: Pick<WorkbenchHandle['sceneProps'], 'project'> },
+  editor: Pick<WorkbenchHandle, 'api' | 'getCommittedSceneState' | 'flushState'> & {
+    sceneProps: Pick<WorkbenchHandle['sceneProps'], 'project'>
+    motionHost?: SharedMotionHost
+  },
   scene: CameraScene,
   request: CameraAgentRequest,
   saveExport: CameraIpc['saveAgentExport'],
@@ -189,9 +192,13 @@ export async function runCameraAgentCommand(
     case 'validatePipe': {
       if (shared && observed) {
         try {
-          const { commands, steps, assetIds } = await cameraPipePlan(observed.state, command.script, api)
+          const { commands, steps, assetIds, context, features } = await cameraPipePlan(observed.state, command.script, api, editor.motionHost)
           const revision = commands.length ? await submitCameraEdits(shared, commands, observed.revision, signal, true) : observed.revision
-          return { type: command.type, sceneId, steps, assetIds, revision }
+          return {
+            type: command.type, sceneId, steps, assetIds, revision,
+            ...(context ? { context } : {}),
+            ...(features?.length ? { features } : {}),
+          }
         } catch (error) { throw pipeError(error) }
       }
       const validate = () => api.pipe.validate({ script: command.script })
@@ -335,7 +342,7 @@ export async function runCameraAgentCommand(
         if (operation.type === 'extendTimeline' && operation.durationSeconds <= (await api.sequence.getState()).length) {
           throw new CameraAgentError('INVALID_STAGE_EDIT')
         }
-        const result = await editSharedStage(shared, prepared, signal, api, scene.dramaId).catch(error => { throw pipeError(error) })
+        const result = await editSharedStage(shared, prepared, signal, api, scene.dramaId, editor.motionHost).catch(error => { throw pipeError(error) })
         if (operation.type === 'deleteObject' && operation.objectId === view.cameraId) delete view.cameraId
         return result
       }

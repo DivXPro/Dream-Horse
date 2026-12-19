@@ -1,6 +1,6 @@
 import type { WorkbenchApi } from '@dreamerbird/workbench'
 import {
-  applySharedEdits, bindEdit, configureSharedModeling, patchCommands, type EditCommand,
+  applySharedEdits, bindEdit, configureSharedModeling, maxTransactionEdits, patchCommands, type EditCommand,
 } from '@dreamerbird/workbench/collaboration'
 import initKernel from '@dreamerbird/workbench/collaboration/kernel.wasm?init'
 import { readScene, type SceneIndex } from '@camera-sdk/collaboration/domainScene.js'
@@ -62,7 +62,7 @@ function groupCommands(index: SceneIndex, op: Operation<'transformGroup'>): Edit
     return patchCommands(item.uid, patch)
   })
   // Splitting this transaction would leave a partially transformed group on conflict.
-  if (commands.length > 64) return invalid()
+  if (commands.length > maxTransactionEdits) return invalid()
   return commands
 }
 
@@ -128,15 +128,15 @@ async function meshPlan(
       const prefix = crypto.randomUUID()
       const args = ['mode' in first ? first.mode : 'selected', prefix]
       if ('selection' in first) {
-        // The SDK's legacy split accepts face roles. The Agent selection
-        // instead addresses IDs from topologyFromPacket, so convert atomically.
         if (!solid.shape.editable) commands.push({ uid, operation: 'convertTopology', args: [] })
-        const groups = (['vertices', 'edges', 'faces'] as const).filter(field => first.selection[field]?.length)
-        if (groups.length !== 1) return invalid()
-        const field = groups[0]!
-        const ids = first.selection[field]
-        const mode = field === 'vertices' ? 'vertex' : field === 'edges' ? 'edge' : 'face'
-        args.push(JSON.stringify({ mode, ids }))
+        const {vertices, edges, faces} = first.selection
+        const selection = {
+          ...(vertices?.length ? {vertices} : {}),
+          ...(edges?.length ? {edges} : {}),
+          ...(faces?.length ? {faces} : {}),
+        }
+        if (!Object.keys(selection).length) return invalid()
+        args.push(JSON.stringify(selection))
       }
       commands.push({ uid, operation: 'separateMesh', args })
       return { uid }

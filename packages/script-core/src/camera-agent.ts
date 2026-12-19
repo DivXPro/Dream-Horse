@@ -287,7 +287,10 @@ const meshStats = z.object({ vertices: revision, triangles: revision, edges: rev
 const pipeScript = z.string().min(1).max(32768)
 const contextFields = { region: resourceId, mode: resourceId, tool: resourceId.nullable(),
   selectionCount: revision, busy: z.boolean(), operators: z.array(resourceId) }
-const pipePlan = { context: z.object(contextFields).strict().optional(), steps: z.number().int().min(0).max(128), assetIds: z.array(resourceId) }
+const pipePlan = {
+  context: z.object(contextFields).strict().optional(), steps: z.number().int().min(0).max(128), assetIds: z.array(resourceId),
+  features: z.array(z.record(z.string(), z.unknown())).optional(),
+}
 const weight = z.number().min(0).max(1)
 const trackBlend = { blend: z.enum(['replace', 'additive']).optional(), influence: weight.optional(),
   mute: z.boolean().optional(), solo: z.boolean().optional() }
