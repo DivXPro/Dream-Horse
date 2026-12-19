@@ -1,19 +1,23 @@
 import { runGestures } from './fixtures/stage-gestures.js'
 import {
   checkFK, checkTimedFK, checkLocalIK, checkFullbodyIK, checkNonzeroTimedFK, checkFractionalTimedFK,
-  checkMannyRig, checkQuinnRig, checkQuinnMixRig,
+  checkMannyRig, checkQuinnRig, checkQuinnMixRig, checkImportedRig, checkImportedQuaterniusRig, checkMultiTargetIK,
 } from './fixtures/p41-rig.js'
+import { checkTimedLocalIK, checkTimedFullbodyIK } from './fixtures/p41-timed-ik.js'
 import { checkPath, checkPathTangent } from './fixtures/p41-path.js'
-import { checkTimeline, checkTimelineSelection, checkTimelineTracks, checkLargeSelection } from './fixtures/p41-timeline.js'
+import {
+  checkTimeline, checkTimelineSelection, checkTimelineTracks, checkLargeSelection, checkTimelineMultiObject,
+} from './fixtures/p41-timeline.js'
 import { checkCurveHandle } from './fixtures/p41-curve.js'
-import { checkMotion } from './fixtures/p41-motion.js'
+import { checkMotion, checkMotionCombinations, checkMotionRefinement } from './fixtures/p41-motion.js'
 
 const groups = new Map([
   ['pose', [checkFK, checkTimedFK, checkNonzeroTimedFK, checkFractionalTimedFK, checkLocalIK, checkFullbodyIK]],
   ['rigs', [checkMannyRig, checkQuinnRig, checkQuinnMixRig]],
+  ['ik', [checkImportedRig, checkImportedQuaterniusRig, checkMultiTargetIK, checkTimedLocalIK, checkTimedFullbodyIK]],
   ['path', [checkPath, checkPathTangent]],
-  ['timeline', [checkTimeline, checkTimelineSelection, checkTimelineTracks, checkLargeSelection, checkCurveHandle]],
-  ['motion', [checkMotion]],
+  ['timeline', [checkTimeline, checkTimelineSelection, checkTimelineTracks, checkTimelineMultiObject, checkLargeSelection, checkCurveHandle]],
+  ['motion', [checkMotion, checkMotionCombinations, checkMotionRefinement]],
 ])
 
 const requested = process.argv.slice(2)

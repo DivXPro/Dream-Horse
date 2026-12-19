@@ -13,6 +13,7 @@ type Strip = {
 }
 type Track = { kind: 'object' | 'bone'; strips: Strip[] }
 type Animation = { tracks: Track[]; actions?: Action[] }
+type MotionAsset = { key: string; file: string; name: string; rig: string; duration: number; contentHash: string }
 
 const name = 'MotionManny'
 const objectId = 'model:' + name
@@ -21,32 +22,39 @@ const fps = 5
 const tolerance = 0.01
 const transactionTimeout = 45_000
 
-async function uploadWalk(page: Page) {
+async function uploadMotion(page: Page, key: string) {
   const require = createRequire(import.meta.url)
-  const asset = require('@dreamerbird/workbench/asset-manifest').seedAssetsManifest.animations
-    .find((entry: { key: string }) => entry.key === 'mixamo-walk-in-place')
+  const entries: MotionAsset[] = require('@dreamerbird/workbench/asset-manifest').seedAssetsManifest.animations
+  const asset = entries.find(entry => entry.key === key)
   const [, dramaId] = /\/dramas\/([^/]+)\/stage\//.exec(new URL(page.url()).hash) ?? []
-  if (!asset || !dramaId) throw new Error('缺少步行动作素材或当前剧目 ID')
-  const file = await readFile(require.resolve('@dreamerbird/workbench/assets/animations/' + asset.file))
+  if (!asset || !dramaId) throw new Error('缺少动作素材或当前剧目 ID：' + key)
   const library = '/api/dramas/' + dramaId + '/stage-library'
+  const id = 'motion-' + asset.contentHash
+  const entryPath = library + '/entries/' + id
+  const entry = { id, kind: 'animation', name: asset.name, rig: asset.rig, duration: asset.duration, contentHash: asset.contentHash }
+  const existing = await page.request.get(entryPath)
+  if (existing.status() !== 404) {
+    await expect(existing).toBeOK()
+    expect(await existing.json()).toMatchObject({ entry })
+    return { id, name: asset.name }
+  }
+  const file = await readFile(require.resolve('@dreamerbird/workbench/assets/animations/' + asset.file))
   const uploaded = await page.request.post(library + '/blobs', {
     multipart: { file: { name: asset.file, mimeType: 'model/gltf-binary', buffer: file } },
   })
   await expect(uploaded).toBeOK()
   const { blobId } = await uploaded.json()
-  const id = 'walk-' + asset.contentHash
-  const stored = await page.request.put(library + '/entries/' + id, {
+  const stored = await page.request.put(entryPath, {
     data: {
-      entry: { id, kind: 'animation', name: asset.name, rig: asset.rig, duration: asset.duration,
-        contentHash: asset.contentHash, blobId, createdAt: 0 },
+      entry: { ...entry, blobId, createdAt: 0 },
       blobRefs: [{ blobId, role: 'animation' }],
     },
   })
   await expect(stored).toBeOK()
-  return id
+  return { id, name: asset.name }
 }
 
-const stripOnTimeline = (page: Page, label: RegExp) =>
+const stripOnTimeline = (page: Page, label: string | RegExp) =>
   page.getByRole('button', { name: label }).and(page.locator('.cs-strip-row-span'))
 
 async function openTimeline(page: Page) {
@@ -65,19 +73,15 @@ function bakedLayers(doc: Animation) {
   }))
 }
 
-export async function checkMotion({ page, observer, edit, send, read, undo, redo, reopen, restart, commitStudio }: GestureHarness) {
-  const pages = [page, observer]
-  const assetId = await uploadWalk(page)
+async function setupMotion({ edit, send, read, undo, redo }: GestureHarness) {
   await edit({
     type: 'placeModel', assetId: 'dreamhorse-mannequin-manny-mixamo', name, position: { x: 0, y: 0, z: 0 },
   })
   const { trackId } = (await edit({ type: 'createAnimationTrack', objectId })).operation
-  const insert = async (startMs: number) => (await edit({
+  const insert = async (assetId: string, startMs: number, sourceOutMs: number) => (await edit({
     type: 'insertAnimationClip', objectId, trackId, assetId, startMs,
-    sourceInMs: 0, sourceOutMs: 1000, repeat: 1,
+    sourceInMs: 0, sourceOutMs, repeat: 1,
   })).operation.clipId as string
-  const fromStripId = await insert(0)
-  const toStripId = await insert(1000)
   const snapshot = async (): Promise<Animation> =>
     JSON.parse((await read()).sheetsById.Scene.staticOverrides.byObject[name].animationTracks)
   const replay = async (source: string) => {
@@ -95,17 +99,35 @@ export async function checkMotion({ page, observer, edit, send, read, undo, redo
     await redo(transactionTimeout)
     expect(await snapshot()).toEqual(after)
   }
+  return { insert, snapshot, replay, verifyHistory }
+}
 
+async function alignInStudio({ page, commitStudio }: GestureHarness, label: string | RegExp, durationMs: number, phaseWindowMs: number) {
+  await stripOnTimeline(page, label).click()
+  const summary = page.getByText('自动对齐动作过渡', { exact: true })
+  const panel = summary.locator('..')
+  const apply = panel.getByRole('button', { name: '对齐到前一片段', exact: true })
+  if (!await apply.isVisible()) await summary.click()
+  await panel.getByRole('spinbutton', { name: '过渡时长 (ms)' }).fill(String(durationMs))
+  await panel.getByRole('spinbutton', { name: '步态搜索范围 (ms)' }).fill(String(phaseWindowMs))
+  await commitStudio(() => apply.click())
+  await expect(panel.getByRole('status')).toContainText('过渡 ' + durationMs + ' ms')
+  await expect(panel.getByRole('status')).toContainText('匹配支撑脚')
+}
+
+export async function checkMotion(harness: GestureHarness) {
+  const { page, observer, undo, reopen, restart, redo, commitStudio } = harness
+  const pages = [page, observer]
+  const { id: assetId } = await uploadMotion(page, 'mixamo-walk-in-place')
+  const { insert, snapshot, replay, verifyHistory } = await setupMotion(harness)
+  const fromStripId = await insert(assetId, 0, 1000)
+  const toStripId = await insert(assetId, 1000, 1000)
   const original = await snapshot()
   for (const client of pages) {
     await openTimeline(client)
     await expect(stripOnTimeline(client, /\(1\.00–2\.00s\)$/)).toBeVisible()
   }
-  await stripOnTimeline(page, /\(1\.00–2\.00s\)$/).click()
-  await page.getByText('自动对齐动作过渡', { exact: true }).click()
-  await page.getByRole('spinbutton', { name: '过渡时长 (ms)' }).fill(String(blendMs))
-  await commitStudio(() => page.getByRole('button', { name: '对齐到前一片段', exact: true }).click())
-  await expect(page.getByRole('status').filter({ hasText: '匹配支撑脚' })).toContainText('过渡 200 ms')
+  await alignInStudio(harness, /\(1\.00–2\.00s\)$/, blendMs, 350)
   const aligned = await snapshot()
   const incoming = aligned.tracks.flatMap(track => track.strips).find(strip => strip.id === toStripId)!
   expect(aligned.tracks).toHaveLength(2)
@@ -229,4 +251,157 @@ export async function checkMotion({ page, observer, edit, send, read, undo, redo
   for (const client of pages) await openTimeline(client)
   await verifyBaked()
   expect(await snapshot()).toEqual(refined)
+}
+
+function findStrip(doc: Animation, id: string) {
+  const strip = doc.tracks.flatMap(track => track.strips).find(strip => strip.id === id)
+  if (!strip) throw new Error('未找到动作片段：' + id)
+  return strip
+}
+
+export async function checkMotionCombinations(harness: GestureHarness) {
+  const { page, observer, undo, reopen } = harness
+  const walk = await uploadMotion(page, 'mixamo-walk-in-place')
+  const run = await uploadMotion(page, 'mixamo-locomotion-running')
+  const turn = await uploadMotion(page, 'mixamo-locomotion-right-turn-90')
+  expect(new Set([walk.id, run.id, turn.id]).size).toBe(3)
+  const { insert, snapshot, replay, verifyHistory } = await setupMotion(harness)
+  const walkId = await insert(walk.id, 0, 1000)
+  const runId = await insert(run.id, 1000, 650)
+  const turnId = await insert(turn.id, 1650, 900)
+  const clips = new Map([[walkId, walk], [runId, run], [turnId, turn]])
+  const pages = [page, observer]
+  const label = (strip: Strip) => {
+    const format = (ms: number) => (ms / 1000).toFixed(2)
+    const endMs = strip.startMs + strip.sourceOutMs - strip.sourceInMs
+    return `${clips.get(strip.id)!.name} (${format(strip.startMs)}–${format(endMs)}s)`
+  }
+  async function verify(doc: Animation) {
+    expect(await snapshot()).toEqual(doc)
+    for (const [id, asset] of clips) {
+      const strip = findStrip(doc, id)
+      expect(strip.assetId).toBe(asset.id)
+      for (const client of pages) await expect(stripOnTimeline(client, label(strip))).toBeVisible()
+    }
+  }
+
+  for (const client of pages) await openTimeline(client)
+  let before = await snapshot()
+  await verify(before)
+  for (const { fromId, toId, durationMs, phaseWindowMs, blendInMs, blendOutMs, addedTracks } of [
+    { fromId: walkId, toId: runId, durationMs: 200, phaseWindowMs: 180, blendInMs: 200, blendOutMs: 0, addedTracks: 1 },
+    { fromId: runId, toId: turnId, durationMs: 175, phaseWindowMs: 160, blendInMs: 0, blendOutMs: 175, addedTracks: 0 },
+  ]) {
+    const from = findStrip(before, fromId)
+    const target = findStrip(before, toId)
+    const startMs = from.startMs + from.sourceOutMs - from.sourceInMs - durationMs
+    await alignInStudio(harness, label(target), durationMs, phaseWindowMs)
+    const aligned = await snapshot()
+    const incoming = findStrip(aligned, toId)
+    expect(aligned.tracks).toHaveLength(before.tracks.length + addedTracks)
+    expect(incoming).toMatchObject({ startMs, blendInMs, sourceOutMs: target.sourceOutMs })
+    expect(findStrip(aligned, fromId)).toMatchObject({ blendOutMs })
+    expect(incoming.sourceInMs).toBeGreaterThanOrEqual(target.sourceInMs)
+    expect(incoming.sourceInMs).toBeLessThanOrEqual(target.sourceInMs + phaseWindowMs)
+    expect(incoming.rootAlignment).toMatchObject({
+      x: expect.any(Number), y: expect.any(Number), z: expect.any(Number), yaw: expect.any(Number),
+    })
+    expect(Math.abs(incoming.rootAlignment!.yaw)).toBeLessThanOrEqual(Math.PI)
+    await verify(aligned)
+    await verifyHistory(before, aligned)
+    await undo(transactionTimeout)
+    await verify(before)
+    const result = await replay(
+      `match_motion(fromStripId="${fromId}", toStripId="${toId}", blendMs=${durationMs}, phaseWindowMs=${phaseWindowMs})`,
+    )
+    expect(result).toMatchObject({
+      tool: 'align', data: { fromStripId: fromId, toStripId: toId, blendMs: durationMs, startMs,
+        phaseMs: incoming.sourceInMs - target.sourceInMs, offset: incoming.rootAlignment },
+    })
+    await verify(aligned)
+    await verifyHistory(before, aligned)
+    before = aligned
+  }
+  await reopen()
+  for (const client of pages) await openTimeline(client)
+  await verify(before)
+}
+
+export async function checkMotionRefinement(harness: GestureHarness) {
+  const { page, observer, edit, undo, restart, commitStudio } = harness
+  const { id: assetId } = await uploadMotion(page, 'mixamo-walk-in-place')
+  const { insert, snapshot, replay, verifyHistory } = await setupMotion(harness)
+  await insert(assetId, 0, 1000)
+  for (const client of [page, observer]) await openTimeline(client)
+  await expect(stripOnTimeline(page, /\(0\.00–1\.00s\)$/)).toBeVisible()
+  expect(await replay('bake_motion(fps=1)')).toMatchObject({ tool: 'bake', data: { fps: 1, durationMs: 10000, frames: 11 } })
+  const baked = await snapshot()
+  const strip = baked.tracks.find(track => track.kind === 'object')!.strips[0]!
+  const times = [0, 1000, 2000, 3000, 4000]
+  const xValues = [0, 4, 0, 8, 2]
+  for (const [timeMs, x] of [[1000, 4], [3000, 8], [4000, 2], [7000, 7]]) {
+    await edit({
+      type: 'setActionKeyframe', objectId, clipId: strip.id, timeMs,
+      assignment: { channel: { kind: 'position' }, value: { x, y: 0, z: 0 } },
+    })
+  }
+  await edit({
+    type: 'updateAnimationClip', objectId, clipId: strip.id, startMs: 0, sourceInMs: 0, sourceOutMs: 4000, repeat: 1,
+  })
+
+  const positionAt = (x: number) => ({ x, y: 0, z: 0 })
+  const actionOf = (doc: Animation) => doc.actions!.find(action => action.id === strip.actionId)!
+  const positionKeys = (doc: Animation) => actionOf(doc).channels.find(channel => channel.kind === 'position')!.keys
+  const bakedStrip = (client: Page) => stripOnTimeline(client, /^烘焙动画 \(/)
+  let before = await snapshot()
+  expect(positionKeys(before).slice(0, 5).map(key => key.timeMs)).toEqual(times)
+  expect(positionKeys(before).slice(0, 5).map(key => key.value)).toEqual(xValues.map(positionAt))
+  expect(positionKeys(before)[7]).toMatchObject({ timeMs: 7000, value: positionAt(7) })
+  const checks = [
+    { operation: 'smooth', button: '平滑', input: '强度（0–1）', option: 'strength', value: 0.5, changedChannels: 1 },
+    { operation: 'remap', button: '时间重映射', input: '时间指数', option: 'exponent', value: 2, changedChannels: 3 },
+    { operation: 'loop', button: '首尾闭合', changedChannels: 1 },
+  ] as const
+  for (const check of checks) {
+    const expected = structuredClone(before)
+    if (check.operation === 'smooth') {
+      for (const [index, x] of [0, 2, 3, 4.5, 2].entries()) positionKeys(expected)[index]!.value = positionAt(x)
+    } else if (check.operation === 'remap') {
+      for (const channel of actionOf(expected).channels) {
+        for (const [index, timeMs] of [0, 250, 1000, 2250, 4000].entries()) channel.keys[index]!.timeMs = timeMs
+      }
+    } else {
+      const keys = positionKeys(expected)
+      expect(keys[4]!.value).not.toEqual(keys[0]!.value)
+      keys[4]!.value = keys[0]!.value
+    }
+    await expect(bakedStrip(page)).toHaveCount(2)
+    await bakedStrip(page).first().dblclick()
+    await page.getByText('关键帧处理', { exact: true }).click()
+    if ('input' in check) await page.getByRole('spinbutton', { name: check.input, exact: true }).fill(String(check.value))
+    await page.getByRole('button', { name: check.button, exact: true }).click()
+    const count = actionOf(expected).channels.reduce((total, channel) => total + channel.keys.length, 0)
+    await expect(page.getByRole('status').filter({ hasText: '修改通道' }))
+      .toHaveText(`关键帧 ${count} → ${count} · 修改通道 ${check.changedChannels}`)
+    expect(await snapshot()).toEqual(before)
+    await commitStudio(() => page.getByRole('button', { name: '保存并退出', exact: true }).click(), transactionTimeout)
+    expect(await snapshot()).toEqual(expected)
+    await verifyHistory(before, expected)
+    await undo(transactionTimeout)
+    expect(await snapshot()).toEqual(before)
+    const option = 'option' in check ? `, ${check.option}=${check.value}` : ''
+    const result = await replay(`refine_action(stripId="${strip.id}", operation="${check.operation}"${option})`)
+    expect(result).toMatchObject({
+      tool: 'refine', data: { stripId: strip.id, operation: check.operation, before: count, after: count, changedChannels: check.changedChannels },
+    })
+    expect(await snapshot()).toEqual(expected)
+    await verifyHistory(before, expected)
+    before = expected
+  }
+  await restart()
+  expect(await snapshot()).toEqual(before)
+  for (const client of [page, observer]) {
+    await openTimeline(client)
+    await expect(bakedStrip(client)).toHaveCount(2)
+  }
 }
