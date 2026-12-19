@@ -2,6 +2,8 @@
 
 ## 当前 SDK
 
+Workbench studio.7.3 增加 UE 骨架控制点解析、已有姿势键时间匹配、跨轨道批量编辑和可撤销的动画匹配及烘焙。仅在独占烘焙可逆时单独记录历史边界。部署前备份数据库及资产，新旧服务端不要混用。运行 `node scripts/with-temp-dir.mjs node scripts/verify-stage-sdk.mjs` 检查独立安装和宿主制品。附加参数可指定 DreamBird 的 Workbench 构建目录，逐文件核对。
+
 Workbench studio.6.1 允许从静止姿势直接操作 FK 和全身 IK，修复旋转环拖动、全身根骨位移和跨根目标校验。Core studio.6 与 Workbench 的缓存及在线状态维护任务均可随 Node 宿主退出。部署时同步更新服务端、Web、后台 Agent 与桌面端，协议 4、WASM ABI 25、建模 Worker 协议 26 保持不变。
 
 Core 归档为 `dreamerbird-core-2.10.0-rc.1-studio.6.tgz`，大小 188,412 字节，SHA-256 `bf5e946c4822a7cd83f25f4b7a7e5b3e9170e992c97be3aaad5f4537c0cb81c9`，SHA-512 base64 `5XXuecmwPHKMhON7GD50yaA/bMpvcExZnJqI9VvwsVBBVbR2IanviA/pfYbIWs+Eu9+GLjMvYB2Zd4FoOh1OxA==`。
@@ -10,11 +12,11 @@ studio.5 修复了先拖动 YZ 平面再操作等比缩放块时变换未提交�
 
 studio.4 将建模、锚点和静态相机与路径操作接入对象历史。恢复已有对象时只还原事务改变的属性，保留其他成员对独立属性的更新。时间轴编辑继续使用原有逆操作与边界检查。历史记录会引用新支持的操作，部署时同步更新服务端、Web 与桌面端，回滚时配套恢复升级前数据库与对象存储快照。
 
-本轮采用 DreamBird `b223968e7` 的 Workbench 归档。Studio 通过协议 4 请求 `history: "issuer"`，服务端根据认证身份建立委托。用户可以从自己的撤销栈恢复本轮 Agent 编辑，Agent 无权直接操作该栈。未选择该模式的委托继续使用独立历史。
+本轮采用 DreamBird `858cbf1d4` 的 Workbench 归档。Studio 通过协议 4 请求 `history: "issuer"`，服务端根据认证身份建立委托。用户可以从自己的撤销栈恢复本轮 Agent 编辑，Agent 无权直接操作该栈。未选择该模式的委托继续使用独立历史。
 
-本仓库通过根 `package.json` 的 `pnpm.overrides` 安装 `vendor/dreamerbird/` 下的五个 2.10.0-rc.1 包：`@dreamerbird/core`、`@dreamerbird/react`、`@dreamerbird/r3f`、`@dreamerbird/dataverse`、`@dreamerbird/workbench`。Workbench 归档为 `vendor/dreamerbird/dreamerbird-workbench-2.10.0-rc.1-studio.6.1.tgz`，大小 45,409,197 bytes，SHA-256 `bfd34f01439103b01e673691479f5611a5bdc2d45c8b42c9caf59f6afec2202f`，SHA-512 base64 `It0nNnFMMamxhBieGVBT0/gmOyOJB+cyJtYW4hca1Mt0JTT964GTxakM8s54ZpU0xmZdh4Rboo4DQIBpUECZNw==`；`pnpm-lock.yaml` 中的 integrity 与该 SHA-512 一致。根 `package.json` 不含 `pnpm.patchedDependencies`，旧 Workbench 宿主补丁已从工作区移除。
+本仓库通过根 `package.json` 的 `pnpm.overrides` 安装 `vendor/dreamerbird/` 下的五个 2.10.0-rc.1 包：`@dreamerbird/core`、`@dreamerbird/react`、`@dreamerbird/r3f`、`@dreamerbird/dataverse`、`@dreamerbird/workbench`。Workbench 归档为 `vendor/dreamerbird/dreamerbird-workbench-2.10.0-rc.1-studio.7.3.tgz`，大小 45,409,297 bytes，SHA-256 `7c6f0f56c2d13191ac67e2456bbf8dc4ae5db2336c4bd834221406bde29af2a1`，SHA-512 base64 `j/Z5PtcEzj46K2tqdEIBOGkUz6ro2WeaWIepO0UWDnmNBIkuWURSFVTrtfl8IJV5B3+oP3AQImA1MkcJRNpG/Q==`；`pnpm-lock.yaml` 中的 integrity 与该 SHA-512 一致。根 `package.json` 不含 `pnpm.patchedDependencies`，旧 Workbench 宿主补丁已从工作区移除。
 
-Workbench 归档已包含异步权威端 `createAsyncSharedAuthority`、关键帧分量曲线 `componentCurves`、无骨骼外置模型的 rig 推导缓存、空或稀疏姿势补齐、共享 FK/IK 布尔 `limits` 与旋转目标、对象与路径片段可逆历史等修复，宿主直接安装 tarball 中的完整构建产物，不应用 pnpm 补丁。归档内 `dist/collaboration.mjs` 的 SHA-256 为 `dd13f1b0fd615b8fc0fa32c1d77cb441e694a5c2d68dd04188d3ef357ead4e09`，`dist/scene/modeling/kernel.wasm` 的 SHA-256 为 `fc022e10fd895f3308e63cdd8e1bb61162e626d56b36d82e4c756764f8b2bd11`，`dist/scene/modeling/modeling.worker.js` 的 SHA-256 为 `d67e4e0fdb1c89b349b186ae73ab3ac6ba8e0c55c44340231331e03591e7960e`；安装后的文件与 DreamBird 构建产物一致。
+Workbench 归档已包含异步权威端 `createAsyncSharedAuthority`、关键帧分量曲线 `componentCurves`、无骨骼外置模型的 rig 推导缓存、空或稀疏姿势补齐、共享 FK/IK 布尔 `limits` 与旋转目标、对象与路径片段可逆历史等修复，宿主直接安装 tarball 中的完整构建产物，不应用 pnpm 补丁。归档内 `dist/collaboration.mjs` 的 SHA-256 为 `3969b1ad3ea9428f6aa272875f5d21624d298ca514a8e40347f9afc90be21b43`，`dist/scene/modeling/kernel.wasm` 的 SHA-256 为 `fc022e10fd895f3308e63cdd8e1bb61162e626d56b36d82e4c756764f8b2bd11`，`dist/scene/modeling/modeling.worker.js` 的 SHA-256 为 `d67e4e0fdb1c89b349b186ae73ab3ac6ba8e0c55c44340231331e03591e7960e`；安装后的文件与 DreamBird 构建产物一致。
 
 当前 2.10.0-rc.1 要求 ABI 25 的 `kernel.wasm` 与 Worker 协议 26 配套加载，不能与 ABI 24 混用。桌面端将服务端依赖中的 `kernel.wasm` 复制为 `server-resources/stage-kernel.wasm`，并通过 `DREAMLOOM_STAGE_KERNEL_PATH` 指定；服务端也优先读取该变量，未设置时解析 `@dreamerbird/workbench/collaboration/kernel.wasm`。
 

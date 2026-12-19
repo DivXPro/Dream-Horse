@@ -39,19 +39,30 @@ try {
     assert.ok((await realpath(join(installed, id))).startsWith(installed + sep), id)
   }
   const dist = join(installed, '@dreamerbird/workbench/dist')
+  const consumers = ['web', 'server'].map(app => join(root, 'apps', app, 'node_modules/@dreamerbird/workbench/dist'))
+  if (process.argv[2]) consumers.push(resolve(process.argv[2]))
   const core = await readFile(join(installed, '@dreamerbird/core/dist/index.js'))
   assert.ok(core.length)
   console.log('core/dist/index.js', createHash('sha256').update(core).digest('hex'))
   const sdk = await import(pathToFileURL(join(dist, 'collaboration.mjs')).href)
   assert.equal(typeof sdk.createSharedAuthority, 'function')
   for (const file of [
-    'collaboration.mjs', 'scene/modeling/kernel.wasm', 'scene/modeling/modeling.worker.js',
+    'runtime.js', 'collaboration.mjs', 'scene/modeling/kernel.wasm', 'scene/modeling/modeling.worker.js',
     'scene/uniformScalePlane.js', 'scene/assetLibrary/gltfResourceSet.js',
     'scene/collaboration/domainIK.js', 'scene/poseMode/PoseModeRig.js',
     'scene/poseMode/fullbodyControls.js', 'scene/TopToolbar.js',
+    'scene/poseMode/controlSpec.js', 'scene/poseMode/fullbodyPoints.js', 'scene/poseMode/jointEditing.js',
+    'scene/poseMode/poseFrame.js', 'scene/poseMode/poseTrack.js', 'scene/poseMode/PosePropEditor.js',
+    'scene/animationStrips/sharedAction.js',
+    'scene/collaboration/domain.js', 'scene/collaboration/domainBake.js',
+    'scene/collaboration/authority.js', 'scene/collaboration/editCapabilities.js',
   ]) {
     const data = await readFile(join(dist, file))
     assert.ok(data.length, file)
+    for (const consumer of consumers) {
+      const path = join(consumer, file)
+      assert.ok(data.equals(await readFile(path)), 'Workbench file differs from isolated installation: ' + path)
+    }
     if (file.endsWith('.wasm')) await WebAssembly.compile(data)
     console.log(file, createHash('sha256').update(data).digest('hex'))
   }
