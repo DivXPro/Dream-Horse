@@ -211,6 +211,12 @@ test('macOS window drag regions leave navigation, menus and the Stage canvas int
     ])
     expect(canvasBounds!.y).toBe(stripBounds!.y)
     expect(toolbarBounds!.y).toBeGreaterThanOrEqual(stripBounds!.y + stripBounds!.height)
+    const share = stage.getByTestId('stage-share-full')
+    await expect(share).toBeVisible()
+    expect((await share.boundingBox())!.y).toBeGreaterThanOrEqual(stripBounds!.y + stripBounds!.height)
+    await share.click()
+    await expect(window.getByTestId('stage-share-p4-status')).toContainText('v', { timeout: 30_000 })
+    await expect(canvas).toBeVisible()
   } finally {
     await app.close().catch(() => {})
     await rm(userDataDir, { recursive: true, force: true })

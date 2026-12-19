@@ -5,6 +5,7 @@ import { stageSceneUrl } from '../stage/api.js'
 import type { SharedClient } from '@dreamerbird/workbench/collaboration'
 import { stageModeling } from '../stage/modelingAccess.js'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { useTheme } from 'next-themes'
 import { toast } from 'sonner'
 import {
@@ -65,6 +66,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
   const [error, setError] = useState<string>()
   const sceneUrl = stageSceneUrl({ baseUrl: libraryBaseUrl, dramaId }, sceneId)
   const [collab, setCollab] = useState<React.ComponentProps<typeof DesktopCollaboration>>()
+  const [shareSlot, setShareSlot] = useState<HTMLSpanElement | null>(null)
   const [openAttempt, setOpenAttempt] = useState(0)
 
   useLayoutEffect(() => onLoadingChange?.(!ready && !error), [error, onLoadingChange, ready])
@@ -190,7 +192,12 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
           theme: stageTheme,
         },
         onError: ({ message }) => toast.error(message),
-      }, () => { void close().catch(() => {}) }, viewer ? null : <StageCoverActions cover={cover} />, client)
+      }, () => { void close().catch(() => {}) }, viewer ? null : (
+        <>
+          {!client && <span className="contents" ref={setShareSlot} />}
+          <StageCoverActions cover={cover} />
+        </>
+      ), client)
       if (!viewer) registerModelPicker((props) => (
         <DreamLoomModelPicker {...props} onImportFiles={(files) => importModels(files, () => {
           if (!active || !opened || closeInFlight) throw new CameraAgentError('EDITOR_UNAVAILABLE')
@@ -333,6 +340,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
     }
   }, [sceneId, dramaId, sceneUrl, libraryBaseUrl, ipc, i18n, openAttempt, returnHash, destination, onSaveExport, finishExport])
 
+  const collaboration = ready && collab && <DesktopCollaboration {...collab} disabled={agentEditing || status !== 'saved'} />
   return (
     <main
       ref={frame}
@@ -341,7 +349,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
       data-stage-editor={sceneId}
       data-testid="stage-editor"
     >
-      {ready && collab && <DesktopCollaboration {...collab} disabled={agentEditing || status !== 'saved'} />}
+      {shareSlot && !collab?.connection ? createPortal(collaboration, shareSlot) : collaboration}
       {(exportStatus || hasSaveIssue || agentEditing) && (
         <div className="stage-editor-status">
           {exportStatus}
