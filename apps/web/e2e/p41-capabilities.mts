@@ -460,6 +460,61 @@ lamp | property("set", "intensity", -1)`
     }))
   }
   await verifyBlend()
+  const frames = async (key: string, property: string) => {
+    const data = (await sceneState()).sheetsById.Scene.sequence.tracksByObject[key]
+    const track = data.trackData[data.trackIdByPropPath[JSON.stringify(property.split('.'))]]
+    type Key = { id: string; position: number; value: unknown; handles: number[]; type: string }
+    return (Object.values(track.keyframes.byId) as Key[]).sort((a, b) => a.position - b.position)
+  }
+  const poseKeys = { type: 'editTimelineKeys', objectId: actor, property: 'pose', timesSeconds: [1, 2] }
+  for (const timeSeconds of poseKeys.timesSeconds) {
+    await stageEdit({ type: 'applyCustomPose', objectId: actor, timeSeconds,
+      bones: [{ name: 'mixamorigHips', rotation: [0, 0, 0, 1] }] })
+  }
+  const originalKeys = await frames('MannyMix', 'pose')
+  expect(originalKeys.map(key => key.position)).toEqual([1, 2])
+  const listed = await command({ type: 'listResources', kind: 'timelineKeys', objectId: actor, property: 'pose' })
+  expect(listed.entries).toEqual(originalKeys.map(key => expect.objectContaining({
+    id: key.id, keyframe: { timeSeconds: key.position, handles: key.handles, interpolation: key.type, connectedRight: true },
+  })))
+  const duplicatedKeys = await stageEdit({ ...poseKeys, edit: { kind: 'duplicate', deltaSeconds: 2 } })
+  expect(duplicatedKeys.revision).toBe(listed.track.revision + 1)
+  const duplicated = await frames('MannyMix', 'pose')
+  expect(duplicated.map(key => key.position)).toEqual([1, 2, 3, 4])
+  expect(duplicated.slice(2).map(key => key.value)).toEqual(originalKeys.map(key => key.value))
+  expect(new Set(duplicated.map(key => key.id)).size).toBe(4)
+  const snapshotBeforeCollision = await sceneState()
+  await command({ type: 'editStage', expectedRevision: duplicatedKeys.revision, operation: {
+    ...poseKeys, timesSeconds: [2, 4], edit: { kind: 'move', deltaSeconds: 1 },
+  } }, 'INVALID_STAGE_EDIT')
+  expect(await sceneState()).toEqual(snapshotBeforeCollision)
+  const removedKeys = await stageEdit({ ...poseKeys, timesSeconds: [3, 4], edit: { kind: 'delete' } })
+  expect(removedKeys.revision).toBe(duplicatedKeys.revision + 1)
+  expect(await frames('MannyMix', 'pose')).toEqual(originalKeys)
+  await stageEdit({ ...poseKeys, edit: { kind: 'move', deltaSeconds: 1 } })
+  const moved = originalKeys.map(key => ({ ...key, position: key.position + 1 }))
+  expect(await frames('MannyMix', 'pose')).toEqual(moved)
+  await bob.keyboard.press('ControlOrMeta+z')
+  await expect.poll(() => frames('MannyMix', 'pose')).toEqual(originalKeys)
+  await bob.keyboard.press('ControlOrMeta+Shift+z')
+  await expect.poll(() => frames('MannyMix', 'pose')).toEqual(moved)
+  const keyScript = 'a = object("model:AgentTwin")\na | keyframe("rotation.z", 1, 0) | keyframe("rotation.z", 2, 90)'
+  await stageEdit({ type: 'executePipe', script: keyScript })
+  const handles = [0.2, 0.1, 0.7, 0.9]
+  await stageEdit({ ...poseKeys, objectId: 'model:AgentTwin', property: 'rotation.z',
+    edit: { kind: 'curve', interpolation: 'bezier', handles } })
+  const verifyTimeline = async () => {
+    expect(await frames('MannyMix', 'pose')).toEqual(moved)
+    const rotation = await frames('AgentTwin', 'rotation.z')
+    expect(rotation.map(key => key.handles)).toEqual([handles, handles])
+    expect(rotation[1]!.value).toBeCloseTo(Math.PI / 2)
+    const page = await command({ type: 'listResources', kind: 'timelineKeys',
+      objectId: 'model:AgentTwin', property: 'rotation.z', offset: 1 })
+    expect(page.entries).toHaveLength(1)
+    expect(page.entries[0].keyframe).toMatchObject({ timeSeconds: 2, handles, value: rotation[1]!.value })
+  }
+  await verifyTimeline()
+  console.log('P4 Studio: native pose and transform key batches, collision rollback and user history verified')
   const camera = await command({ type: 'createCamera' })
   const rail = await stageEdit({
     type: 'createCustomPath', points: [position, { x: 3, y: 0, z: 2 }], closed: false,
@@ -497,6 +552,7 @@ lamp | property("set", "intensity", -1)`
   expect(JSON.stringify(persisted.PipeCopy)).toContain(textureId)
   await verifyCamera()
   await verifyBlend()
+  await verifyTimeline()
   expect(errors).toEqual([])
   console.log('P41 capabilities: reload persistence verified')
 

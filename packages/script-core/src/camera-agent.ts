@@ -19,7 +19,7 @@ const previewView = z.object({ position: vector, target: vector, fov: z.number()
 export type CameraPreviewView = z.infer<typeof previewView>
 const safeText = z.string().min(1).regex(/^[^\u0000-\u001f\u007f]+$/)
 const resourceId = safeText.max(255)
-const resourceKind = z.enum(['model', 'pose', 'animation', 'path', 'poseControls', 'animationTracks', 'animationFrames', 'pathClips'])
+const resourceKind = z.enum(['model', 'pose', 'animation', 'path', 'poseControls', 'animationTracks', 'animationFrames', 'pathClips', 'timelineKeys'])
 const progress = z.number().finite().min(0).max(100)
 const output = z.object({
   width: z.number().int().min(1).max(16_384),
@@ -349,6 +349,23 @@ const clipBlend = {
 const setTrackBlend = z.object({ type: z.literal('setTrackBlend'), objectId: modelId, trackId: resourceId, ...trackBlend }).strict()
 const setClipBlend = z.object({ type: z.literal('setClipBlend'), objectId: modelId, clipId: resourceId, ...clipBlend }).strict()
 const handles = z.tuple([z.number().finite(), z.number().finite(), z.number().finite(), z.number().finite()])
+const keyOffset = z.number().finite().refine(value => value !== 0)
+const timelineProperty = z.string().regex(/^(pose|(position|rotation|scale)\.[xyz])$/)
+const editTimelineKeys = z.object({
+  type: z.literal('editTimelineKeys'),
+  objectId: modelId,
+  property: timelineProperty,
+  timesSeconds: z.array(seconds).min(1).max(512).refine(times => new Set(times).size === times.length),
+  edit: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('move'), deltaSeconds: keyOffset }).strict(),
+    z.object({ kind: z.literal('duplicate'), deltaSeconds: keyOffset }).strict(),
+    z.object({ kind: z.literal('delete') }).strict(),
+    z.object({
+      kind: z.literal('curve'), interpolation: z.enum(['bezier', 'hold']),
+      handles: handles.refine(([left, , right]) => left >= 0 && left <= 1 && right >= 0 && right <= 1),
+    }).strict(),
+  ]),
+}).strict()
 const component = z.enum(['position.x','position.y','position.z','quaternion.x','quaternion.y','quaternion.z','quaternion.w','scale.x','scale.y','scale.z'])
 const componentCurve = z.union([z.object({ interpolation: z.enum(['linear','hold']) }).strict(),
   z.object({ interpolation: z.literal('bezier'), handles }).strict()])
@@ -366,7 +383,7 @@ const editActionKeys = z.object({ type: z.literal('editActionKeys'), objectId: m
   ]),
 }).strict()
 const stageOperation = z.discriminatedUnion('type', [
-  duplicateObject, setParent, updateProperty, transformModels, importModel,
+  duplicateObject, setParent, updateProperty, transformModels, importModel, editTimelineKeys,
   selectModels, bakeModel, editModifiers, createMesh, editTopology, editMeshes, setTrackBlend, setClipBlend, setActionCurve, editActionKeys,
   z.object({ type: z.literal('executePipe'), script: pipeScript }).strict(),
   placeModel, placePrimitive, updateMaterial, transformModel, deleteObject, renameObject, createGroup, updateGroup, deleteGroup, transformGroup,
@@ -412,7 +429,8 @@ export const cameraAgentInputs = {
   listResources: z.object({
     sceneId, kind: resourceKind, query: z.string().trim().min(1).max(120).optional(),
     rig: resourceId.optional(), offset: z.number().int().nonnegative().safe().optional(),
-    objectId: modelId.optional().describe('Character to inspect for poses, pose controls, animation tracks, or path clips.'),
+    objectId: modelId.optional().describe('Model to inspect for poses, pose controls, animation tracks, timeline keys, or path clips.'),
+    property: timelineProperty.optional().describe('For timelineKeys, pose or a transform component such as rotation.z.'),
     poseAssetId: resourceId.optional().describe('For kind pose, fetch this exact entry with its bone transforms.'),
     timeSeconds: seconds.optional().describe('For poseControls, inspect controls at this time.'),
     animationAssetId: resourceId.optional().describe('For animationFrames, sample this animation asset.'),
@@ -476,6 +494,9 @@ const command = z.discriminatedUnion('type', [
 }, { message: 'Semantic face pages contain at most 128 faces.' }).refine((value) => {
   if (value.type !== 'listResources') return true
   const { kind, objectId, poseAssetId, timeSeconds, animationAssetId, timesSeconds } = value
+  if (kind === 'timelineKeys') return Boolean(objectId && value.property) && !value.query && !value.rig &&
+    !poseAssetId && timeSeconds === undefined && !animationAssetId && !timesSeconds
+  if (value.property !== undefined) return false
   if (kind === 'animationFrames') return Boolean(animationAssetId && timesSeconds) && !objectId && !poseAssetId && timeSeconds === undefined
   if (animationAssetId !== undefined || timesSeconds !== undefined) return false
   if (kind === 'pose') return timeSeconds === undefined
@@ -586,7 +607,12 @@ const result = z.union([
   }).strict(),
   z.object({
     type: z.literal('listResources'), sceneId, kind: resourceKind,
+    track: z.object({ revision, objectId: modelId, property: timelineProperty, offset: revision }).strict().optional(),
     entries: z.array(z.object({
+      keyframe: z.object({
+        timeSeconds: seconds, interpolation: z.enum(['bezier', 'hold']), handles, connectedRight: z.boolean(),
+        value: z.number().finite().optional(),
+      }).strict().optional(),
       id: resourceId, label: z.string().max(255), rig: resourceId.optional(),
       durationSeconds: seconds.optional(), closed: z.boolean().optional(), bones: poseBones.optional(),
       position: vector.optional(), quaternion: ikQuaternion.optional(), canRotate: z.boolean().optional(),
@@ -620,7 +646,7 @@ const result = z.union([
         motion: z.array(z.object({ tool: resourceId, data: z.record(z.string(), z.unknown()) }).strict()).optional(),
         stripIds: z.array(resourceId), clipIds: z.array(resourceId), jobIds: z.array(resourceId) }).strict(),
       placeModel.extend({ objectId: modelId }), placePrimitive.extend({ objectId: modelId }), updateMaterial,
-      duplicateObject.extend({ createdId: modelId }), setParent, updateProperty, transformModels, importModel.extend({ assetId: resourceId }),
+      duplicateObject.extend({ createdId: modelId }), setParent, updateProperty, transformModels, importModel.extend({ assetId: resourceId }), editTimelineKeys,
       transformModel, deleteObject, renameObject, createGroup.extend({ groupId }), updateGroup, deleteGroup, transformGroup,
       createPath.extend({ pathId }), createCustomPath.extend({ pathId }), bindPath,
       insertPathClip.extend({ clipId: resourceId }), updatePathClip, removePathClip, setRootMotion, applyAnimation,
@@ -675,7 +701,8 @@ export function matchesStageEdit(
   if (operation.type === 'importModel') {
     return sameEditValue({ ...operation, assetId: 'model-' + operation.blobId }, receipt)
   }
-  if (operation.type === 'setParent' || operation.type === 'updateProperty' || operation.type === 'transformModels') {
+  if (operation.type === 'setParent' || operation.type === 'updateProperty' || operation.type === 'transformModels' ||
+      operation.type === 'editTimelineKeys') {
     return sameEditValue(operation, receipt)
   }
   if (operation.type === 'selectModels') {
@@ -718,6 +745,13 @@ export function parseCameraAgentResult(value: unknown, request?: CameraAgentComm
     }).strict().parse(value)
   }
   const parsed = result.parse(value)
+  if (request?.type === 'listResources' && request.kind === 'timelineKeys') {
+    if (parsed.type !== 'listResources' || parsed.kind !== request.kind || parsed.sceneId !== request.sceneId ||
+        !parsed.track || parsed.track.objectId !== request.objectId || parsed.track.property !== request.property ||
+        parsed.track.offset !== (request.offset ?? 0) || parsed.entries.some(entry => !entry.keyframe)) {
+      throw new CameraAgentError('COMMAND_FAILED')
+    }
+  }
   if (request?.type === 'editStage' && (parsed.type !== 'editStage' || !matchesStageEdit(request.operation, parsed.operation))) {
     throw new CameraAgentError('COMMAND_FAILED')
   }

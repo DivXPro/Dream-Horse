@@ -12,6 +12,7 @@ import type { StagePreviewCamera } from './cameraPreviewRenderer.js'
 import { editCameraStage, listCameraStageResources, waitForMountedStageObject } from './cameraStageAgent.js'
 import { describeDefaultPose } from './cameraStagePose.js'
 import { readStageObjectNames } from './stageObjectNames.js'
+import { delegatedTrack } from '@camera-sdk/agent/delegatedKeyframes.js'
 
 type CameraScene = { dramaId: string; sceneId: string; name: string; shared?: SharedCameraScene }
 type CommandHandler = (request: CameraAgentRequest, signal: AbortSignal) => Promise<CameraAgentResult>
@@ -270,6 +271,24 @@ export async function runCameraAgentCommand(
       }
     }
     case 'listResources': {
+      if (command.kind === 'timelineKeys') {
+        const { objectId, property, offset = 0 } = command
+        if (!observed || !objectId || !property) throw new CameraAgentError('INVALID_STAGE_EDIT')
+        const { frames } = delegatedTrack(observed.state, { objectId, propPath: property.split('.') })
+        const entries = frames.slice(offset, offset + 32).map(frame => ({
+          id: frame.id, label: `${property} @ ${frame.position}s`,
+          keyframe: {
+            timeSeconds: frame.position, interpolation: frame.type, handles: frame.handles, connectedRight: frame.connectedRight,
+            ...(typeof frame.value === 'number' && { value: frame.value }),
+          },
+        }))
+        const nextOffset = offset + entries.length
+        return parseCameraAgentResult({
+          type: command.type, sceneId, kind: command.kind, entries,
+          track: { objectId, property, offset, revision: observed.revision },
+          ...(nextOffset < frames.length && { nextOffset }),
+        }, command)
+      }
       if (shared && observed && command.kind === 'poseControls') {
         const { isolatedPose } = await import('./isolatedStageRenderer.js')
         const result = await isolatedPose(scene.dramaId, sceneId, observed.state, command, signal)

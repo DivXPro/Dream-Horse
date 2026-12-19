@@ -12,6 +12,7 @@ type EditStage = Extract<CameraAgentCommand, { type: 'editStage' }>
 
 export async function listCameraStageResources(api: WorkbenchApi, command: ListResources, readScene: WorkbenchHandle['getCommittedSceneState'], signal: AbortSignal) {
   const { sceneId, kind, objectId, poseAssetId, offset = 0 } = command
+  if (kind === 'timelineKeys') throw new CameraAgentError('INVALID_STAGE_EDIT')
   if (kind === 'pathClips') {
     if (!objectId) throw new CameraAgentError('INVALID_STAGE_EDIT')
     await waitForMountedStageObject(api, objectId, signal)
@@ -110,7 +111,7 @@ function jsonFields<T>(ops: T): JsonFields<T> {
 
 async function runStageEdit(api: WorkbenchApi, project: IProject, { expectedRevision, operation }: EditStage, signal: AbortSignal, seek: (position: number) => void, readScene?: WorkbenchHandle['getCommittedSceneState']) {
   if (operation.type === 'duplicateObject' || operation.type === 'setParent' || operation.type === 'importModel' ||
-      operation.type === 'updateProperty' || operation.type === 'transformModels') {
+      operation.type === 'updateProperty' || operation.type === 'transformModels' || operation.type === 'editTimelineKeys') {
     throw new CameraAgentError('INVALID_STAGE_EDIT')
   }
   if ('objectId' in operation && operation.type !== 'deleteObject' && operation.type !== 'renameObject') {

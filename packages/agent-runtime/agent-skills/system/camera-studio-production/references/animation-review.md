@@ -1,5 +1,11 @@
 # 动画与画面验收
 
+## 协议 4 的姿势和变换关键帧
+
+在 `list_camera_studio_resources` 中指定 `kind: "timelineKeys"`、模型 `objectId` 和 `property`。姿势轨填 `pose`，变换轨填 `position.x`、`rotation.y`、`scale.z` 等分量。按 `nextOffset` 翻页，核对各页的 `track.revision` 一致，读取 `entries[].keyframe.timeSeconds`。变换旋转值为弧度。
+
+将 `track.revision` 用作 `edit_camera_studio_stage` 的 `expectedRevision`。操作 `editTimelineKeys` 使用相同的 `objectId`、`property` 和 1 至 512 个已有键的 `timesSeconds`。移动和复制分别使用 `edit.kind` 为 `move` 和 `duplicate`，偏移量 `deltaSeconds` 以秒计。删除用 `delete`。调整插值用 `curve`，同时传 `interpolation`（`bezier` 或 `hold`）和包含四个分量的 `handles`。过期、越界或与未选中键重叠时整批失败，重新读取轨道再决定后续操作。
+
 ## 骨骼动作片段
 
 先用 `list_camera_studio_resources` 查询 `kind: "animationTracks"` 和人物 `objectId`，读取现有轨道和片段。用 `edit_camera_studio_stage` 的 `createAnimationTrack` 新建轨道，使用回执中的 `trackId`。用 `insertAnimationClip` 指定 `objectId`、`trackId`、兼容骨架的 `assetId`、`startMs`、`sourceInMs`、`sourceOutMs` 和正整数 `repeat`。所有片段时间均为毫秒；场景结束时间为 `startMs + (sourceOutMs - sourceInMs) * repeat`。

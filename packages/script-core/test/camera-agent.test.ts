@@ -2,6 +2,40 @@ import { describe, expect, it } from 'vitest'
 import { cameraCommandTimeoutMs, matchesStageEdit, parseCameraAgentCommand, parseCameraAgentResult } from '../src/camera-agent.js'
 
 describe('Camera Studio Agent contract', () => {
+  it('rejects invalid timeline queries and mismatched pages', () => {
+    const input = { type: 'listResources', sceneId: 'abc', kind: 'timelineKeys',
+      objectId: 'model:Actor', property: 'position.x', offset: 1 }
+    const request = parseCameraAgentCommand(input)
+    const track = { objectId: input.objectId, property: input.property, offset: 1, revision: 4 }
+    const result = { type: input.type, kind: input.kind, sceneId: input.sceneId, entries: [], track }
+    expect(parseCameraAgentResult(result, request)).toEqual(result)
+    for (const patch of [{ property: 'pose' }, { objectId: 'model:Other' }, { offset: 2 }]) {
+      expect(() => parseCameraAgentResult({ ...result, track: { ...track, ...patch } }, request)).toThrow()
+    }
+    for (const patch of [{ property: undefined }, { objectId: undefined }, { query: 'x' }, { kind: 'animationTracks' }]) {
+      expect(() => parseCameraAgentCommand({ ...input, ...patch })).toThrow()
+    }
+  })
+
+  it('binds a native timeline edit to exact keys, curve and object', () => {
+    const operation = {
+      type: 'editTimelineKeys', objectId: 'model:Actor', property: 'pose', timesSeconds: [0, 1],
+      edit: { kind: 'curve', interpolation: 'bezier', handles: [0.3, 0, 0.7, 1] },
+    }
+    const input = { type: 'editStage', sceneId: 'stage_abc', expectedRevision: 1, operation }
+    const request = parseCameraAgentCommand(input)
+    const result = { type: input.type, sceneId: input.sceneId, revision: 2, operation }
+    expect(parseCameraAgentResult(result, request)).toEqual(result)
+    for (const patch of [{ timesSeconds: [0] }, { property: 'position.x' }, { edit: { kind: 'delete' } }]) {
+      expect(() => parseCameraAgentResult({ ...result, operation: { ...operation, ...patch } }, request)).toThrow()
+    }
+    for (const patch of [{ timesSeconds: [1, 1] }, { timesSeconds: [-1] }, { timesSeconds: [] },
+      { property: 'pose.invalid' }, { edit: { kind: 'move', deltaSeconds: 0 } },
+      { edit: { ...operation.edit, handles: [0, 1, 2, 3] } }]) {
+      expect(() => parseCameraAgentCommand({ ...input, operation: { ...operation, ...patch } })).toThrow()
+    }
+  })
+
   it('binds structural, property, batch and model import receipts to the original edit', () => {
     const objectId = 'model:Box'
     const blobId = 'a'.repeat(64)
