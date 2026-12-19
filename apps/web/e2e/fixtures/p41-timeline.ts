@@ -1,7 +1,15 @@
 import { expect, type Locator, type Page } from '@playwright/test'
 import type { GestureHarness } from './stage-gestures.js'
 
-export async function checkTimeline({ page, observer, edit, send, finish, read, undo, redo, reopen, drag }: GestureHarness) {
+export function checkTimeline(harness: GestureHarness) {
+  return checkKeyDrag(harness, false)
+}
+
+export function checkTimelineSelection(harness: GestureHarness) {
+  return checkKeyDrag(harness, true)
+}
+
+async function checkKeyDrag({ page, observer, edit, send, finish, read, undo, redo, reopen, drag }: GestureHarness, multi: boolean) {
   const name = 'TimelineBox'
   const objectId = `model:${name}`
   const property = 'position.x'
@@ -27,6 +35,7 @@ export async function checkTimeline({ page, observer, edit, send, finish, read, 
   expect(keys.map(key => [key.position, key.value])).toEqual([[1, 1], [2, 2], [4, 4]])
   const [first, middle, last] = [keys[0]!, keys[1]!, keys[2]!]
   const after = structuredClone(before)
+  if (multi) after.keyframes.byId[first.id]!.position = 2
   after.keyframes.byId[middle.id]!.position = 3
 
   const dot = (client: Page, keyId: string) => client.locator(
@@ -47,6 +56,7 @@ export async function checkTimeline({ page, observer, edit, send, finish, read, 
   }
   async function verify(track: typeof before) {
     expect(await trackOf()).toEqual(track)
+    const startTime = track.keyframes.byId[first.id]!.position
     const time = track.keyframes.byId[middle.id]!.position
     for (const client of pages) {
       await expect.poll(async () => {
@@ -54,12 +64,23 @@ export async function checkTimeline({ page, observer, edit, send, finish, read, 
           center(dot(client, first.id)), center(dot(client, middle.id)), center(dot(client, last.id)),
         ])
         return (target.x - start.x) / (end.x - start.x)
-      }).toBeCloseTo((time - first.position) / (last.position - first.position), 2)
+      }).toBeCloseTo((time - startTime) / (last.position - startTime), 2)
     }
   }
 
   for (const client of pages) await openTimeline(client)
   await verify(before)
+  if (multi) {
+    const start = await center(dot(page, first.id))
+    const end = await center(dot(page, middle.id))
+    await page.keyboard.down('Shift')
+    await page.mouse.move(start.x - 14, start.y - 7)
+    await page.mouse.down()
+    await page.mouse.move(end.x + 14, end.y + 7, { steps: 10 })
+    await page.mouse.up()
+    await page.keyboard.up('Shift')
+    await verify(before)
+  }
   await dot(page, middle.id).hover()
   const from = await center(dot(page, middle.id))
   const end = await center(dot(page, last.id))
@@ -74,7 +95,7 @@ export async function checkTimeline({ page, observer, edit, send, finish, read, 
 
   const { revision } = await send({ type: 'inspect' })
   const replay = await edit({
-    type: 'editTimelineKeys', objectId, property, timesSeconds: [2], edit: { kind: 'move', deltaSeconds: 1 },
+    type: 'editTimelineKeys', objectId, property, timesSeconds: multi ? [1, 2] : [2], edit: { kind: 'move', deltaSeconds: 1 },
   })
   expect(replay.revision).toBe(revision + 1)
   await finish()
