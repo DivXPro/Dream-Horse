@@ -54,7 +54,8 @@ try {
     'scene/WorkbenchViewport.js',
     'scene/poseMode/controlSpec.js', 'scene/poseMode/fullbodyPoints.js', 'scene/poseMode/jointEditing.js',
     'scene/poseMode/poseFrame.js', 'scene/poseMode/poseTrack.js', 'scene/poseMode/PosePropEditor.js',
-    'scene/animationStrips/sharedAction.js',
+    'scene/animationStrips/sharedAction.js', 'scene/animationStrips/model.js',
+    'scene/collaboration/domainSequence.js',
     'scene/collaboration/domain.js', 'scene/collaboration/domainBake.js',
     'scene/collaboration/authority.js', 'scene/collaboration/editCapabilities.js',
   ]) {
