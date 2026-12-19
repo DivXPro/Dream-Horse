@@ -2,26 +2,39 @@
 
 ## 当前 SDK
 
-本仓库通过 pnpm overrides 安装 `vendor/dreamerbird/` 下的五个 2.10.0-rc.1 包。来源为 DreamBird `19453e84` 加上异步权威端实现 `b2467ec7`。校验摘要由锁文件保存。仓库内的 pnpm 补丁同时引入 DreamBird `284347f5` 的关键帧分量曲线支持，Web 与服务端必须使用同一份补丁。不要混用 2.7.0 的 ABI 24 与当前的 WASM ABI 25、Worker 协议 26。桌面端独立打包服务端内核，使用 `DREAMLOOM_STAGE_KERNEL_PATH` 指定路径。生产发布前仍需完成实际平台安装包验证。
+本仓库通过根 `package.json` 的 `pnpm.overrides` 安装 `vendor/dreamerbird/` 下的五个 2.10.0-rc.1 包：`@dreamerbird/core`、`@dreamerbird/react`、`@dreamerbird/r3f`、`@dreamerbird/dataverse`、`@dreamerbird/workbench`。Workbench 归档为 `vendor/dreamerbird/dreamerbird-workbench-2.10.0-rc.1-async.tgz`，大小 45,179,862 bytes，SHA-256 `e99aa2d6b82b31cf312ab0f50792c68c3396874a03434a864d83028750d4096d`，SHA-512 base64 `FAk93hS90tYz2QiEVdfHz8HtJulDhEQr2fnK3G7Dqcr6eaB6G4L6sghx0T1qHVlvzmWmifUrnYTdPLMloNR/DQ==`；`pnpm-lock.yaml` 中的 integrity 与该 SHA-512 一致。根 `package.json` 不含 `pnpm.patchedDependencies`，旧 Workbench 宿主补丁已从工作区移除。
+
+Workbench 归档已包含异步权威端 `createAsyncSharedAuthority`、关键帧分量曲线 `componentCurves` 和无骨骼外置模型的 rig 推导缓存等修复，宿主直接安装 tarball 中的完整构建产物，不应用 pnpm 补丁。归档内 `dist/collaboration.mjs` 的 SHA-256 为 `6cf176fc987607324ead2c52b3188bea772e03e1e96a74d821540ca168695d5d`，`dist/scene/modeling/kernel.wasm` 的 SHA-256 为 `fc022e10fd895f3308e63cdd8e1bb61162e626d56b36d82e4c756764f8b2bd11`；安装后的文件与 DreamBird 构建产物一致。
+
+当前 2.10.0-rc.1 要求 ABI 25 的 `kernel.wasm` 与 Worker 协议 26 配套加载，不能与 ABI 24 混用。桌面端将服务端依赖中的 `kernel.wasm` 复制为 `server-resources/stage-kernel.wasm`，并通过 `DREAMLOOM_STAGE_KERNEL_PATH` 指定；服务端也优先读取该变量，未设置时解析 `@dreamerbird/workbench/collaboration/kernel.wasm`。
+
+独立离线安装验证在仅声明五个 vendor tarball 的隔离目录（如 `/private/tmp/p41-isolated`）执行 `pnpm install --offline --frozen-lockfile --ignore-workspace --ignore-scripts`。仓库根目录使用 `pnpm install --frozen-lockfile` 复现相同 tarball 摘要与依赖树。生产发布前仍需完成实际平台安装包验证。
 
 ## 候选迁移与回滚
 
-宿主实施阶段 P0–P3 提供 SDK、会话适配、持久化及协议 4 服务端。摄影棚界面的旧版协作按钮仍控制协议 3。协议 4 在 Web 与桌面摄影棚中通过「开启完整协作」逐场景激活。详见[协作编辑与验收](stage-collaboration.md)。
+宿主已提供 SDK、会话适配、持久化及协议 4 服务端。摄影棚界面的旧版协作按钮控制协议 3，协议 4 在 Web 与桌面摄影棚中通过「开启完整协作」逐场景激活。详见[协作编辑与验收](stage-collaboration.md)。
 
-先备份数据库和资产，部署增量迁移 0057–0059，按场景分配唯一权威服务进程。多实例必须按剧目和场景固定路由。数据库比较并交换可以拒绝过期写入，不能在多实例间转移内存租约。使用可信 PrincipalProvider 和剧目成员关系。默认单机身份不能区分多个真实用户。
+部署前备份数据库、对象资产、旧锁文件和发布制品，停止新写入并关闭旧共享及确认场景保存。协议 3 依赖增量迁移 `0056_stage_collaboration`；协议 4 在其上增加 `0057_stage_authority`、`0058_stage_authority_archive` 和 `0059_stage_archived_versions`。多实例必须按 `dramaId + sceneId` 固定路由到单一权威进程；数据库比较并交换可以拒绝过期写入，不能在多实例间转移内存会话、暂存事务或租约。使用可信 `PrincipalProvider` 与剧目成员关系；默认单机身份不能区分多个真实用户。
 
 所有操作位于 `/api/dramas/:dramaId/scenes3d/:sceneId`。每次请求重新验证成员。权限来自宿主身份，客户端不提交 actor。
 
-1. GET 场景，确认保存完毕并关闭旧共享。记录响应 ETag。POST `/preflight` 预检资产和 UID，不写数据库。失败先处理资产和旧格式。
-2. POST `/activate`，传入带引号的 If-Match。事务保留原始场景，生成新 incarnation，SDK 修订从 0 开始。宿主 revision 继续递增。激活后旧 PATCH、移动、删除和协作切换被拒绝。
-3. POST `/sessions` 取得 sessionId。将它放入 X-Scene-Client 请求头。POST `/protocol` 发送 SDK 协议 4 信封。使用 SDK 的 incarnation 与 revision 预检、获取租约、提交。保留 requestId，未知结果先查回执。重启后有提交历史的用户用原 sessionId 作为 resume 重新加入。临时租约不可恢复。通知通过 `/events` 发送宿主版本，SDK 传输使用轮询补偿。
-4. GET `/capabilities` 和 `/assets/health` 查询可用操作与健康问题。POST `/delegations` 传 operations、resources、maxEdits 和 ttlMs，取得绑定签发用户的独立会话。有效期 1–300 秒。DELETE `/delegations/:id` 撤销。委托限制编辑，不代替宿主读权限，不把原始快照、会话密钥传给模型。重启须重新授权。摄影棚内的 Camera Agent 按指令申请短期委托。独立 Agent 服务和 MCP 接线另行实施。
-5. GET `/versions` 列出当前激活周期的版本。POST `/restore`，传最新 If-Match 和目标宿主版本 `{"revision":3}`。恢复的内容获得新世代，旧会话失效。POST `/rollback` 携最新 If-Match 返回激活前的场景，保留协议 4 版本及引用供受信维护代码调用 `loadArchivedVersion`。回退前先停止写入并核对备份，不要直接删除迁移表或替换原始 SQL。
+1. `GET` 场景，确认保存完毕并关闭旧共享，记录响应 ETag。`POST /preflight` 预检资产和 UID，不写数据库。失败先处理资产和旧格式。
+2. `POST /activate`，携带带引号的 `If-Match`。事务保留激活前场景备份，生成新 incarnation，SDK 修订从 0 开始，宿主 revision 继续递增。激活后旧 PATCH、移动、删除和协作切换被拒绝。缺少 `If-Match` 返回 428，版本过期返回 412。
+3. `POST /sessions` 创建或恢复会话，将 `sessionId` 放入 `X-Scene-Client` 请求头；会话有效期 30 分钟，有提交历史的重启后用户使用原 `sessionId` 作为 `resume` 重新加入。`POST /protocol` 提交协议 4 信封，请求体上限 8 MiB；使用 SDK 的 incarnation、revision 和租约预检、获取与提交。保留 `requestId`，未知结果或丢失响应先查询回执；已完成回执按 `requestId` 持久化并可在服务重启后重放，未完成暂存事务与内存租约不跨重启恢复。大型编辑通过 `POST /transactions`、`PUT /transactions/:id/chunks/:index`、`GET /transactions/:id`、`DELETE /transactions/:id` 分片暂存，单事务上限 1024 条命令、源文本 8 MiB、内联上传 128 MiB，每片最多 128 条且 1 MiB、最多 32 片，暂存有效期 2 分钟、每会话 4 个、每场景 32 个。通知通过 `/events` 发送宿主版本，SDK 传输使用轮询补偿。
+4. `GET /capabilities` 和 `GET /assets/health` 查询可用操作与健康问题。`POST /delegations` 传 operations、resources、maxEdits 和 ttlMs，取得绑定签发用户的独立会话，有效期 1–300 秒；`DELETE /delegations/:id` 撤销。委托限制编辑，不代替宿主读权限，不把原始快照、会话密钥传给模型；重启须重新授权。摄影棚内的 Camera Agent 按指令申请短期委托，独立 Agent Service 与 MCP 无头宿主复用同一工具注册、委托校验和协议 4 路由，配置见后文。
+5. `GET /versions` 查询已保存的宿主与权威版本列表。`POST /restore` 传最新 `If-Match` 和目标宿主版本 `{"revision":3}`，恢复的内容获得新世代，旧会话失效。`POST /rollback` 携最新 `If-Match` 恢复激活前场景并将 collaboration 置为 false，协议 4 版本及引用保留在归档表，供受信维护代码调用 `loadArchivedVersion`。回退前先停止写入并核对备份，不要直接删除迁移表或替换原始 SQL。
 6. 每次编辑保存完整 AuthorityRecord，历史容量随场景和提交次数增长。监控数据库容量、提交延迟和冲突率。资产二进制仍需独立备份。确认迁移和回滚可用后再扩大范围。
+
+整体版本回退时，服务端、Web/桌面、Worker 与 `kernel.wasm` 必须一起回退，并在回退后运行协议 3 双客户端验收。不能只回退 UI，也不能重放未确认写请求。数据库回退使用备份恢复或新增前滚迁移，不删除、不改写迁移表或已应用 SQL。
 
 ## 依赖与升级
 
-升级时复核版本化补丁中的 IK 会话清理、异步建模写租约和 Worker 超时行为。保留 Vite 的模块去重、静态资源路径和编辑器单例。恢复正式 npm 发行版时同时更新所有消费者、移除候选包覆盖并重新生成锁文件。
+升级时同步更新 `vendor/dreamerbird/` 下五个 tarball 与 `pnpm-lock.yaml` 的 SHA-512 integrity，保持 Web、服务端、桌面和 `@dreamloom/stage-runtime` 使用同一版本。根 `package.json` 当前没有 Workbench 的 `pnpm.patchedDependencies` 条目，宿主不维护 Workbench 补丁；保留 Vite 的模块去重、静态资源路径和编辑器单例。
+
+1. 在 DreamBird 运行 `pnpm --filter @dreamerbird/workbench build:scene`，比较其 `packages/workbench/dist/collaboration.mjs` 与 `dist/scene/modeling/kernel.wasm` 的 SHA-256 是否与归档及安装包一致。
+2. 在 DreamLoom 运行 `pnpm install --frozen-lockfile` 复现依赖树；在仅声明五个 vendor tarball 的隔离目录运行 `pnpm install --offline --frozen-lockfile --ignore-workspace --ignore-scripts` 验证离线安装。
+3. 确认 ABI 25 的 kernel 与 Worker 协议 26 配套，桌面资源包含 `server-resources/stage-kernel.wasm` 并由 `DREAMLOOM_STAGE_KERNEL_PATH` 指定。按[协作编辑与验收](stage-collaboration.md)运行协议 3 与协议 4 浏览器回归。
+4. 恢复正式 npm 发行版时同时更新所有消费者、移除候选包覆盖并重新生成锁文件。
 
 ## 建模命令
 
