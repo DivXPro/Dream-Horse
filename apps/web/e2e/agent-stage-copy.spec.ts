@@ -1,10 +1,20 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { parseCameraAgentResult } from '@dreamloom/script-core'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 
 test.use({ locale: 'en-US', viewport: { width: 1600, height: 900 } })
+
+async function verifyCameraCommand(page: Page) {
+  await page.getByTestId('stage-editor').getByRole('button', { name: 'Add', exact: true }).click()
+  const command = page.locator('[data-command="add.camera"]')
+  await expect(command).toBeVisible()
+  await expect(command).toContainText('Add camera')
+  await expect(command).toBeEnabled()
+  await page.keyboard.press('Escape')
+  await expect(command).toBeHidden()
+}
 
 type ToolMessage = { role: 'tool'; tool_call_id: string; content: string }
 type ChatRequest = {
@@ -177,7 +187,7 @@ for (const startPage of ['the scene catalog', 'another open scene']) {
       await expect(editor).toHaveCount(0)
       if (startPage === 'another open scene') {
         await page.getByRole('button', { name: 'Open scene Other scene', exact: true }).click()
-        await expect(editor.getByRole('button', { name: 'Add camera', exact: true })).toBeEnabled()
+        await verifyCameraCommand(page)
       }
       await page.getByRole('button', { name: 'DreamHorse', exact: true }).click()
       const chat = page.getByTestId('pi-panel')
@@ -240,6 +250,10 @@ test('Web Agent saves library and custom character poses separately from timed p
   let boneName: string
   let pathId: string
   let pathClipId: string
+  const progressCurve = [
+    { time: 0, value: 10, interpolation: 'linear' },
+    { time: 1, value: 100, interpolation: 'linear' },
+  ]
   let libraryWriteVerified = false
   const model = await startModel((chat) => {
     const last = chat.messages.findLast((message): message is ToolMessage => message.role === 'tool')
@@ -290,17 +304,29 @@ test('Web Agent saves library and custom character poses separately from timed p
       case 'create-path':
         if (result.type !== 'editStage' || result.operation.type !== 'createCustomPath') throw new Error('Missing path receipt')
         pathId = result.operation.pathId
-        return change({ type: 'bindPath', objectId: actorId, pathId, orient: true, offset: 10, influence: 0.8, tilt: true }, result.revision, 'bind-path')
+        return change({ type: 'bindPath', objectId: actorId, pathId, orient: true, influence: 0.8, tilt: true }, result.revision, 'bind-path')
       case 'bind-path':
         if (result.type !== 'editStage') throw new Error('Missing path binding')
-        return change({ type: 'insertPathClip', objectId: actorId, pathId, startMs: 0, durationMs: 2000, orient: true }, result.revision, 'insert-path-clip')
+        expect(result.operation).toMatchObject({ type: 'bindPath', pathId, orient: true, influence: 0.8, tilt: true })
+        return resources({ kind: 'pathClips', objectId: actorId }, 'read-bound-clip')
+      case 'read-bound-clip':
+        if (result.type !== 'listResources') throw new Error('Missing bound clip')
+        expect(result.entries).toMatchObject([{ pathId, startMs: 0 }])
+        pathClipId = result.entries[0]!.id
+        return toolCall(inspect, { sceneId: result.sceneId }, 'inspect-binding')
+      case 'inspect-binding':
+        if (result.type !== 'inspect') throw new Error('Missing revision')
+        return change({ type: 'removePathClip', objectId: actorId, clipId: pathClipId }, result.revision, 'clear-bound-clip')
+      case 'clear-bound-clip':
+        if (result.type !== 'editStage') throw new Error('Missing binding removal')
+        return change({ type: 'insertPathClip', objectId: actorId, pathId, startMs: 0, durationMs: 2000, orient: true, progressCurve }, result.revision, 'insert-path-clip')
       case 'insert-path-clip':
         if (result.type !== 'editStage' || result.operation.type !== 'insertPathClip') throw new Error('Missing path clip receipt')
         pathClipId = result.operation.clipId
         return resources({ kind: 'pathClips', objectId: actorId }, 'list-path-clips')
       case 'list-path-clips':
         if (result.type !== 'listResources') throw new Error('Missing path clips')
-        expect(result.entries).toContainEqual(expect.objectContaining({ id: pathClipId, pathId, durationMs: 2000 }))
+        expect(result.entries).toContainEqual(expect.objectContaining({ id: pathClipId, pathId, durationMs: 2000, progressCurve }))
         return toolCall(inspect, { sceneId: result.sceneId }, 'inspect-path-clip')
       case 'inspect-path-clip':
         if (result.type !== 'inspect') throw new Error('Missing revision')
@@ -341,7 +367,7 @@ test('Web Agent saves library and custom character poses separately from timed p
     } })).toBeOK()
     await page.goto(`/#/dramas/${dramaId}/stage`)
     await page.getByRole('button', { name: `Open scene ${stageName}`, exact: true }).click()
-    await expect(page.getByTestId('stage-editor').getByRole('button', { name: 'Add camera', exact: true })).toBeEnabled()
+    await verifyCameraCommand(page)
     await page.getByRole('button', { name: 'DreamHorse', exact: true }).click()
     const chat = page.getByTestId('pi-panel')
     await chat.getByRole('combobox', { name: 'Choose model', exact: true }).click()
@@ -470,7 +496,7 @@ for (const [character, assetId] of [
         return read('animationTracks', 'verify-move', { objectId: actorId })
       case 'verify-move':
         if (result.type !== 'listResources') throw new Error('Missing tracks')
-        expect(result.entries.find(({ id }) => id === secondTrack)?.clips).toEqual([{ id: clipId, assetId: animationId, ...timing, startMs: 2000 }])
+        expect(result.entries.find(({ id }) => id === secondTrack)?.clips).toEqual([{ id: clipId, assetId: animationId, ...timing, startMs: 2000, rootMotionMode: 'auto' }])
         return edit({ type: 'removeAnimationTrack', objectId: actorId, trackId: firstTrack }, 'remove-track')
       case 'remove-track':
         return edit({ type: 'removeAnimationClip', objectId: actorId, clipId }, 'remove-clip')
@@ -558,7 +584,7 @@ for (const [character, assetId] of [
     } })).toBeOK()
     await page.goto(`/#/dramas/${dramaId}/stage`)
     await page.getByRole('button', { name: `Open scene ${stageName}`, exact: true }).click()
-    await expect(page.getByTestId('stage-editor').getByRole('button', { name: 'Add camera', exact: true })).toBeEnabled()
+    await verifyCameraCommand(page)
     await page.getByRole('button', { name: 'DreamHorse', exact: true }).click()
     const chat = page.getByTestId('pi-panel')
     await chat.getByRole('combobox', { name: 'Choose model', exact: true }).click()
