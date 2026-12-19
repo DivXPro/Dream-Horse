@@ -1,4 +1,4 @@
-import { ROLL_MAX_SEC, productionShotReferenceNodeIds, resolveInlineMentionText } from '@dreamloom/script-core'
+import { DEFAULT_ROLL_BUDGET_SEC, productionShotReferenceNodeIds, resolveInlineMentionText } from '@dreamloom/script-core'
 import type { Character, EntityDictionary, Set, ProductionFieldNode, ProductionImageNode, ProductionLabelNode, ProductionRoll, ProductionShot, ProductionStageNode, ProductionTextNode, ProductionVideoNode, Prop } from '@dreamloom/script-core'
 import { findCardPosition, productionCardSizes, type CanvasBox } from './card-placement.js'
 
@@ -469,7 +469,7 @@ export const SEGMENT_MIN_SEC = 1
 
 /**
  * 开拍前置检查(每卷):顺序即展示顺序;返回空数组 = 可以开拍。
- * 时长约束:每段 ≥1s 且 Σ ≤ 卷预算(budgetSec,缺省 ROLL_MAX_SEC)。
+ * 时长约束:每段 ≥1s 且 Σ ≤ 卷预算(budgetSec,缺省 DEFAULT_ROLL_BUDGET_SEC)。
  *
  * 不返回预翻译文本(转换规则 4):每条原因是稳定的 key(+params),
  * 渲染侧(nodes.tsx)用 t() 展开;names 保持数组,连接符由渲染侧按当前
@@ -482,7 +482,7 @@ export function missingShootPrerequisites(input: {
   budgetSec?: number
   automaticTiming?: boolean
 }): { key: string; params?: Record<string, unknown> }[] {
-  const budgetSec = input.budgetSec ?? ROLL_MAX_SEC
+  const budgetSec = input.budgetSec ?? DEFAULT_ROLL_BUDGET_SEC
   const missing: { key: string; params?: Record<string, unknown> }[] = []
   if (!input.setBound) missing.push({ key: 'production.prereq.setBound' })
   const missingAvatars = input.characters.filter((c) => c.avatarAssetId === undefined)
@@ -510,9 +510,9 @@ export function missingShootPrerequisites(input: {
   return missing
 }
 
-/** 一卷的总时长预算(秒):自定义 budgetSec 优先,缺省 ROLL_MAX_SEC。 */
+/** 一卷的总时长预算(秒):自定义 budgetSec 优先,缺省 DEFAULT_ROLL_BUDGET_SEC。 */
 export function rollBudgetSec(roll: ProductionRoll): number {
-  return roll.budgetSec ?? ROLL_MAX_SEC
+  return roll.budgetSec ?? DEFAULT_ROLL_BUDGET_SEC
 }
 
 /** 本卷显式拍摄时长;缺省时由分镜时长自动计算。 */

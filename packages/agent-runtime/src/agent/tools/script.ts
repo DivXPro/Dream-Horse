@@ -1,7 +1,7 @@
 import { tool } from 'ai'
 import type { Tool } from 'ai'
 import { z } from 'zod'
-import { MAX_PRODUCTION_SHOTS_PER_ROLL } from '@dreamloom/script-core'
+import { MAX_PRODUCTION_SHOTS_PER_ROLL, ROLL_MAX_SEC } from '@dreamloom/script-core'
 import type { AgentLocale } from '../../i18n/locale.js'
 import { pick } from '../../i18n/localized.js'
 import type { LocalizedText } from '../../i18n/localized.js'
@@ -484,9 +484,9 @@ export function scriptTools(execute: ScriptToolExecutor, locale: AgentLocale, au
         }, locale)),
         shots: z.array(z.object({
           description: z.string().min(1).describe(pick(PRODUCTION_SHOT_DESCRIPTION, locale)),
-          durationMs: z.number().int().min(1000).max(15000).multipleOf(1000).describe(pick({
-            'zh-CN': '本镜时长(毫秒)，必须是整秒(1000–15000)',
-            en: 'Shot duration in milliseconds; whole seconds only (1000–15000).',
+          durationMs: z.number().int().min(1000).max(ROLL_MAX_SEC * 1000).multipleOf(1000).describe(pick({
+            'zh-CN': `本镜时长(毫秒)，必须是整秒(1000–${ROLL_MAX_SEC * 1000})`,
+            en: `Shot duration in milliseconds; whole seconds only (1000–${ROLL_MAX_SEC * 1000}).`,
           }, locale)),
         })).min(1).max(12),
       }),

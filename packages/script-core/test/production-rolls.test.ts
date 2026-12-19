@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   createDramaSession,
+  DEFAULT_ROLL_BUDGET_SEC,
   exportDramaSnapshot,
   InMemoryUpdateBus,
   ProductionRollSchema,
@@ -385,7 +386,8 @@ describe('drama production rolls', () => {
     expect(parsed.videoSelectedAssetId).toBe('asset_1')
     expect(parsed.nodePositions).toEqual({ roll: { x: 420, y: 80 } })
     expect(parsed.hiddenNodeIds).toEqual(['character:character_001'])
-    expect(ROLL_MAX_SEC).toBe(15)
+    expect(ROLL_MAX_SEC).toBe(60)
+    expect(DEFAULT_ROLL_BUDGET_SEC).toBe(15)
   })
 
   it('schema accepts budgetSec within ROLL_BUDGET_OPTIONS and rejects beyond ROLL_MAX_SEC', () => {
@@ -394,9 +396,12 @@ describe('drama production rolls', () => {
     )
     expect(parsed.budgetSec).toBe(8)
     expect(makeRoll({ id: 'proll_a', sceneId: 'scene_001', order: 0 }).budgetSec).toBeUndefined()
-    expect(ROLL_BUDGET_OPTIONS).toEqual([5, 8, 10, 15])
+    expect(ROLL_BUDGET_OPTIONS).toEqual([5, 8, 10, 15, 30, 45, 60])
+    expect(ProductionRollSchema.parse(
+      makeRoll({ id: 'proll_b', sceneId: 'scene_001', order: 0, budgetSec: 45 }),
+    ).budgetSec).toBe(45)
     expect(() =>
-      ProductionRollSchema.parse(makeRoll({ id: 'proll_a', sceneId: 'scene_001', order: 0, budgetSec: 20 })),
+      ProductionRollSchema.parse(makeRoll({ id: 'proll_a', sceneId: 'scene_001', order: 0, budgetSec: 61 })),
     ).toThrow()
   })
 

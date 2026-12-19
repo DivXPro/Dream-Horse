@@ -10,6 +10,7 @@ import {
   createScene,
   deleteBlock,
   deleteEpisode,
+  DEFAULT_ROLL_BUDGET_SEC,
   displayBlockText,
   MAX_PRODUCTION_SHOTS_PER_ROLL,
   moveBlock,
@@ -164,7 +165,7 @@ function productionRollProjection(session: DramaSession, roll: ProductionRoll) {
     rollId: roll.id,
     name: roll.name,
     order: roll.order,
-    budgetSec: roll.budgetSec ?? ROLL_MAX_SEC,
+    budgetSec: roll.budgetSec ?? DEFAULT_ROLL_BUDGET_SEC,
     ...(roll.stageNodes?.length ? { stageNodes: roll.stageNodes } : {}),
     ...(roll.imageNodes?.some((node) => node.sourceStageId && node.imageAssetId) ? {
       stageStills: roll.imageNodes.flatMap(({ sourceStageId, imageAssetId, name }) =>
@@ -489,7 +490,7 @@ const executors: Record<ScriptCommandName, (ctx: Ctx, input: never) => unknown> 
         en: 'The scene or insertion target could not be found. Confirm the sceneId and choose an insertion target in that scene.',
       }, ctx.locale))
     }
-    return { rollId: roll.id, episodeId: roll.episodeId, sceneId: roll.sceneId, name: roll.name, order: roll.order, budgetSec: ROLL_MAX_SEC }
+    return { rollId: roll.id, episodeId: roll.episodeId, sceneId: roll.sceneId, name: roll.name, order: roll.order, budgetSec: DEFAULT_ROLL_BUDGET_SEC }
   },
 
   create_production_shots: (
@@ -518,7 +519,7 @@ const executors: Record<ScriptCommandName, (ctx: Ctx, input: never) => unknown> 
     const [firstExisting] = existingShots
     const placeholder = existingShots.length === 1 && firstExisting?.order === 0 &&
       isEmptyProductionShot(ctx.session, firstExisting) ? firstExisting : undefined
-    const budgetMs = (roll.budgetSec ?? ROLL_MAX_SEC) * 1000
+    const budgetMs = (roll.budgetSec ?? DEFAULT_ROLL_BUDGET_SEC) * 1000
     const existingMs = placeholder ? 0 : existingShots.reduce((total, shot) => total + (shot.durationMs ?? 0), 0)
     const incomingMs = input.shots.reduce((total, shot) => total + shot.durationMs, 0)
     if (existingMs + incomingMs > budgetMs) {

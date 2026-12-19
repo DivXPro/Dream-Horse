@@ -450,6 +450,9 @@ const supplierIds: Record<string, string> = {
   veo: 'google',
   'kling-video': 'kling',
   'minimax-video': 'minimax',
+  happywan: 'alibaba',
+  pixverse: 'pixverse',
+  runway: 'runway',
 }
 
 function modelSelection(draft: Draft[ProviderModuleKey]): ModelSelection | null {
@@ -1249,7 +1252,15 @@ export function ProviderSettingsPanel({ view, draft, onChange, saveFeedback }: {
   const available = (connection: ProviderConnection) => !listed(connection)
   const supplierFor = (provider: ProviderSettingsView) => {
     const id = provider.supplier?.id ?? supplierIds[provider.id] ?? provider.id
-    const labels: Record<string, string> = { volcengine: t('settings.models.volcengine'), google: 'Google', kling: 'Kling', minimax: 'MiniMax' }
+    const labels: Record<string, string> = {
+      volcengine: t('settings.models.volcengine'),
+      google: 'Google',
+      kling: 'Kling',
+      minimax: 'MiniMax',
+      alibaba: 'Alibaba Cloud',
+      pixverse: 'PixVerse',
+      runway: 'Runway',
+    }
     return { id, label: labels[id] ?? provider.supplier?.label ?? provider.label }
   }
   const mediaCatalog = mediaSupplierGroups(media, supplierFor)

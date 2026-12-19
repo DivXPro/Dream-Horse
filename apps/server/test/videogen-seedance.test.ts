@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { createSeedanceVideoProvider } from '../src/videogen/providers/seedance.js'
-import { SEEDANCE_BASE_MODEL, SEEDANCE_DRAFT_MODEL } from '../src/videogen/models.js'
+import { SEEDANCE_26_MODEL, SEEDANCE_BASE_MODEL, SEEDANCE_DRAFT_MODEL, SEEDANCE_VIDEO_MODELS } from '../src/videogen/models.js'
 import type { VideoGenRequest } from '../src/videogen/types.js'
 
 type Call = { url: string; init: RequestInit }
@@ -362,6 +362,41 @@ describe('seedance 2.5 video provider (ark tasks)', () => {
     await expect(p.generate(baseRequest())).rejects.toMatchObject({
       code: 'PROVIDER_ERROR',
       message: expect.stringContaining('bad key'),
+    })
+  })
+
+  test('Seedance 2.6 is selectable and uses its documented resolution set', async () => {
+    const { fetchFn, calls } = fakeFetch(() => okJson({ id: 'cgt-26' }))
+    const p = createSeedanceVideoProvider({ apiKey: 'k', fetchFn })
+    expect(SEEDANCE_VIDEO_MODELS[0]!.id).toBe(SEEDANCE_BASE_MODEL)
+    expect(SEEDANCE_VIDEO_MODELS).toContainEqual({ id: SEEDANCE_26_MODEL, label: 'Seedance 2.6' })
+    expect(p.defaultModel).toBe(SEEDANCE_BASE_MODEL)
+    expect(p.capabilitiesFor?.(SEEDANCE_26_MODEL)).toMatchObject({
+      durationRange: [4, 30],
+      resolutions: ['720p', '1080p', '4k'],
+      aspectRatios: ['16:9', '4:3', '1:1', '3:4', '9:16', '21:9', 'adaptive'],
+      maxReferenceImages: 30,
+      maxReferenceVideos: 10,
+      maxReferenceAudios: 10,
+      maxTotalReferences: 50,
+    })
+    await p.generate(baseRequest({
+      model: SEEDANCE_26_MODEL,
+      resolution: '4k',
+      durationSec: 30,
+      aspectRatio: '21:9',
+    }))
+    expect(JSON.parse(String(calls[0]!.init.body))).toMatchObject({
+      model: SEEDANCE_26_MODEL,
+      resolution: '4k',
+      duration: 30,
+      ratio: '21:9',
+    })
+    await p.generate(baseRequest({ model: SEEDANCE_26_MODEL, resolution: '480p', durationSec: 4 }))
+    expect(JSON.parse(String(calls[1]!.init.body))).toMatchObject({
+      model: SEEDANCE_26_MODEL,
+      resolution: '720p',
+      duration: 4,
     })
   })
 })

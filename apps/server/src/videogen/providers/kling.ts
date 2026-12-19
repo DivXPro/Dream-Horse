@@ -1,5 +1,11 @@
 import { VideoGenError } from '../errors.js'
-import { clampDuration, KLING_VIDEO_RESOLUTIONS, mapResolution, nearestAspectRatio } from '../map.js'
+import {
+  clampDuration,
+  KLING_45_RESOLUTIONS,
+  KLING_VIDEO_RESOLUTIONS,
+  mapResolution,
+  nearestAspectRatio,
+} from '../map.js'
 import { KLING_VIDEO_MODELS } from '../models.js'
 import { compileKlingPrompt } from '../prompt/klingCompiler.js'
 import { computeProviderConfigHash } from '../subjects.js'
@@ -75,8 +81,35 @@ const FLASH_CAPABILITIES: VideoGenCapabilities = {
   supports: { ...CAPABILITIES.supports, lastFrame: false, keyframes: false },
 }
 
+const KLING_45_MODEL = 'kling-4.5-preview'
+
+const KLING_45_CAPABILITIES: VideoGenCapabilities = {
+  ...CAPABILITIES,
+  aspectRatios: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16', 'adaptive'],
+  durationRange: [3, 45],
+  resolutions: ['480p', '1080p'],
+  supports: {
+    ...CAPABILITIES.supports,
+    audio: false,
+    keyframes: true,
+    videoEdit: false,
+    videoExtend: false,
+    mixedReferences: false,
+  },
+  maxKeyframes: 2,
+  maxReferenceImages: 0,
+  maxReferenceVideos: 0,
+  maxReferenceAudios: 0,
+  maxSubjects: 0,
+  maxVoices: 0,
+  maxTotalImages: 0,
+  maxTotalReferences: 0,
+}
+
 function capabilitiesFor(model: string = DEFAULT_MODEL): VideoGenCapabilities {
-  return model === DEFAULT_MODEL ? FLASH_CAPABILITIES : CAPABILITIES
+  if (model === DEFAULT_MODEL) return FLASH_CAPABILITIES
+  if (model === KLING_45_MODEL) return KLING_45_CAPABILITIES
+  return CAPABILITIES
 }
 
 type CreateTaskResponse = {
@@ -281,6 +314,7 @@ export function createKlingVideoProvider(config: KlingVideoProviderConfig): Vide
         label?.match(/「([^」]+)」/)?.[1] ?? label ?? fallback
       const negative = request.options.negativePrompt?.trim()
       const prompt = negative ? `${request.prompt}\n\nAvoid: ${negative}` : request.prompt
+      const caps = capabilitiesFor(request.model)
       return compileKlingPrompt({
         prompt,
         elements: (request.subjects ?? []).map((subject, index) => ({
@@ -306,16 +340,16 @@ export function createKlingVideoProvider(config: KlingVideoProviderConfig): Vide
           label: voice.label ?? `音色 ${index + 1}`,
         })),
         limits: {
-          ...(CAPABILITIES.maxSubjects !== undefined ? { maxElements: CAPABILITIES.maxSubjects } : {}),
-          ...(CAPABILITIES.maxVoices !== undefined ? { maxVoices: CAPABILITIES.maxVoices } : {}),
-          ...(CAPABILITIES.maxReferenceImages !== undefined
-            ? { maxImages: CAPABILITIES.maxReferenceImages }
+          ...(caps.maxSubjects !== undefined ? { maxElements: caps.maxSubjects } : {}),
+          ...(caps.maxVoices !== undefined ? { maxVoices: caps.maxVoices } : {}),
+          ...(caps.maxReferenceImages !== undefined
+            ? { maxImages: caps.maxReferenceImages }
             : {}),
-          ...(CAPABILITIES.maxReferenceVideos !== undefined
-            ? { maxVideos: CAPABILITIES.maxReferenceVideos }
+          ...(caps.maxReferenceVideos !== undefined
+            ? { maxVideos: caps.maxReferenceVideos }
             : {}),
-          ...(CAPABILITIES.maxTotalReferences !== undefined
-            ? { maxTotal: CAPABILITIES.maxTotalReferences }
+          ...(caps.maxTotalReferences !== undefined
+            ? { maxTotal: caps.maxTotalReferences }
             : {}),
         },
       })
@@ -324,6 +358,12 @@ export function createKlingVideoProvider(config: KlingVideoProviderConfig): Vide
     async generate(request): Promise<VideoGenResult> {
       const model = request.model ?? DEFAULT_MODEL
       const caps = capabilitiesFor(model)
+      const isKling45 = model === KLING_45_MODEL
+      const hasFirstFrame = Boolean(request.firstFrame || request.frameUrls?.first)
+      const hasLastFrame = Boolean(request.lastFrame || request.frameUrls?.last)
+      if (hasLastFrame && !hasFirstFrame) {
+        throw new VideoGenError('INVALID_REQUEST', `${model} requires a first frame when a last frame is supplied`)
+      }
       const keyframes = keyframeInputs(request)
       const hasFrames = keyframes.length > 0
       if (!caps.supports.keyframes && (keyframes.length > caps.maxFrames || request.lastFrame || request.frameUrls?.last)) {
@@ -333,18 +373,29 @@ export function createKlingVideoProvider(config: KlingVideoProviderConfig): Vide
         (request.referenceImageUrls?.length ?? 0) > 0 ||
         (request.referenceImages?.length ?? 0) > 0 ||
         (request.referenceVideos?.length ?? 0) > 0 ||
+        (request.referenceAudios?.length ?? 0) > 0 ||
         (request.subjects?.length ?? 0) > 0 ||
         (request.voices?.length ?? 0) > 0
+      if (isKling45 && hasOmni) {
+        throw new VideoGenError('INVALID_REQUEST', `${model} does not support reference images, videos or subjects`)
+      }
 
       const settings: Record<string, unknown> = {
-        resolution: model === DEFAULT_MODEL ? '720p' : mapResolution(request.resolution, KLING_VIDEO_RESOLUTIONS),
+        resolution:
+          model === DEFAULT_MODEL
+            ? '720p'
+            : mapResolution(request.resolution, isKling45 ? KLING_45_RESOLUTIONS : KLING_VIDEO_RESOLUTIONS),
         duration: clampDuration(request.durationSec, caps.durationRange),
       }
       if (hasOmni && !request.aspectRatioExplicit && hasFrames) {
         settings['aspect_ratio'] = 'adaptive'
       } else if (!hasFrames || hasOmni) {
         // text-to-video, or omni with an explicit ratio / no keyframes.
-        settings['aspect_ratio'] = nearestAspectRatio(request.aspectRatio, caps.aspectRatios)
+        const selectableRatios = caps.aspectRatios.filter((ratio) => ratio !== 'adaptive')
+        settings['aspect_ratio'] =
+          request.aspectRatio === 'adaptive' && caps.aspectRatios.includes('adaptive')
+            ? 'adaptive'
+            : nearestAspectRatio(request.aspectRatio, selectableRatios)
       }
 
       const options = {

@@ -3,10 +3,11 @@ import {
   clampDuration,
   mapResolution,
   nearestAspectRatio,
+  SEEDANCE_26_RESOLUTIONS,
   SEEDANCE_DRAFT_RESOLUTIONS,
   SEEDANCE_RESOLUTIONS,
 } from '../map.js'
-import { SEEDANCE_BASE_MODEL, SEEDANCE_DRAFT_MODEL, SEEDANCE_VIDEO_MODELS } from '../models.js'
+import { SEEDANCE_26_MODEL, SEEDANCE_BASE_MODEL, SEEDANCE_DRAFT_MODEL, SEEDANCE_VIDEO_MODELS } from '../models.js'
 import { compileSeedancePrompt } from '../prompt/seedanceCompiler.js'
 import type {
   VideoGenCapabilities,
@@ -114,6 +115,10 @@ function isDraftModel(model: string | undefined): boolean {
   return model === SEEDANCE_DRAFT_MODEL
 }
 
+function isSeedance26(model: string | undefined): boolean {
+  return model === SEEDANCE_26_MODEL
+}
+
 type TaskCreateResponse = {
   id?: string
   error?: { code?: string; message?: string }
@@ -127,7 +132,7 @@ type TaskGetResponse = {
 }
 
 /**
- * 字节 Seedance 2.5 via 火山方舟 (Ark content-generation tasks).
+ * 字节 Seedance 2.5 / 2.6 via 火山方舟 (Ark content-generation tasks).
  *
  * Lifecycle: POST {base}/api/v3/contents/generations/tasks → `{ id }` (cgt-…),
  * then poll GET {base}/api/v3/contents/generations/tasks/{id} until
@@ -291,6 +296,12 @@ export function createSeedanceVideoProvider(config: SeedanceProviderConfig): Vid
           resolutions: ['480p'],
         }
       }
+      if (isSeedance26(model)) {
+        return {
+          ...CAPABILITIES,
+          resolutions: ['720p', '1080p', '4k'],
+        }
+      }
       if (!isFlashModel(model)) return CAPABILITIES
       return {
         ...CAPABILITIES,
@@ -339,7 +350,11 @@ export function createSeedanceVideoProvider(config: SeedanceProviderConfig): Vid
         duration: operation === 'edit' ? -1 : clampDuration(request.durationSec, CAPABILITIES.durationRange),
         resolution: mapResolution(
           request.resolution,
-          draft ? SEEDANCE_DRAFT_RESOLUTIONS : SEEDANCE_RESOLUTIONS,
+          draft
+            ? SEEDANCE_DRAFT_RESOLUTIONS
+            : isSeedance26(selectedModel)
+              ? SEEDANCE_26_RESOLUTIONS
+              : SEEDANCE_RESOLUTIONS,
         ),
         // 同步音频不额外计费(官方与网关口径一致),默认开启;显式 options.audio=false 关闭。
         generate_audio: request.options.audio ?? true,

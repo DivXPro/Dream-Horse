@@ -1,10 +1,14 @@
 import { describe, expect, test } from 'vitest'
 import {
   clampDuration,
+  HAPPYWAN_RESOLUTIONS,
+  KLING_45_RESOLUTIONS,
   KLING_VIDEO_RESOLUTIONS,
   mapResolution,
   MINIMAX_VIDEO_RESOLUTIONS,
   nearestAspectRatio,
+  PIXVERSE_RESOLUTIONS,
+  SEEDANCE_26_RESOLUTIONS,
   SEEDANCE_DRAFT_RESOLUTIONS,
   SEEDANCE_RESOLUTIONS,
   nearestDuration,
@@ -73,5 +77,16 @@ describe('resolution mapping', () => {
 
   test('unknown keys pass through unchanged', () => {
     expect(mapResolution('480p', {})).toBe('480p')
+  })
+
+  test('new providers map their resolution vocabularies', () => {
+    expect(mapResolution('480p', SEEDANCE_26_RESOLUTIONS)).toBe('720p')
+    expect(mapResolution('4k', SEEDANCE_26_RESOLUTIONS)).toBe('4k')
+    expect(mapResolution('480p', KLING_45_RESOLUTIONS)).toBe('480p')
+    expect(mapResolution('720p', KLING_45_RESOLUTIONS)).toBe('1080p')
+    expect(mapResolution('768p', HAPPYWAN_RESOLUTIONS)).toBe('720P')
+    expect(mapResolution('4k', HAPPYWAN_RESOLUTIONS)).toBe('4K')
+    expect(mapResolution('768p', PIXVERSE_RESOLUTIONS)).toBe('720p')
+    expect(mapResolution('4k', PIXVERSE_RESOLUTIONS)).toBe('2k')
   })
 })

@@ -25,9 +25,11 @@ describe('moveBoundary', () => {
 
   it('余额耗尽后再压缩右段(右段最多压到 1s)', () => {
     // Σ15 / 15,余额 0:delta=2,右段只有 2s 可让 1s → 夹到 1。
-    expect(moveBoundary([13, 2], 0, 2)).toEqual([14, 1])
+    expect(moveBoundary([13, 2], 0, 2, 1, 15)).toEqual([14, 1])
     // Σ14.5 / 15,余额 0.5:先挪用 0.5,再从右段扣 1。
-    expect(moveBoundary([12, 2.5], 0, 1.5)).toEqual([13.5, 1.5])
+    expect(moveBoundary([12, 2.5], 0, 1.5, 1, 15)).toEqual([13.5, 1.5])
+    // 默认上限 60s:Σ50 仍有 10s 余额。
+    expect(moveBoundary([30, 20], 0, 10)).toEqual([40, 20])
   })
 
   it('收缩左段把时长归还余额,右段不动', () => {
@@ -49,10 +51,12 @@ describe('moveBoundary', () => {
 })
 
 describe('trimLastSegment', () => {
-  it('只调整最后一段,整卷总长被 15s 夹住', () => {
+  it('只调整最后一段,整卷总长被预算上限夹住', () => {
     expect(trimLastSegment([3, 4], 6)).toEqual([3, 6])
     // 3 + 13 = 16 > 15 → 末段夹到 12。
-    expect(trimLastSegment([3, 4], 13)).toEqual([3, 12])
+    expect(trimLastSegment([3, 4], 13, 1, 15)).toEqual([3, 12])
+    // 默认上限 60s:3 + 57 = 60。
+    expect(trimLastSegment([3, 4], 57)).toEqual([3, 57])
   })
 
   it('末段不得跌破 1s;空数组原样返回', () => {

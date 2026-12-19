@@ -18,6 +18,10 @@ const providerLogos = new Map([
   ['kling-video', 'kling'],
   ['minimax', 'minimax'],
   ['minimax-video', 'minimax'],
+  ['happywan', 'wan'],
+  ['alibaba', 'wan'],
+  ['pixverse', 'pixverse'],
+  ['runway', 'runway'],
   ['higgsfield', 'higgsfield'],
 ])
 

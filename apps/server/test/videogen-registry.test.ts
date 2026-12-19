@@ -14,14 +14,33 @@ describe('createVideoGenProvidersFromEnv', () => {
       KLING_API_KEY: 'b',
       GOOGLE_API_KEY: 'c',
       MINIMAX_API_KEY: 'd',
+      DASHSCOPE_API_KEY: 'e',
+      HAPPYWAN_BASE_URL: 'https://ws-1.cn-beijing.maas.aliyuncs.com',
+      PIXVERSE_API_KEY: 'f',
+      RUNWAY_API_KEY: 'g',
     })
-    expect([...cfg.providers.keys()]).toEqual(['seedance', 'kling-video', 'veo', 'minimax-video'])
+    expect([...cfg.providers.keys()]).toEqual([
+      'seedance', 'kling-video', 'veo', 'minimax-video', 'happywan', 'pixverse', 'runway',
+    ])
     expect(cfg.defaultProvider).toBe('seedance')
   })
 
   test('DASHSCOPE_API_KEY no longer enables the video provider', () => {
     const cfg = createVideoGenProvidersFromEnv({ DASHSCOPE_API_KEY: 'b' })
     expect(cfg.providers.has('kling-video')).toBe(false)
+    expect(cfg.providers.has('happywan')).toBe(false)
+  })
+
+  test('happywan requires a workspace base URL and runway accepts RUNWAYML_API_SECRET', () => {
+    const withDashscopeBase = createVideoGenProvidersFromEnv({
+      DASHSCOPE_API_KEY: 'b',
+      DASHSCOPE_BASE_URL: 'https://ws-2.cn-beijing.maas.aliyuncs.com',
+    })
+    expect(withDashscopeBase.providers.has('happywan')).toBe(true)
+    const runway = createVideoGenProvidersFromEnv({ RUNWAYML_API_SECRET: 'rw' })
+    expect(runway.providers.has('runway')).toBe(true)
+    const pixverse = createVideoGenProvidersFromEnv({ PIXVERSE_API_KEY: 'px' })
+    expect(pixverse.providers.has('pixverse')).toBe(true)
   })
 
   test('VIDEO_GEN_DEFAULT_PROVIDER overrides the default', () => {

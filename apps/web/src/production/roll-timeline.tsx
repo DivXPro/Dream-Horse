@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
-import { ROLL_MAX_SEC } from '@dreamloom/script-core'
+import { DEFAULT_ROLL_BUDGET_SEC, ROLL_MAX_SEC } from '@dreamloom/script-core'
 import type { ProductionShot } from '@dreamloom/script-core'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/i18n'
@@ -100,7 +100,7 @@ type DragState = DragStart & { startX: number }
  */
 export function RollTimeline({
   shots,
-  budgetSec = ROLL_MAX_SEC,
+  budgetSec = DEFAULT_ROLL_BUDGET_SEC,
   testId,
 }: {
   shots: ProductionShot[]

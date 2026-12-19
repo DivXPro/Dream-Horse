@@ -282,7 +282,7 @@ describe('server script tools in chat', () => {
       rollId: inserted.rollId, shots: [{ description: '雾笼罩码头', durationMs: 1500 }],
     })).rejects.toThrow('整数秒')
     await expect(execute('create_production_shots', {
-      rollId: inserted.rollId, shots: [{ description: '雾笼罩码头', durationMs: 16000 }],
+      rollId: inserted.rollId, shots: [{ description: '雾笼罩码头', durationMs: 61000 }],
     })).rejects.toThrow('整数秒')
   })
 

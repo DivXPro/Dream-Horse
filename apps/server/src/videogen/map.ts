@@ -67,12 +67,50 @@ export const SEEDANCE_RESOLUTIONS: Record<string, '480p' | '720p' | '1080p' | '4
   '4k': '4k',
 }
 
+/** Seedance 2.6 accepts 720p/1080p/4k (no 480p). */
+export const SEEDANCE_26_RESOLUTIONS: Record<string, '720p' | '1080p' | '4k'> = {
+  '480p': '720p',
+  '720p': '720p',
+  '1080p': '1080p',
+  '4k': '4k',
+}
+
 /** Seedance 2.5 draft tasks are fixed at 480p. */
 export const SEEDANCE_DRAFT_RESOLUTIONS: Record<string, '480p'> = {
   '480p': '480p',
   '720p': '480p',
   '1080p': '480p',
   '4k': '480p',
+}
+
+/** Kling 4.5 Preview accepts 480p (draft) and 1080p. */
+export const KLING_45_RESOLUTIONS: Record<string, '480p' | '1080p'> = {
+  '480p': '480p',
+  '720p': '1080p',
+  '768p': '1080p',
+  '1080p': '1080p',
+  '2k': '1080p',
+  '4k': '1080p',
+}
+
+/** HappyWan accepts 480P/720P/1080P/4K. */
+export const HAPPYWAN_RESOLUTIONS: Record<string, '480P' | '720P' | '1080P' | '4K'> = {
+  '480p': '480P',
+  '720p': '720P',
+  '768p': '720P',
+  '1080p': '1080P',
+  '2k': '1080P',
+  '4k': '4K',
+}
+
+/** PixVerse V7 accepts 480p/720p/1080p/2k. */
+export const PIXVERSE_RESOLUTIONS: Record<string, '480p' | '720p' | '1080p' | '2k'> = {
+  '480p': '480p',
+  '720p': '720p',
+  '768p': '720p',
+  '1080p': '1080p',
+  '2k': '2k',
+  '4k': '2k',
 }
 
 /** MiniMax H3 tiers, including resolution aliases used by older jobs. */

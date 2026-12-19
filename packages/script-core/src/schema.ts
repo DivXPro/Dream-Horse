@@ -609,10 +609,13 @@ export type ProductionShot = z.infer<typeof ProductionShotSchema>
 export const MAX_PRODUCTION_SHOTS_PER_ROLL = 24
 
 /** 模型单次可生成的一段视频的上限(秒);一卷的分镜时长加总不得超过它。 */
-export const ROLL_MAX_SEC = 15
+export const ROLL_MAX_SEC = 60
 
 /** 胶片总时长的可选预设(秒),最大即 ROLL_MAX_SEC。 */
-export const ROLL_BUDGET_OPTIONS = [5, 8, 10, 15] as const
+export const ROLL_BUDGET_OPTIONS = [5, 8, 10, 15, 30, 45, 60] as const
+
+/** 胶片总时长预算的缺省值(秒)。 */
+export const DEFAULT_ROLL_BUDGET_SEC = 15
 
 /** A user-owned image node within one production roll. */
 export const ProductionImageEditorPointSchema = z.object({
@@ -995,7 +998,7 @@ export const ProductionSettingsSchema = z.object({
 })
 export type ProductionSettings = z.infer<typeof ProductionSettingsSchema>
 
-export const DEFAULT_PRODUCTION_SETTINGS: ProductionSettings = { budgetSec: 15 }
+export const DEFAULT_PRODUCTION_SETTINGS: ProductionSettings = { budgetSec: DEFAULT_ROLL_BUDGET_SEC }
 
 export const EpisodeSnapshotSchema = z.object({
   episodeId: EpisodeIdSchema,

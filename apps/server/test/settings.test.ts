@@ -401,7 +401,7 @@ describe('provider settings', () => {
       const video = modules.videoGen.providers.find((provider: { id: string }) => provider.id === 'kling-video')
       expect(image.supplier).toEqual({ id: 'kling', label: 'Kling' })
       expect(video.supplier).toEqual(image.supplier)
-      expect(video.models.map(({ id }: { id: string }) => id)).toEqual(['kling-4.0-flash', 'kling-4.0'])
+      expect(video.models.map(({ id }: { id: string }) => id)).toEqual(['kling-4.0-flash', 'kling-4.0', 'kling-4.5-preview'])
 
       const saved = await app.inject({
         method: 'PUT', url: settingsUrl,
@@ -412,6 +412,10 @@ describe('provider settings', () => {
       expect(catalog.providers).toContainEqual(expect.objectContaining({
         id: 'kling-video', defaultModel: 'kling-4.0-flash', models: [
           expect.objectContaining({ id: 'kling-4.0-flash', capabilities: expect.objectContaining({ resolutions: ['720p'] }) }),
+          expect.objectContaining({
+            id: 'kling-4.5-preview',
+            capabilities: expect.objectContaining({ resolutions: ['480p', '1080p'], durationRange: [3, 45] }),
+          }),
         ],
       }))
       const rejected = await app.inject({
@@ -422,7 +426,11 @@ describe('provider settings', () => {
 
       const allOff = await app.inject({
         method: 'PUT', url: settingsUrl,
-        payload: { videoGen: { providers: { 'kling-video': { disabledModels: ['kling-4.0', 'kling-4.0-flash'] } } } },
+        payload: {
+          videoGen: {
+            providers: { 'kling-video': { disabledModels: ['kling-4.0', 'kling-4.0-flash', 'kling-4.5-preview'] } },
+          },
+        },
       })
       expect(allOff.statusCode).toBe(200)
       expect((await app.inject(`${videoUrl}/providers`)).json()).toMatchObject({ defaultProvider: null, providers: [] })
@@ -479,6 +487,7 @@ describe('provider settings', () => {
       const videoUrl = `/api/dramas/${dramaId}/video-gen`
       const flash = 'doubao-seedance-2-5-flash-261115'
       const draft = 'doubao-seedance-2-5-draft'
+      const latest = 'doubao-seedance-2-6-261215'
       await registerTestDramas(app, [dramaId])
       const frame = await storeAsset(app, {
         dramaId, type: 'storyboard_shot', buffer: Buffer.from('frame'), mimeType: 'image/png',
@@ -490,6 +499,15 @@ describe('provider settings', () => {
           expect.objectContaining({
             id: 'doubao-seedance-2-5-260628',
             capabilities: expect.objectContaining({ resolutions: ['480p', '720p', '1080p', '4k'] }),
+          }),
+          expect.objectContaining({
+            id: latest,
+            capabilities: expect.objectContaining({
+              resolutions: ['720p', '1080p', '4k'],
+              durationRange: [4, 30],
+              maxReferenceImages: 30,
+              maxTotalReferences: 50,
+            }),
           }),
           expect.objectContaining({
             id: draft, capabilities: expect.objectContaining({ resolutions: ['480p'] }),
@@ -542,6 +560,22 @@ describe('provider settings', () => {
         },
       })
       expect(preflight.statusCode, preflight.body).toBe(200)
+      const latestPreflight = await app.inject({
+        method: 'POST', url: `${videoUrl}/preflight`,
+        payload: {
+          provider: 'seedance', model: latest, prompt: 'Seaside', durationSec: 30, resolution: '4k',
+          aspectRatio: '21:9', mode: 'image_to_video', firstFrameAssetId: frame.assetId,
+        },
+      })
+      expect(latestPreflight.statusCode, latestPreflight.body).toBe(200)
+      const unsupportedResolution = await app.inject({
+        method: 'POST', url: `${videoUrl}/preflight`,
+        payload: {
+          provider: 'seedance', model: latest, prompt: 'Seaside', durationSec: 5, resolution: '480p',
+          mode: 'image_to_video', firstFrameAssetId: frame.assetId,
+        },
+      })
+      expect(unsupportedResolution.statusCode, unsupportedResolution.body).toBe(400)
     } finally {
       await app.close()
     }
@@ -1514,6 +1548,9 @@ describe('provider settings', () => {
         'Kling 4.0',
         'Gemini Omni 1.2 Flash',
         'MiniMax H3',
+        'HappyWan',
+        'PixVerse',
+        'Runway',
         'Higgsfield',
       ])
       expect(res.body).not.toContain('火山方舟')

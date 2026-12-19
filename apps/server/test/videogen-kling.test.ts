@@ -442,3 +442,89 @@ describe('kling video provider (4 Flash / 4.0)', () => {
     })
   })
 })
+
+describe('kling 4.5 preview', () => {
+  const MODEL = 'kling-4.5-preview'
+  const firstFrame = { mimeType: 'image/png', data: Buffer.from('first') }
+  const lastFrame = { mimeType: 'image/png', data: Buffer.from('last') }
+
+  test('advertises 480p/1080p, 3–45s and no reference materials', () => {
+    const p = createKlingVideoProvider({ apiKey: 'k', fetchFn: fakeFetch(subOk).fetchFn })
+    expect(p.capabilitiesFor?.(MODEL)).toMatchObject({
+      aspectRatios: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16', 'adaptive'],
+      durationRange: [3, 45],
+      resolutions: ['480p', '1080p'],
+      maxFrames: 2,
+      maxKeyframes: 2,
+      maxReferenceImages: 0,
+      maxReferenceVideos: 0,
+      maxReferenceAudios: 0,
+      supports: {
+        seed: false,
+        audio: false,
+        lastFrame: true,
+        keyframes: true,
+        videoEdit: false,
+        videoExtend: false,
+        mixedReferences: false,
+      },
+    })
+  })
+
+  test('text-to-video posts the 4.5 endpoint with mapped resolution and adaptive ratio', async () => {
+    const { fetchFn, calls } = fakeFetch(subOk)
+    const p = createKlingVideoProvider({ apiKey: 'k', fetchFn })
+    await p.generate(baseRequest({
+      model: MODEL,
+      resolution: '720p',
+      durationSec: 45,
+      aspectRatio: 'adaptive',
+      aspectRatioExplicit: true,
+    }))
+    expect(calls[0]!.url).toBe('https://api-beijing.klingai.com/text-to-video/kling-4.5-preview')
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({
+      prompt: '雨夜码头，镜头缓慢推近',
+      settings: { resolution: '1080p', aspect_ratio: 'adaptive', duration: 45 },
+      options: { watermark_info: { enabled: false } },
+    })
+  })
+
+  test('image-to-video sends first/last frames without aspect_ratio', async () => {
+    const { fetchFn, calls } = fakeFetch(subOk)
+    const p = createKlingVideoProvider({ apiKey: 'k', fetchFn })
+    await p.generate(baseRequest({
+      model: MODEL,
+      mode: 'image_to_video',
+      resolution: '480p',
+      firstFrame,
+      lastFrame,
+    }))
+    expect(calls[0]!.url).toBe('https://api-beijing.klingai.com/image-to-video/kling-4.5-preview')
+    const body = JSON.parse(String(calls[0]!.init.body))
+    expect(body.settings).toEqual({ resolution: '480p', duration: 5 })
+    expect(body.contents.map(({ type, id }: { type: string; id: string }) => [type, id])).toEqual([
+      ['prompt', undefined],
+      ['first_frame', 'kf_1'],
+      ['last_frame', 'kf_2'],
+    ])
+  })
+
+  test('rejects reference materials and last-frame-only requests', async () => {
+    const { fetchFn, calls } = fakeFetch(subOk)
+    const p = createKlingVideoProvider({ apiKey: 'k', fetchFn })
+    await expect(p.generate(baseRequest({
+      model: MODEL,
+      referenceImages: [{ mimeType: 'image/png', data: Buffer.from('r') }],
+    }))).rejects.toMatchObject({ code: 'INVALID_REQUEST', message: expect.stringContaining('does not support reference') })
+    await expect(p.generate(baseRequest({
+      model: MODEL,
+      referenceAudios: [{ mimeType: 'audio/mpeg', data: Buffer.from('a') }],
+    }))).rejects.toMatchObject({ code: 'INVALID_REQUEST' })
+    await expect(p.generate(baseRequest({
+      model: MODEL,
+      mode: 'image_to_video',
+      lastFrame,
+    }))).rejects.toMatchObject({ code: 'INVALID_REQUEST', message: expect.stringContaining('requires a first frame') })
+    expect(calls).toHaveLength(0)
+  })
+})

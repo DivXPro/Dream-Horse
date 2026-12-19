@@ -7,7 +7,15 @@ import { HIGGSFIELD_BASE_URL } from '../higgsfield/client.js'
 import { HIGGSFIELD_IMAGE_MODELS, HIGGSFIELD_VIDEO_MODELS } from '../higgsfield/models.js'
 import { GOOGLE_IMAGE_MODELS } from '../imagegen/providers/imagen.js'
 import type { ImageGenModelDefaultKind, ImageGenModelDefaults, ImageGenModelSelection } from '../imagegen/types.js'
-import { GOOGLE_VIDEO_MODELS, KLING_VIDEO_MODELS, MINIMAX_VIDEO_MODELS, SEEDANCE_VIDEO_MODELS } from '../videogen/models.js'
+import {
+  GOOGLE_VIDEO_MODELS,
+  HAPPYWAN_VIDEO_MODELS,
+  KLING_VIDEO_MODELS,
+  MINIMAX_VIDEO_MODELS,
+  PIXVERSE_VIDEO_MODELS,
+  RUNWAY_VIDEO_MODELS,
+  SEEDANCE_VIDEO_MODELS,
+} from '../videogen/models.js'
 
 export type ProviderModuleKey = 'agentLlm' | 'imageGen' | 'videoGen'
 export type CustomProviderProtocol = 'openai' | 'anthropic'
@@ -131,6 +139,9 @@ const google: MediaSupplier = { id: 'google', label: 'Google' }
 const googleCredential = { envKey: 'GOOGLE_API_KEY', envKeyAliases: ['GEMINI_API_KEY'] }
 const kling: MediaSupplier = { id: 'kling', label: 'Kling' }
 const minimax: MediaSupplier = { id: 'minimax', label: 'MiniMax' }
+const alibaba: MediaSupplier = { id: 'alibaba', label: 'Alibaba Cloud' }
+const pixverse: MediaSupplier = { id: 'pixverse', label: 'PixVerse' }
+const runway: MediaSupplier = { id: 'runway', label: 'Runway' }
 
 export const PROVIDER_CATALOG: Record<ProviderModuleKey, ProviderModuleCatalog> = {
   agentLlm: {
@@ -314,6 +325,37 @@ export const PROVIDER_CATALOG: Record<ProviderModuleKey, ProviderModuleCatalog> 
         defaultBaseUrl: 'https://api.minimax.io',
         defaultModel: MINIMAX_VIDEO_MODELS[0].id,
         models: MINIMAX_VIDEO_MODELS,
+      },
+      {
+        id: 'happywan',
+        label: 'HappyWan',
+        supplier: alibaba,
+        envKey: 'DASHSCOPE_API_KEY',
+        envBase: 'HAPPYWAN_BASE_URL',
+        envBaseFallbacks: ['DASHSCOPE_BASE_URL'],
+        defaultModel: HAPPYWAN_VIDEO_MODELS[0].id,
+        models: HAPPYWAN_VIDEO_MODELS,
+      },
+      {
+        id: 'pixverse',
+        label: 'PixVerse',
+        supplier: pixverse,
+        envKey: 'PIXVERSE_API_KEY',
+        envBase: 'PIXVERSE_BASE_URL',
+        defaultBaseUrl: 'https://app-api.pixverse.ai',
+        defaultModel: PIXVERSE_VIDEO_MODELS[0].id,
+        models: PIXVERSE_VIDEO_MODELS,
+      },
+      {
+        id: 'runway',
+        label: 'Runway',
+        supplier: runway,
+        envKey: 'RUNWAY_API_KEY',
+        envKeyAliases: ['RUNWAYML_API_SECRET'],
+        envBase: 'RUNWAY_BASE_URL',
+        defaultBaseUrl: 'https://api.dev.runwayml.com',
+        defaultModel: RUNWAY_VIDEO_MODELS[0].id,
+        models: RUNWAY_VIDEO_MODELS,
       },
       {
         ...higgsfieldConnection,

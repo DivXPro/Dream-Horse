@@ -6,8 +6,11 @@ import {
   type MediaPublisher,
 } from '../storage/media-publisher.js'
 import { createHiggsfieldVideoProvider } from './providers/higgsfield.js'
+import { createHappyWanProvider } from './providers/happywan.js'
 import { createKlingVideoProvider } from './providers/kling.js'
 import { createMiniMaxVideoProvider } from './providers/minimax.js'
+import { createPixVerseProvider } from './providers/pixverse.js'
+import { createRunwayProvider } from './providers/runway.js'
 import { createSeedanceVideoProvider } from './providers/seedance.js'
 import { createVeoProvider } from './providers/veo.js'
 import type { VideoGenMediaProbe } from './media.js'
@@ -45,7 +48,8 @@ export type VideoGenEnvConfig = {
  * PROVIDER_NOT_CONFIGURED). Keys are per-vendor, not shared with image-gen:
  * Kling 4.0 uses the official Kling API key, not the 百炼 key.
  *
- *   VIDEO_GEN_DEFAULT_PROVIDER = seedance | kling-video | veo | minimax-video | higgsfield
+ *   VIDEO_GEN_DEFAULT_PROVIDER = seedance | kling-video | veo | minimax-video | higgsfield |
+ *                                happywan | pixverse | runway
  *   VIDEO_GEN_PUBLIC_BASE_URL  = public address of this server for URL-only
  *                                frame providers (falls back to
  *                                IMAGE_GEN_PUBLIC_BASE_URL)
@@ -58,6 +62,11 @@ export type VideoGenEnvConfig = {
  *   GOOGLE_API_KEY     (+ GOOGLE_VIDEO_BASE_URL)  — Gemini API (Gemini Omni)
  *   MINIMAX_API_KEY    (+ MINIMAX_BASE_URL)       — MiniMax Hailuo H3
  *   HF_CREDENTIALS    (+ HF_API_BASE, HF_VIDEO_MODEL) — Higgsfield
+ *   DASHSCOPE_API_KEY  (+ HAPPYWAN_BASE_URL, fallback DASHSCOPE_BASE_URL)
+ *                                                  — 阿里云百炼 HappyWan
+ *   PIXVERSE_API_KEY   (+ PIXVERSE_BASE_URL)      — PixVerse V7
+ *   RUNWAY_API_KEY     (+ RUNWAY_BASE_URL)        — Runway Dev API
+ *                                                   (兼容 RUNWAYML_API_SECRET)
  *   VIDEO_GEN_HIGGSFIELD_UPLOADS = 1 — publish references with Higgsfield
  *
  * Prompt composition (the agent layer, Laper-style):
@@ -99,6 +108,26 @@ export function createVideoGenProvidersFromEnv(
     providers.set('minimax-video', createMiniMaxVideoProvider({
       apiKey: env['MINIMAX_API_KEY'],
       ...(env['MINIMAX_BASE_URL'] ? { baseUrl: env['MINIMAX_BASE_URL'] } : {}),
+    }))
+  }
+  const happywanBase = env['HAPPYWAN_BASE_URL'] ?? env['DASHSCOPE_BASE_URL']
+  if (env['DASHSCOPE_API_KEY'] && happywanBase) {
+    providers.set('happywan', createHappyWanProvider({
+      apiKey: env['DASHSCOPE_API_KEY'],
+      baseUrl: happywanBase,
+    }))
+  }
+  if (env['PIXVERSE_API_KEY']) {
+    providers.set('pixverse', createPixVerseProvider({
+      apiKey: env['PIXVERSE_API_KEY'],
+      ...(env['PIXVERSE_BASE_URL'] ? { baseUrl: env['PIXVERSE_BASE_URL'] } : {}),
+    }))
+  }
+  const runwayApiKey = env['RUNWAY_API_KEY'] ?? env['RUNWAYML_API_SECRET']
+  if (runwayApiKey) {
+    providers.set('runway', createRunwayProvider({
+      apiKey: runwayApiKey,
+      ...(env['RUNWAY_BASE_URL'] ? { baseUrl: env['RUNWAY_BASE_URL'] } : {}),
     }))
   }
 

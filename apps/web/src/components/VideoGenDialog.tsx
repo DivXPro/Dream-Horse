@@ -44,6 +44,9 @@ const PROVIDER_LABELS: Record<string, string> = {
   'kling-video': 'Kling 4.0',
   veo: 'Veo',
   'minimax-video': 'MiniMax',
+  happywan: 'HappyWan',
+  pixverse: 'PixVerse',
+  runway: 'Runway',
 }
 
 type VideoDialogModelOption = {

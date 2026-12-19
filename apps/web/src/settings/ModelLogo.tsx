@@ -10,6 +10,9 @@ const modelLogos: ReadonlyArray<readonly [RegExp, string]> = [
   [/\b(?:gpt|dall-e|o[134])\b/i, 'openai'],
   [/\bdeepseek\b/i, 'deepseek'],
   [/\bkling\b/i, 'kling'],
+  [/\b(?:happywan|happy-wan|wan)\b/i, 'wan'],
+  [/\bpixverse\b/i, 'pixverse'],
+  [/\b(?:runway|gen-?4(?:\.5)?)\b/i, 'runway'],
   [/\b(?:minimax|image-01)\b/i, 'minimax'],
   [/\b(?:kimi|k[23])\b/i, 'kimi'],
 ]
