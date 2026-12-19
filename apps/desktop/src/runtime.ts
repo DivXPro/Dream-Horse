@@ -162,14 +162,13 @@ export async function startDesktopRuntime(
   const { forkAgent, agentPluginsDir } = opts
   const agentPluginCatalogUrl = opts.agentPluginCatalogUrl ?? env['DREAMLOOM_AGENT_PLUGIN_CATALOG_URL']
   const agent = forkAgent ? createDesktopAgentProcess(() => {
-    const childEnv = Object.fromEntries(
-      Object.entries(env).filter((entry): entry is [string, string] => {
-        const key = entry[0].toUpperCase()
-        return entry[1] !== undefined && (
-          agentProcessEnvKeys.has(key) || /^(OCR_|TESSERACT_|AGENT_ATTACHMENT_|AGENT_STEP_BUDGET_|LC_)/.test(key)
-        )
-      }),
-    )
+    const childEnv: Record<string, string> = {}
+    for (const [name, value] of Object.entries(env)) {
+      const key = name.toUpperCase()
+      if (value !== undefined && (
+        agentProcessEnvKeys.has(key) || /^(OCR_|TESSERACT_|AGENT_ATTACHMENT_|AGENT_STEP_BUDGET_|LC_)/.test(key)
+      )) childEnv[name] = value
+    }
     return forkAgent(childEnv)
   }) : undefined
 

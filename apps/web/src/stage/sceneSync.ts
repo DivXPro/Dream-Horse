@@ -5,6 +5,7 @@ import { stageFetch } from './api.js'
 
 export type StageSceneSession = {
   scene: StageSceneDocument
+  protocol?: 3 | 4
   collaboration?: boolean
   canEdit?: boolean
   state: SceneSyncState
@@ -15,6 +16,7 @@ export type StageSceneSession = {
 export async function loadStageSceneSession(sceneUrl: string): Promise<StageSceneSession> {
   let scene: StageSceneDocument | undefined
   let revision = 0
+  let protocol: 3 | 4 = 3
   let collaboration = false
   let canEdit = true
   let lastCommit: string | null = null
@@ -30,8 +32,9 @@ export async function loadStageSceneSession(sceneUrl: string): Promise<StageScen
     }
     const response = await fetch(input, init)
     if (!response.ok) return response
-    const body = await response.json() as { scene: StageSceneDocument; collaboration?: boolean; canEdit?: boolean }
-    collaboration = body.collaboration === true
+    const body = await response.json() as { scene: StageSceneDocument; protocol?: 3 | 4; collaboration?: boolean; canEdit?: boolean }
+    protocol = body.protocol === 4 ? 4 : 3
+    collaboration = protocol === 4 || body.collaboration === true
     canEdit = body.canEdit !== false
     scene = body.scene
     revision = scene.revision
@@ -39,7 +42,7 @@ export async function loadStageSceneSession(sceneUrl: string): Promise<StageScen
   }
   const state = await loadSceneSyncState(new HttpPatchAdapter(sceneUrl, request), { throttleMs: 0 })
   if (!scene) throw new Error('Scene not found')
-  return { scene, collaboration, canEdit, state, revision: () => revision, ownsCommit: (commitId) => commitId === lastCommit }
+  return { scene, protocol, collaboration, canEdit, state, revision: () => revision, ownsCommit: (commitId) => commitId === lastCommit }
 }
 
 export async function setSceneCollaboration(sceneUrl: string, revision: number, enabled: boolean) {

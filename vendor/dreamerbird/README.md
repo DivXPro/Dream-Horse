@@ -1,17 +1,19 @@
-# DreamBird packages in DreamHorse
+# DreamBird SDK candidate
 
-DreamHorse installs `@dreamerbird/workbench`, `@dreamerbird/core` and
-`@dreamerbird/r3f` at version `2.7.0` from npm. The transitive React and
-Dataverse adapters use the same release. The independent `@dreamerbird/threeik`
-dependency stays at `0.4.0` as required by Workbench. See the
-[release source](https://github.com/DivXPro/DreamBird/tree/v2.7.0).
+The workspace pins Workbench, Core, R3F, React and Dataverse 2.10.0-rc.1 via
+repo-relative tarballs and SHA-512 in pnpm-lock.yaml. The Workbench archive
+includes the async shared authority from DreamBird commit
+`b2467ec7f05ea859d938c4bb20f239948fa76676` on top of `19453e84`.
+This candidate is not an npm release. Keep the host patch and the archive
+digests together. See [migration and rollback](../../docs/dreambird-integration.md#候选迁移与回滚).
 
 The web and desktop editors use Workbench with native modeling enabled.
 The versioned pnpm patch preserves the host's local IK mode for Agent edits.
 It unregisters stale rigs when the active character changes. The patch also passes the
 SDK write guard through join and separation. Exact edits under the interactive
 lock must retain the same project-scoped Agent lease after Worker evaluation. Deploy the
-modeling Worker and its ABI 24 kernel.wasm together.
+modeling Worker and its matching kernel.wasm together (ABI 24 for production 2.7.0;
+ABI 25 with worker 26 for the 2.10.0-rc.1 candidate).
 When upgrading, check the internal outline and scene aliases against the new
 package layout and run the pose and stage tests.
 
@@ -36,7 +38,7 @@ WASM files supplied by `draco3dgltf`.
 
 ## Updating DreamBird
 
-1. Update the three direct package pins together in `apps/web/package.json`.
+1. Update the three direct package pins together and update server and stage-runtime pins as well.
 2. Review the Workbench patch against the new release. Update the versioned patch
    and the root `pnpm.patchedDependencies` entry for any fixes still required.
 3. Run `pnpm install` and retain the `pnpm-lock.yaml` changes.
@@ -45,5 +47,5 @@ WASM files supplied by `draco3dgltf`.
 
 ## License notes
 
-Workbench 2.7.0 declares Apache-2.0. Retain the license files and third-party
+Workbench declares Apache-2.0. Retain the license files and third-party
 notices accompanying the distributed packages and assets.

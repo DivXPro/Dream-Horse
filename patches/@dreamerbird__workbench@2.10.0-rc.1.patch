@@ -1,0 +1,138 @@
+diff --git a/dist/scene/agent/runtime/poseSessionRuntime.js b/dist/scene/agent/runtime/poseSessionRuntime.js
+index 87c222db..b1228fe9 100644
+--- a/dist/scene/agent/runtime/poseSessionRuntime.js
++++ b/dist/scene/agent/runtime/poseSessionRuntime.js
+@@ -18,6 +18,9 @@ const waiters = new Map();
+ // 会话生灭看护:等待中的 key 对应的会话消失/被切换时,拒绝其 waiter。
+ // 模块级单次订阅(单页单会话,同 poseSession 的全局唯一语义)。
+ onPoseSessionChange((session) => {
++    for (const key of rigs.keys()) {
++        if (session?.key !== key) rigs.delete(key);
++    }
+     for (const [key, waiter] of waiters) {
+         if (session?.key === key)
+             continue;
+diff --git a/dist/scene/modeling/commands.js b/dist/scene/modeling/commands.js
+index c6e3d829..4f92cb68 100644
+--- a/dist/scene/modeling/commands.js
++++ b/dist/scene/modeling/commands.js
+@@ -373,13 +373,14 @@ export function bindSolid(obj, runtime, apply, settle, validSource, seed, resolv
+         }
+     }
+     async function change({ shape, size }, exact, expected, agentGuard, retainValidPreview = false, stage, sharedPreview = false) {
++        const lease = exact && agentGuard && runtime.config.agentEditLease?.(obj.sheet.project);
+         const studio = getWorkbenchSync();
+         const shared = sharedPreview && !exact && !agentGuard && sharedUiEditing(obj);
+         const canPreview = () => !!shared && (shared.accepts('meshEdit') || shared.accepts('modeling'));
+         if (closed ||
+             !studio ||
+             !runtime.config.enabled ||
+-            (editing.readOnly && !canPreview()) ||
++            (editing.readOnly && !canPreview() && !lease) ||
+             state.status !== 'ready' ||
+             (expected !== undefined && expected !== baseline))
+             return false;
+@@ -427,7 +428,7 @@ export function bindSolid(obj, runtime, apply, settle, validSource, seed, resolv
+             return true;
+         }
+         const ticket = ++generation;
+-        const allowed = shared ? canPreview : editing.guard();
++        const allowed = lease ? () => runtime.config.agentEditLease?.(obj.sheet.project) === lease : shared ? canPreview : editing.guard();
+         const at = obj.sheet.sequence.position;
+         if (retainValidPreview && committed && !previewSource) {
+             previewSource = { shape: committed.shape, stamp: resolvedStamp, time: at };
+@@ -722,8 +723,8 @@ export function bindSolid(obj, runtime, apply, settle, validSource, seed, resolv
+         available,
+         syncLinks,
+         editable: !!runtime.config.enabled,
+-        canPaste: () => !!runtime.config.enabled &&
+-            !editing.readOnly &&
++        canPaste: (agentGuard) => !!runtime.config.enabled &&
++            (!editing.readOnly || !!(agentGuard && runtime.config.agentEditLease?.(obj.sheet.project))) &&
+             isExact() &&
+             !isPropSequenced(obj, 'modelingDocument') &&
+             !isPropSequenced(obj, 'modelingParams'),
+diff --git a/dist/scene/modeling/editable.js b/dist/scene/modeling/editable.js
+index 78f04a2a..de650d8d 100644
+--- a/dist/scene/modeling/editable.js
++++ b/dist/scene/modeling/editable.js
+@@ -63,7 +63,7 @@ export async function editTopology(mesh, commands, expectedGeneration = mesh.gen
+         return await new Promise((resolve, reject) => {
+             abort = () => reject(signal?.reason);
+             signal?.addEventListener('abort', abort, { once: true });
+-            timer = setTimeout(() => reject(new Error('Topology evaluation timed out')), 10000);
++            timer = setTimeout(() => reject(new Error('Topology evaluation timed out')), reused ? 15000 : 30000);
+             worker.onerror = (e) => reject(new Error(e.message));
+             worker.onmessage = ({ data }) => {
+                 if (data?.protocol !== modelingWorkerProtocol || data.id !== id)
+diff --git a/dist/scene/modeling/meshObjects.js b/dist/scene/modeling/meshObjects.js
+index 61a88271..6c03293e 100644
+--- a/dist/scene/modeling/meshObjects.js
++++ b/dist/scene/modeling/meshObjects.js
+@@ -81,7 +81,7 @@ export async function meshObjectCommand(members, mode, delta, options = {}) {
+         });
+     let prepared;
+     try {
+-        if (!current() || !members.every((m) => m.controller.canPaste()))
++        if (!current() || !members.every((m) => m.controller.canPaste(options.guard)))
+             return false;
+         const editable = snapshots.some((s) => s.packet.editable || s.packet.wires) ||
+             !!options.selection;
+@@ -188,18 +188,18 @@ export async function meshObjectCommand(members, mode, delta, options = {}) {
+         }
+         // Plan detached geometry without staging a viewport edit or allocating placements.
+         if (options.preflight) {
+-            if (!current() || !members.every((m) => m.controller.canPaste()))
++            if (!current() || !members.every((m) => m.controller.canPaste(options.guard)))
+                 return false;
+             options.preflight(solids[0]);
+             return true;
+         }
+-        if (!(await controller.change(solids[0], true, controller.revision(), undefined, true, (edit) => {
++        if (!(await controller.change(solids[0], true, controller.revision(), options.guard, true, (edit) => {
+             prepared = edit;
+         })) ||
+             !prepared ||
+             !prepared.current() ||
+             !current() ||
+-            !members.slice(1).every((m) => m.controller.canPaste()))
++            !members.slice(1).every((m) => m.controller.canPaste(options.guard)))
+             return false;
+         const edit = prepared;
+         if (duplicate) {
+diff --git a/dist/scene/modeling/runtime.js b/dist/scene/modeling/runtime.js
+index e65aaaee..c6c29cb0 100644
+--- a/dist/scene/modeling/runtime.js
++++ b/dist/scene/modeling/runtime.js
+@@ -81,7 +81,8 @@ export class ModelingRuntime {
+         const [job] = this.queue.splice(Math.max(0, exact), 1);
+         this.active = job;
+         try {
+-            if (!this.worker) {
++            const cold = !this.worker;
++            if (cold) {
+                 const worker = this.config.workerFactory?.() ??
+                     new Worker(new URL('./modeling.worker', import.meta.url), {
+                         type: 'module',
+@@ -115,7 +116,7 @@ export class ModelingRuntime {
+                 };
+             }
+             const url = this.config.wasmUrl ?? new URL('./kernel.wasm', import.meta.url).href;
+-            this.timer = setTimeout(() => this.dispose(new Error('Modeling timed out')), 5000);
++            this.timer = setTimeout(() => this.dispose(new Error('Modeling timed out')), cold ? 30000 : 15000);
+             const editableMesh = job.shape.editable && packEditableMesh(job.shape.editable);
+             const { shape: original, imports, reuse, } = separateImports(job.shape, this.retained, this.importCache);
+             const { shape, geometry, buffers } = packEvaluation(original);
+diff --git a/dist/scene/poseMode/PoseModeRig.js b/dist/scene/poseMode/PoseModeRig.js
+index 5c582379..751fc788 100644
+--- a/dist/scene/poseMode/PoseModeRig.js
++++ b/dist/scene/poseMode/PoseModeRig.js
+@@ -181,7 +181,7 @@ export function PoseModeRig({ instance, sheetObject, placementKey, sheet, prepar
+             },
+         };
+         const finishEdit = () => {
+-            if (shared || getPoseSession() !== session || editing.readOnly)
++            if (shared || getPoseSession() !== session || (editing.readOnly && session.target !== undefined))
+                 return;
+             if (!live)
+                 return markPoseDirty();

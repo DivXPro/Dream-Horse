@@ -1,10 +1,11 @@
+import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 // These assertions guard the desktop-release reproducible-build requirement:
-// a clean checkout must resolve @dreamerbird/* from the npm registry and the
+// a clean checkout must resolve the immutable release or checked-in candidate and the
 // Vite config must not reference any machine-local checkout of the theatre repo.
 // Vitest runs with the package root as cwd (both `cd apps/web && npx vitest run`
 // and `turbo run test` guarantee this); import.meta.url is unusable here because
@@ -33,11 +34,11 @@ describe('reproducible build', () => {
     expect(() => readWebPackageJson()).not.toThrow()
   })
 
-  it('pins the direct @dreamerbird packages to the same registry release', () => {
+  it('pins the direct @dreamerbird packages to the same exact release', () => {
     const { dependencies } = readWebPackageJson()
     const versions = DIRECT_DREAMERBIRD_DEPS.map((name) => {
       const version = dependencies[name]
-      expect(version, `${name} must use an exact registry version`).toMatch(/^\d+\.\d+\.\d+$/)
+      expect(version, `${name} must use an exact release version`).toMatch(/^\d+\.\d+\.\d+(?:-rc\.\d+)?$/)
       return version
     })
     expect(new Set(versions).size).toBe(1)
@@ -49,11 +50,21 @@ describe('reproducible build', () => {
     expect(source).not.toContain('../theatre')
   })
 
-  it('pnpm-lock.yaml uses portable paths and registry Theatre packages', () => {
+  it('pnpm-lock.yaml uses portable paths and integrity-pinned SDK packages', () => {
     const source = readLockfileSource()
     expect(source).not.toContain('/Users/')
     expect(source).not.toMatch(/file:\//)
-    expect(source.includes('vendor/dreamerbird/'), 'lockfile still references local Theatre files').toBe(false)
+    const version = readWebPackageJson().dependencies['@dreamerbird/workbench']!
+    if (!version.includes('-rc.')) {
+      expect(source).not.toContain('vendor/dreamerbird/')
+      return
+    }
+    for (const name of ['core', 'r3f', 'dataverse', 'react', 'workbench']) {
+      const file = 'vendor/dreamerbird/dreamerbird-' + name + '-' + version +
+        (name === 'workbench' ? '-async' : '') + '.tgz'
+      const digest = createHash('sha512').update(readFileSync(join(webRoot, '../..', file))).digest('base64')
+      expect(source).toContain('integrity: sha512-' + digest + ', tarball: file:' + file)
+    }
   })
 
   it.each(DIRECT_DREAMERBIRD_DEPS)('resolves %s from installed packages', (name) => {

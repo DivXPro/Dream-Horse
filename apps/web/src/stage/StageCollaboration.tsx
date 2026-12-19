@@ -25,7 +25,8 @@ type Props = {
 export function useStageCollaboration({ sceneUrl, session, studio, ready, disabled, onReload }: Props) {
   const { t } = useTranslation()
   const shared = !!session.collaboration
-  const viewer = session.canEdit === false
+  // The legacy position form and mode switch cannot write protocol 4 scenes.
+  const viewer = session.protocol === 4 || session.canEdit === false
   const client = useRef<RemoteScene | null>(null)
   const editing = useRef(false)
   const [input, setInput] = useState<LocalDraft | null>(null)

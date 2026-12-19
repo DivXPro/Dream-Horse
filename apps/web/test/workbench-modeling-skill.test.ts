@@ -17,7 +17,7 @@ const instance = new WebAssembly.Instance(wasm)
 const solve = bindKernel(instance)
 const edit = bindTopology(instance)
 
-test('Scene Pipe Skill examples generate real solids and knife paths in the installed ABI 24 kernel', async () => {
+test('Scene Pipe Skill examples generate real solids and knife paths in the installed ABI 25 kernel', async () => {
   // Stand in for the surrounding editor, keeping the SDK runner, modifier validation and WASM.
   const solids = new Map<string, Solid>()
   const registry = {

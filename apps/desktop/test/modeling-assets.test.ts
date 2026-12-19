@@ -44,7 +44,7 @@ test.runIf(process.env.DREAMLOOM_TEST_WEB_DIST === '1')('desktop serves a workin
     `, { eval: true })
     const reply = once(worker, 'message')
     worker.postMessage({
-      id: 1, protocol: 24, url: 'data:application/wasm;base64,' + wasm.toString('base64'),
+      id: 1, protocol: 26, url: 'data:application/wasm;base64,' + wasm.toString('base64'),
       size: { width: 1, height: 2, depth: 3 },
     })
     const [result] = await reply

@@ -699,7 +699,7 @@ test('topology pages preserve stable IDs and busy previews block mutation', asyn
     context: { inspect: async () => context },
     objects: { get: async () => ({ mounted: true }) } as unknown as WorkbenchApi['objects'],
     modeling: {
-      capabilities: async () => ({ topologyOperations: ['connect'], version: 24, backend: 'rust-wasm',
+      capabilities: async () => ({ topologyOperations: ['connect'], version: 25, backend: 'rust-wasm',
         primitives: ['box'], operations: ['reselect'], modifiers: ['meshEdit'], limits: { maxBevelSegments: 32 } }),
       inspect: async () => ({ revision: 5, inputHash: 'old', modifiers: [], stats,
         topology: { mesh: { generation: 8, vertices: [{ id: 4, position: [0,0,0] }, { id: 17, position: [1,0,0] }], edges: [], faces: [] },
@@ -708,7 +708,7 @@ test('topology pages preserve stable IDs and busy previews block mutation', asyn
     } as unknown as WorkbenchApi['modeling'],
   })
   await expect(execute({ type: 'inspectContext', sceneId })).resolves.toMatchObject({
-    busy: true, topologyOperations: ['connect'], modeling: { version: 24, limits: { maxBevelSegments: 32 } },
+    busy: true, topologyOperations: ['connect'], modeling: { version: 25, limits: { maxBevelSegments: 32 } },
   })
   await expect(execute({ type: 'inspectModel', sceneId, objectId, topology: true, offset: 1, limit: 1 }))
     .resolves.toMatchObject({ topology: { generation: 8, vertices: [{ id: 17 }] } })

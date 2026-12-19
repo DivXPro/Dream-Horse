@@ -3,6 +3,14 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+function launchEnv(env: Record<string, string | undefined>) {
+  const values: Record<string, string> = {}
+  for (const [key, value] of Object.entries(env)) {
+    if (value !== undefined) values[key] = value
+  }
+  return values
+}
+
 async function clickNativeMenu(app: ElectronApplication, id: string) {
   await app.evaluate(({ BrowserWindow, Menu }, menuId) => {
     const item = Menu.getApplicationMenu()?.getMenuItemById(menuId)
@@ -22,7 +30,7 @@ test('macOS application menu omits File and Camera Studio', async () => {
   delete env.DREAMLOOM_WEB_DEV_URL
   const app = await electron.launch({
     args: ['.', `--user-data-dir=${join(workDir, 'profile')}`],
-    env: Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
+    env: launchEnv(env),
   }).catch(async (error) => {
     await rm(workDir, { recursive: true, force: true })
     throw error
@@ -45,7 +53,7 @@ test('Camera Studio desktop restores snapshots, exports to the media library and
   delete env.DREAMLOOM_WEB_DEV_URL
   const app = await electron.launch({
     args: ['.', `--user-data-dir=${join(workDir, 'profile')}`],
-    env: Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
+    env: launchEnv(env),
   }).catch(async (error) => {
     await rm(workDir, { recursive: true, force: true })
     throw error

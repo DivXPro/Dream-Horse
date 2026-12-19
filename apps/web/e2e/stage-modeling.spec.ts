@@ -46,7 +46,7 @@ test('Browser Camera Agent edits, rolls back and reopens native meshes', async (
   await page.goto(`/#/dramas/${dramaId}/stage/${sceneId}`)
   await expect.poll(() => ready, { timeout: 90_000 }).toBe(true)
   const context = await run({ type: 'inspectContext' })
-  expect(context.modeling).toMatchObject({ version: 24, backend: 'rust-wasm' })
+  expect(context.modeling).toMatchObject({ version: 25, backend: 'rust-wasm' })
   expect(context.readOnlyReason).toBeUndefined()
   const recipe = `result = mesh()
     | vertex("a",0,0,0) | vertex("b",2,0,0)

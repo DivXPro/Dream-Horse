@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
-import { and, asc, eq, exists, inArray, notExists, or } from 'drizzle-orm'
+import { and, asc, eq, exists, getTableColumns, inArray, notExists, or } from 'drizzle-orm'
 import jsonPatch from 'fast-json-patch'
 import { imageSize } from 'image-size'
 import { z } from 'zod'
@@ -29,11 +29,12 @@ import {
   stageCloneVisible,
 } from '../stage/blobs.js'
 import { importStageScene, publishStageScene } from '../stage/publishing.js'
-import { dramaRoleFor, requirePrincipal, requireTenant } from '../tenancy.js'
+import { isLegacyScene } from '../stage/authority/store.js'
+import { stageProtocolRoutes } from './stageProtocol.js'
+import { dramaRoleFor, requirePrincipal, requireTenant, stageSceneRoute as scenePath } from '../tenancy.js'
 import type { StageSceneChangedEvent } from '../realtime/event-bus.js'
 import { cameraSceneDuplicateRoute, cameraScenesRoute } from '../agent/delegated-routes.js'
 
-const scenePath = '/api/dramas/:dramaId/scenes3d/:sceneId'
 const patchMediaType = 'application/json-patch+json'
 
 function sceneETag(revision: number) {
@@ -176,6 +177,8 @@ export function stageRoutes(app: FastifyInstance, options: {
         inArray(dramaMembers.role, ['editor', 'owner']),
       )))
   }
+
+  stageProtocolRoutes(app, readScene, canWrite)
 
   function receiptQuery(dramaId: string, sceneId: string, userId: string, commitId: string) {
     return db.select().from(scene3dPatchReceipts).where(and(
@@ -368,7 +371,7 @@ export function stageRoutes(app: FastifyInstance, options: {
   })
 
   async function readRevision(dramaId: string, sceneId: string) {
-    const [scene] = await db.select({ revision: scene3dScenes.revision }).from(scene3dScenes)
+    const [scene] = await db.select({ revision: scene3dScenes.revision, legacy: isLegacyScene(db) }).from(scene3dScenes)
       .where(sceneScope(dramaId, sceneId))
     return scene
   }
@@ -383,10 +386,11 @@ export function stageRoutes(app: FastifyInstance, options: {
 
   app.get(scenePath, async (request, reply) => {
     const { dramaId, sceneId } = request.params as { dramaId: string; sceneId: string }
-    const row = await readScene(dramaId, sceneId)
+    const [row] = await db.select({ ...getTableColumns(scene3dScenes), legacy: isLegacyScene(db) })
+      .from(scene3dScenes).where(sceneScope(dramaId, sceneId))
     if (!row) return notFound(reply, 'scene not found')
     reply.header('ETag', sceneETag(row.revision)).header('Cache-Control', 'no-store')
-    return { scene: sceneToDocument(row), collaboration: row.collaboration, canEdit: requireTenant(request).role !== 'viewer' }
+    return { scene: sceneToDocument(row), protocol: row.legacy ? 3 : 4, collaboration: row.collaboration, canEdit: requireTenant(request).role !== 'viewer' }
   })
 
   function acknowledge(reply: FastifyReply, revision: number) {
@@ -410,11 +414,14 @@ export function stageRoutes(app: FastifyInstance, options: {
     if (!scene) return notFound(reply, 'scene not found')
     if (ifMatch !== sceneETag(scene.revision)) return stale(reply, scene.revision)
 
+    if (!scene.legacy) return conflict(reply, 'PROTOCOL_REQUIRED', 'use the scene authority')
+
     // A mode change fences out pending writes, including those from before an enable/disable cycle.
     const revision = scene.revision + 1
     const [saved] = await db.update(scene3dScenes)
       .set({ collaboration: parsed.data.enabled, revision, updatedAt: Date.now() })
-      .where(and(sceneScope(dramaId, sceneId), canWrite(dramaId, userId), eq(scene3dScenes.revision, scene.revision)))
+      .where(and(sceneScope(dramaId, sceneId), canWrite(dramaId, userId), isLegacyScene(db),
+        eq(scene3dScenes.revision, scene.revision)))
       .returning({ id: scene3dScenes.id })
     if (!saved) return failedWrite(reply, dramaId, sceneId, userId)
     app.stageEvents.publish({ type: 'stage.scene.changed', dramaId, sceneId, revision })
@@ -431,8 +438,12 @@ export function stageRoutes(app: FastifyInstance, options: {
     const parsed = moveSchema.safeParse(request.body)
     if (!parsed.success) return badRequest(reply, 'a sessionId, uid and finite position are required')
     const { sessionId, uid, position } = parsed.data
-    const scene = await readScene(dramaId, sceneId)
+    const [scene] = await db.select({
+      stateJson: scene3dScenes.stateJson, revision: scene3dScenes.revision,
+      collaboration: scene3dScenes.collaboration, legacy: isLegacyScene(db),
+    }).from(scene3dScenes).where(sceneScope(dramaId, sceneId))
     if (!scene) return notFound(reply, 'scene not found')
+    if (!scene.legacy) return conflict(reply, 'PROTOCOL_REQUIRED', 'use the scene authority')
 
     // A comma cannot occur in a PATCH key. Session IDs partition retries, never grant access.
     const commitId = JSON.stringify(['move', sessionId, key])
@@ -460,6 +471,7 @@ export function stageRoutes(app: FastifyInstance, options: {
       .where(and(
         sceneScope(dramaId, sceneId),
         canWrite(dramaId, userId),
+        isLegacyScene(db),
         eq(scene3dScenes.collaboration, true),
         eq(scene3dScenes.revision, scene.revision),
         notExists(getReceipt()),
@@ -544,7 +556,7 @@ export function stageRoutes(app: FastifyInstance, options: {
       previous.requestHash === requestHash
         ? patchSaved(previous.revision)
         : conflict(reply, 'IDEMPOTENCY_KEY_REUSED', 'idempotency key was used with a different scene patch')
-    if (scene.collaboration) return conflict(reply, 'COLLABORATION_ENABLED', 'shared scenes require a move command')
+    if (scene.collaboration) return conflict(reply, 'COLLABORATION_ENABLED', 'shared scenes require their collaboration protocol')
 
     if (isPatch) {
       if (request.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== patchMediaType) {
@@ -672,6 +684,7 @@ export function stageRoutes(app: FastifyInstance, options: {
       .where(and(
         sceneScope(dramaId, sceneId),
         canWrite(dramaId, userId),
+        isLegacyScene(db),
         eq(scene3dScenes.collaboration, false),
         eq(scene3dScenes.revision, expectedRevision),
         receipt ? notExists(getReceipt(receipt.commitId)) : undefined,
@@ -752,6 +765,7 @@ export function stageRoutes(app: FastifyInstance, options: {
       .where(and(
         sceneScope(dramaId, sceneId),
         canWrite(dramaId, userId),
+        isLegacyScene(db),
         eq(scene3dScenes.collaboration, false),
       ))
       .returning({ id: scene3dScenes.id })

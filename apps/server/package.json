@@ -30,7 +30,10 @@
     "fast-json-patch": "3.1.1",
     "fastify": "^5.0.0",
     "image-size": "^2.0.0",
-    "zod": "^3.24.0"
+    "zod": "^3.24.0",
+    "@dreamerbird/workbench": "2.10.0-rc.1",
+    "@dreamerbird/core": "2.10.0-rc.1",
+    "@dreamloom/stage-runtime": "workspace:*"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.0",

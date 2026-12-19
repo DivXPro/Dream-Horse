@@ -32,8 +32,13 @@ async function resolveRuntime(): Promise<DesktopRuntime> {
     // dev shell:页面由 vite dev server 提供,令牌由 server 侧 proxy 处理。
     return { origin: devUrl, token: '', close: async () => {} }
   }
+  const paths = resolveDesktopPaths(app)
+  // The bundled server runs as CommonJS and the SDK is not shipped as a Node dependency.
+  process.env.DREAMLOOM_STAGE_KERNEL_PATH ??= app.isPackaged
+    ? join(paths.resourcesDir, 'stage-kernel.wasm')
+    : join(paths.resourcesDir, 'node_modules/@dreamerbird/workbench/dist/scene/modeling/kernel.wasm')
   return startDesktopRuntime({
-    ...resolveDesktopPaths(app),
+    ...paths,
     ...(process.env.DREAMLOOM_DESKTOP_AGENT_MODE === 'subprocess' ? {
       forkAgent: (env) => utilityProcess.fork(join(app.getAppPath(), 'dist', 'agent-worker.cjs'), [], {
         env,

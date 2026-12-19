@@ -38,12 +38,21 @@
     "vitest": "^3.0.0"
   },
   "pnpm": {
-    "patchedDependencies": {
-      "@dreamerbird/workbench@2.7.0": "patches/@dreamerbird__workbench@2.7.0.patch"
-    },
     "onlyBuiltDependencies": [
       "better-sqlite3",
       "esbuild"
-    ]
+    ],
+    "overrides": {
+      "@dreamerbird/react": "file:vendor/dreamerbird/dreamerbird-react-2.10.0-rc.1.tgz",
+      "@dreamerbird/r3f": "file:vendor/dreamerbird/dreamerbird-r3f-2.10.0-rc.1.tgz",
+      "@dreamerbird/dataverse": "file:vendor/dreamerbird/dreamerbird-dataverse-2.10.0-rc.1.tgz",
+      "@dreamerbird/workbench": "file:vendor/dreamerbird/dreamerbird-workbench-2.10.0-rc.1-async.tgz",
+      "@dreamloom/web>@dreamerbird/core": "file:vendor/dreamerbird/dreamerbird-core-2.10.0-rc.1.tgz",
+      "@dreamloom/server>@dreamerbird/core": "file:vendor/dreamerbird/dreamerbird-core-2.10.0-rc.1.tgz",
+      "@dreamloom/stage-runtime>@dreamerbird/core": "file:vendor/dreamerbird/dreamerbird-core-2.10.0-rc.1.tgz"
+    },
+    "patchedDependencies": {
+      "@dreamerbird/workbench@2.10.0-rc.1": "patches/@dreamerbird__workbench@2.10.0-rc.1.patch"
+    }
   }
 }

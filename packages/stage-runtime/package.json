@@ -1,0 +1,20 @@
+{
+  "name": "@dreamloom/stage-runtime",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc --noEmit",
+    "test": "node ../../scripts/with-temp-dir.mjs vitest run"
+  },
+  "dependencies": {
+    "@dreamerbird/workbench": "2.10.0-rc.1",
+    "@dreamerbird/core": "2.10.0-rc.1"
+  }
+}

@@ -1,3 +1,4 @@
+import type { AuthorityRecord } from '@dreamerbird/workbench/collaboration'
 import { index, integer, primaryKey, sqliteTable, text, uniqueIndex, type AnySQLiteColumn } from 'drizzle-orm/sqlite-core'
 import { sql } from 'drizzle-orm'
 import type { DramaMedium, DramaPrimaryLanguage, ReplaceEntityImageCommand, StageBlobRef } from '@dreamloom/script-core'
@@ -594,6 +595,56 @@ export const scene3dScenes = sqliteTable(
     index('scene3d_scenes_clone_group_idx').on(t.cloneGroupId),
   ],
 )
+
+// Presence of this row distinguishes protocol 4 from legacy shared scenes.
+// Keep the pre-upgrade document intact until the activation is rolled back.
+type SceneBackup = Pick<typeof scene3dScenes.$inferSelect,
+  'stateJson' | 'stateVersion' | 'blobRefsJson' | 'libraryEntryIdsJson' | 'revision'>
+
+export const scene3dAuthorities = sqliteTable('scene3d_authorities', {
+  sceneId: text('sceneId').primaryKey().references(() => scene3dScenes.id, { onDelete: 'cascade' }),
+  dramaId: text('dramaId').notNull(),
+  userId: text('userId').notNull(),
+  backupJson: text('backupJson', { mode: 'json' }).$type<SceneBackup>().notNull(),
+  createdAt: integer('createdAt').notNull(),
+})
+
+// The host scene revision points to the current version. Restoring a version
+// starts a new SDK incarnation without rewinding the host revision.
+function authorityVersionTable<T extends string>(name: T, parent: AnySQLiteColumn) {
+  return sqliteTable(
+    name,
+    {
+      sceneId: text('sceneId').notNull().references(() => parent, { onDelete: 'cascade' }),
+      dramaId: text('dramaId').notNull(),
+      userId: text('userId').notNull(),
+      revision: integer('revision').notNull(),
+      incarnation: text('incarnation').notNull(),
+      authorityRevision: integer('authorityRevision').notNull(),
+      reservedFence: integer('reservedFence').notNull(),
+      recordJson: text('recordJson', { mode: 'json' }).$type<AuthorityRecord>().notNull(),
+      createdAt: integer('createdAt').notNull(),
+    },
+    (t) => [primaryKey({ columns: [t.sceneId, t.revision] })],
+  )
+}
+
+export const scene3dAuthorityVersions = authorityVersionTable('scene3d_authority_versions', scene3dAuthorities.sceneId)
+export const scene3dArchivedVersions = authorityVersionTable('scene3d_archived_versions', scene3dScenes.id)
+
+// Trusted recovery point retained through subsequent private saves and
+// reactivations. Its reference operation remains pinned until scene deletion.
+export const scene3dAuthorityArchives = sqliteTable('scene3d_authority_archives', {
+  referenceOperationId: text('referenceOperationId').primaryKey(),
+  sceneId: text('sceneId').notNull().references(() => scene3dScenes.id, { onDelete: 'cascade' }),
+  dramaId: text('dramaId').notNull(),
+  userId: text('userId').notNull(),
+  revision: integer('revision').notNull(),
+  recordJson: text('recordJson', { mode: 'json' }).$type<AuthorityRecord>().notNull(),
+  blobRefsJson: text('blobRefsJson', { mode: 'json' }).$type<StageBlobRef[]>().notNull(),
+  libraryEntryIdsJson: text('libraryEntryIdsJson', { mode: 'json' }).$type<string[]>().notNull(),
+  createdAt: integer('createdAt').notNull(),
+}, (t) => [index('scene3d_authority_archives_scene_idx').on(t.sceneId)])
 
 export const scene3dPatchReceipts = sqliteTable(
   'scene3d_patch_receipts',

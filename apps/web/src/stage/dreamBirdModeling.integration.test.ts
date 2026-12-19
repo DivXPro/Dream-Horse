@@ -11,6 +11,7 @@ import { applyEdits, inputHash } from '@camera-sdk/modeling/edits'
 import { bindKernel, bindTopology, InvalidGeometry, patchStart } from '@camera-sdk/modeling/kernel'
 import { referenceSelection } from '@camera-sdk/modeling/references'
 import { emptyTopology, topologyShape } from '@camera-sdk/modeling/editable'
+import { unpackEditableResult } from '@camera-sdk/modeling/editableBuffers'
 import { editableParts } from '@camera-sdk/modeling/editableParts'
 import { bindSolid, changeTogether } from '@camera-sdk/modeling/commands'
 import { bindMesh } from '@camera-sdk/modeling/mesh'
@@ -81,7 +82,7 @@ test('M26 joined editable geometry retains material, UVs and vertex colors after
   expect(parts.shapes).toHaveLength(2)
   const mappedId = joined.remaps[1]!['7']
   const restored = parts.shapes.find(p => p.editable?.faces.some(f => f.id === mappedId))!
-  const mesh = solve(initialSize, decode(encode(restored))!).editable!.mesh
+  const mesh = unpackEditableResult(solve(initialSize, decode(encode(restored))!).editable!).mesh
   expect(mesh.vertices[0]).toMatchObject({ position: [3, 0, 0], color: [0.25, 0.5, 1, 1], weights: [0.25, 0.75] })
   expect(mesh.edges[0]?.seam).toBe(true)
   const { material, tags, uv, colors } = panel.editable!.faces[0]!

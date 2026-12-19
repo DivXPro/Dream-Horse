@@ -49,6 +49,8 @@ asarUnpack:
 extraResources:
   - from: ../web/dist
     to: web
+  - from: ../server/node_modules/@dreamerbird/workbench/dist/scene/modeling/kernel.wasm
+    to: server-resources/stage-kernel.wasm
   - from: ../server/drizzle
     to: server-resources/drizzle
   - from: ../../packages/agent-runtime/agent-skills/system

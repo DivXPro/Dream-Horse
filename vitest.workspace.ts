@@ -6,6 +6,7 @@ const coreSource = fileURLToPath(
 )
 
 export default defineWorkspace([
+  { root: 'packages/stage-runtime', test: { name: 'stage-runtime', environment: 'node' } },
   {
     root: 'packages/script-core',
     test: {

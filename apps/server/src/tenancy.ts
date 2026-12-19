@@ -18,6 +18,9 @@ import { dramaMembers, dramaSnapshot, dramas } from './db/schema.js'
 import { createLocalPrincipalProvider, LOCAL_USER_ID, requestIdFrom } from './identity.js'
 import type { Principal, PrincipalProvider, RequestContext } from './identity.js'
 
+export const stageSceneRoute = '/api/dramas/:dramaId/scenes3d/:sceneId'
+export const stageSessionRoute = `${stageSceneRoute}/sessions`
+export const stageProtocolRoute = `${stageSceneRoute}/protocol`
 export const productionPositionRoute = '/api/dramas/:dramaId/production-position'
 
 /** 注册一个剧目(幂等)。SaaS 形态下由建剧目路由/开通流程调用。 */
@@ -187,7 +190,9 @@ export function registerTenancyHook(
       })
     }
     const isPersonalPositionWrite = route === productionPositionRoute && request.method === 'PUT'
-    if (!isRead && role === 'viewer' && route !== agentMcpRoute && !isMcpCredentials && !isPersonalPositionWrite) {
+    // The protocol route checks the request kind against its viewer allowlist.
+    const isStageTransport = request.method === 'POST' && (route === stageSessionRoute || route === stageProtocolRoute)
+    if (!isRead && role === 'viewer' && route !== agentMcpRoute && !isMcpCredentials && !isPersonalPositionWrite && !isStageTransport) {
       return reply.code(403).send({
         error: { code: 'DRAMA_WRITE_FORBIDDEN', message: 'drama editor role is required' },
       })
