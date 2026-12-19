@@ -1,52 +1,27 @@
-# DreamBird SDK candidate
+# DreamBird SDK 候选包
 
-The workspace pins Workbench, Core, R3F, React and Dataverse 2.10.0-rc.1 via
-repo-relative tarballs and SHA-512 in pnpm-lock.yaml. The Workbench archive
-includes the async shared authority from DreamBird commit
-`b2467ec7f05ea859d938c4bb20f239948fa76676` on top of `19453e84`.
-The versioned host patch also includes the component-curve changes from DreamBird `284347f5` in both the UI modules and the collaboration bundle.
-This candidate is not an npm release. Keep the host patch and the archive
-digests together. See [migration and rollback](../../docs/dreambird-integration.md#候选迁移与回滚).
+本目录收录 `@dreamerbird/core`、`@dreamerbird/react`、`@dreamerbird/r3f`、`@dreamerbird/dataverse` 与 `@dreamerbird/workbench` 的 2.10.0-rc.1 候选 tarball。根 `package.json` 通过 `pnpm.overrides` 引用这些归档，`pnpm-lock.yaml` 保存摘要，不依赖本地软链接。
 
-The web and desktop editors use Workbench with native modeling enabled.
-The versioned pnpm patch preserves the host's local IK mode for Agent edits.
-It unregisters stale rigs when the active character changes. The patch also passes the
-SDK write guard through join and separation. Exact edits under the interactive
-lock must retain the same project-scoped Agent lease after Worker evaluation. Deploy the
-modeling Worker and its matching kernel.wasm together (ABI 24 for production 2.7.0;
-ABI 25 with worker 26 for the 2.10.0-rc.1 candidate).
-When upgrading, check the internal outline and scene aliases against the new
-package layout and run the pose and stage tests.
+当前 Workbench 归档为 `dreamerbird-workbench-2.10.0-rc.1-async.tgz`，大小 45,179,862 bytes，SHA-256 `e99aa2d6b82b31cf312ab0f50792c68c3396874a03434a864d83028750d4096d`，SHA-512 base64 `FAk93hS90tYz2QiEVdfHz8HtJulDhEQr2fnK3G7Dqcr6eaB6G4L6sghx0T1qHVlvzmWmifUrnYTdPLMloNR/DQ==`。根 `package.json` 不含 `pnpm.patchedDependencies`，宿主不通过 pnpm 补丁修改 Workbench 包内容。
+
+Workbench 归档由 DreamBird `packages/workbench` 的 2.10.0-rc.1 候选构建生成，包内已包含异步权威端 `createAsyncSharedAuthority`、关键帧分量曲线 `componentCurves` 和无骨骼外置模型的 rig 推导缓存等修复。归档内 `dist/collaboration.mjs` 的 SHA-256 为 `6cf176fc987607324ead2c52b3188bea772e03e1e96a74d821540ca168695d5d`，`dist/scene/modeling/kernel.wasm` 的 SHA-256 为 `fc022e10fd895f3308e63cdd8e1bb61162e626d56b36d82e4c756764f8b2bd11`；安装后的文件与 DreamBird 构建产物一致。
+
+当前 2.10.0-rc.1 要求 ABI 25 的 `kernel.wasm` 与 Worker 协议 26 配套加载，不能与 ABI 24 混用。桌面端将服务端依赖中的 `kernel.wasm` 复制为 `server-resources/stage-kernel.wasm`，并通过 `DREAMLOOM_STAGE_KERNEL_PATH` 指定；服务端也优先读取该变量，未设置时解析 `@dreamerbird/workbench/collaboration/kernel.wasm`。Web 与桌面编辑器保留单例配置，Vite 保留模块去重和静态资源路径。
+
+## 升级验证
+
+1. 在 DreamBird 运行 `pnpm --filter @dreamerbird/workbench build:scene`。比较 `packages/workbench/dist/collaboration.mjs` 与 `dist/scene/modeling/kernel.wasm` 的 SHA-256，确认与 Workbench tarball 及安装后的 `@dreamerbird/workbench` 一致。同步更新 `vendor/dreamerbird/` 下五个 tarball，保持所有消费者使用同一版本。
+2. 在 DreamLoom 根目录运行 `pnpm install --frozen-lockfile`，确认 `pnpm-lock.yaml` 的 SHA-512 integrity 与 tarball 一致。将五个 tarball 放入仅声明这些依赖的隔离临时目录，执行 `pnpm install --offline --frozen-lockfile --ignore-workspace --ignore-scripts` 验证离线安装，并核对安装后的 `collaboration.mjs` 与 `kernel.wasm` 哈希。
+3. 按[集成说明](../../docs/dreambird-integration.md#候选迁移与回滚)检查迁移、ABI 25 与 Worker 26 配套及回滚步骤，按[协作编辑与验收](../../docs/stage-collaboration.md)运行协议 3 的 `stage-sharing.mts` 与协议 4 的 `stage-protocol4.mts`、`p41-consistency.mts`，要求进程退出码为 0。
 
 ## Assets
 
-The web build copies the published Workbench `assets/` directory to
-`/camera-studio-catalog/`. The Vite development server serves the same path.
-The web and desktop editors pass that URL as `assets.baseUrl`.
+Web 构建将 Workbench 发布的 `assets/` 目录复制到 `/camera-studio-catalog/`，Vite 开发服务器提供同一路径。Web 与桌面编辑器将该 URL 作为 `assets.baseUrl` 传入。
 
-Both editors register the DreamHorse model picker. Its folders, search and
-built-in short names use the Workbench catalog and Workbench translations.
-The host registers Japanese model names from
-`apps/web/src/stage/modelNamesJa.ts` in the shared Workbench dictionary.
-The picker sends a batch of selected files to Workbench so a glTF file can
-resolve its accompanying buffers and textures. Workbench renders the pose
-picker, model path tracks and manga preview controls in both editors.
+两个编辑器都注册 DreamHorse 模型选择器。文件夹、搜索与内置短名称使用 Workbench 目录和翻译；宿主将 `apps/web/src/stage/modelNamesJa.ts` 中的日文模型名称注册到共享 Workbench 字典。选择器向 Workbench 发送所选文件批次，使 glTF 文件能够解析伴随的缓冲区和纹理。Workbench 在两个编辑器中渲染姿态选择器、模型路径轨道和漫画预览控件。
 
-Draco files are served from `/draco/` using `apps/web/public/draco/`.
-When updating `three` or `draco3dgltf`, check that the shipped Draco files
-match the runtime versions. `test/reproducible-build.test.ts` checks the two
-WASM files supplied by `draco3dgltf`.
+Draco 文件由 `apps/web/public/draco/` 提供并可通过 `/draco/` 访问。更新 `three` 或 `draco3dgltf` 时，检查随仓库分发的 Draco 文件与运行时版本匹配。`test/reproducible-build.test.ts` 校验 `draco3dgltf` 提供的两个 WASM 文件。
 
-## Updating DreamBird
+## 许可证说明
 
-1. Update the three direct package pins together and update server and stage-runtime pins as well.
-2. Review the Workbench patch against the new release. Update the versioned patch
-   and the root `pnpm.patchedDependencies` entry for any fixes still required.
-3. Run `pnpm install` and retain the `pnpm-lock.yaml` changes.
-4. Follow the [integration checks](../../docs/dreambird-integration.md) for the
-   installed packages, browser session and production assets.
-
-## License notes
-
-Workbench declares Apache-2.0. Retain the license files and third-party
-notices accompanying the distributed packages and assets.
+Workbench 声明 Apache-2.0。分发包与资源时保留 tarball 内的 `LICENSE`、`LICENSE.*` 文件以及 `NOTICE.scene.md` 等第三方声明文件。
