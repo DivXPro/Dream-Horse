@@ -51,7 +51,11 @@ test.runIf(process.env.DREAMLOOM_TEST_WEB_DIST === '1')('MCP edits a bound scene
     const { id: sessionId } = await sessions.create(dramaId, LOCAL_USER_ID)
     const scope = { dramaId, userId: LOCAL_USER_ID, sessionId }
     const open = () => createHeadlessCamera({
-      ...scope, origin, sceneId, chromiumSandbox: false, executablePath: process.env.CHROMIUM_EXECUTABLE_PATH ?? '/usr/bin/chromium',
+      ...scope,
+      origin,
+      sceneId,
+      chromiumSandbox: false,
+      executablePath: process.env.CHROMIUM_EXECUTABLE_PATH ?? process.env.CHROMIUM_PATH ?? '/usr/bin/chromium',
     })
     camera = open()
 
@@ -87,7 +91,7 @@ test.runIf(process.env.DREAMLOOM_TEST_WEB_DIST === '1')('MCP edits a bound scene
     expect((await rpc('tools/list', {})).result.tools).toContainEqual(expect.objectContaining({ name: edit }))
     await tool(edit, { ...attempt.arguments, sceneId: otherScene }, 'SCENE_MISMATCH')
     const context = await tool('inspect_camera_studio_context')
-    expect(context.modeling).toMatchObject({ version: 24, backend: 'rust-wasm' })
+    expect(context.modeling).toMatchObject({ version: 25, backend: 'rust-wasm' })
     expect(context.readOnlyReason).toBeUndefined()
 
     const script = 'part = solid("result = box(1,1,1)")'
