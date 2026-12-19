@@ -1,10 +1,13 @@
 import { createRemoteStageSession, createRemoteStageTransport } from '@dreamloom/stage-runtime'
+import { createOpenAILlmProvider } from '@dreamloom/agent-runtime/agent/llm/openai'
+import { cameraEditorHeader, type CameraAgentCommand } from '@dreamloom/script-core/camera-agent'
+import { once } from 'node:events'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { sharedTargets, type SharedRequest, type SharedResult } from '@dreamerbird/workbench/collaboration'
 import { eq } from 'drizzle-orm'
-import type { FastifyInstance } from 'fastify'
+import Fastify, { type FastifyInstance } from 'fastify'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { dramaMembers, scene3dLibraryEntries } from '../src/db/schema.js'
 import { LOCAL_USER_ID } from '../src/identity.js'
@@ -59,6 +62,88 @@ const read = async () => (await app.inject({ method: 'GET', url })).json()
 const post = (path: string, payload = {}, headers: Record<string, string> = {}) =>
   app.inject({ method: 'POST', url: `${url}/${path}`, headers, payload })
 const match = (revision: number) => ({ 'if-match': `"${revision}"` })
+
+test('the browser Agent can commit a protocol 4 edit and cannot enter protocol 3 sharing', async () => {
+  const { scene: { id: sceneId } } = await read()
+  const operation = { type: 'transformModel', objectId: 'model:box', transform: { position: { x: 2, y: 0, z: 0 } } }
+  const input = { sceneId, expectedRevision: 0, operation }
+  const model = Fastify()
+  model.post<{ Body: { messages: { role: string }[] } }>('/v1/chat/completions', async (request, reply) => {
+    const first = !request.body.messages.some(({ role }) => role === 'tool')
+    const delta = first ? { role: 'assistant', tool_calls: [{
+      index: 0, id: 'move-box', type: 'function',
+      function: { name: 'edit_camera_studio_stage', arguments: JSON.stringify(input) },
+    }] } : { role: 'assistant', content: 'Finished.' }
+    const chunk = { id: 'stage-chat', choices: [{ index: 0, delta, finish_reason: first ? 'tool_calls' : 'stop' }] }
+    return reply.type('text/event-stream').send(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`)
+  })
+
+  try {
+    const address = await model.listen({ port: 0, host: '127.0.0.1' })
+    const provider = createOpenAILlmProvider({ apiKey: 'test', baseUrl: `${address}/v1` })
+    app.agentLlm = { defaultProvider: provider.id, providers: new Map([[provider.id, provider]]) }
+    const stageAgentUrl = '/api/dramas/w1/stage-agent'
+    const chatUrl = '/api/dramas/w1/agent'
+    const origin = { host: 'dreamloom.example', origin: 'https://dreamloom.example' }
+    let ready!: Promise<unknown[]>
+    const socket = await app.injectWS(stageAgentUrl, { headers: origin }, { onInit(client) {
+      ready = once(client, 'message')
+    } })
+    try {
+      const { editorId } = JSON.parse(String((await ready)[0]))
+      const headers = { ...origin, [cameraEditorHeader]: editorId }
+      const sendEditor = (payload: object) => app.inject({ method: 'POST', url: stageAgentUrl, headers, payload })
+      const chat = async (id: string) => {
+        const created = await app.inject({ method: 'POST', url: `${chatUrl}/sessions`, payload: {} })
+        expect(created.statusCode).toBe(200)
+        const response = await app.inject({
+          method: 'POST', url: `${chatUrl}/chat`, headers,
+          payload: {
+            sessionId: created.json().session.id,
+            messages: [{ id, role: 'user', parts: [{ type: 'text', text: 'Move the box.' }] }],
+          },
+        })
+        expect(response.statusCode).toBe(200)
+        return response.body
+      }
+      expect((await post('collaboration', { enabled: true }, match(2))).statusCode).toBe(200)
+      expect((await sendEditor({ type: 'scene', sceneId })).statusCode).toBe(204)
+      const nextCommand = once(socket, 'message').then(([message]) => JSON.parse(String(message)) as {
+        type: string; request: { id: number; dramaId: string; sceneId: string; turnId: string; command: CameraAgentCommand }
+      })
+      const blocked = await Promise.race([chat('legacy'), nextCommand.then(() => { throw new Error('Shared protocol 3 dispatched a command') })])
+      expect(blocked).toContain('"code":"EDITOR_UNAVAILABLE"')
+      expect(await read()).toMatchObject({ protocol: 3, collaboration: true, scene: { revision: 3, state } })
+
+      expect((await post('collaboration', { enabled: false }, match(3))).statusCode).toBe(200)
+      const activated = await post('activate', {}, match(4))
+      expect(activated.statusCode, activated.body).toBe(200)
+      expect((await sendEditor({ type: 'scene', sceneId })).statusCode).toBe(204)
+      const edited = chat('authority')
+      const dispatched = await Promise.race([nextCommand, edited.then((body) => { throw new Error(body) })])
+      expect(dispatched).toMatchObject({ type: 'command', request: {
+        dramaId: 'w1', sceneId, turnId: expect.any(String), command: { type: 'editStage', ...input },
+      } })
+      const grant = await post('delegations', { operations: ['position'], resources: ['*'], maxEdits: 1, ttlMs: 30_000 })
+      expect(grant.statusCode, grant.body).toBe(200)
+      const { sessionId, incarnation } = grant.json()
+      const { lease } = await run(sessionId, move(incarnation))
+      if (!lease) throw new Error('missing delegated lease')
+      const { receipt } = await run(sessionId, { kind: 'commit', id: lease.id, fence: lease.fence, requestId: 'browser-move' })
+      expect(receipt).toMatchObject({ revision: 1, result: 'COMMITTED', actor: { type: 'agent' }, from: LOCAL_USER_ID })
+      const result = { type: 'editStage', sceneId, revision: receipt!.revision, operation }
+      expect((await sendEditor({ id: dispatched.request.id, result })).statusCode).toBe(204)
+      expect(await edited).toContain(`"output":${JSON.stringify(result)}`)
+      expect(await read()).toMatchObject({ protocol: 4, collaboration: true, scene: { revision: 6, state: {
+        sheetsById: { Scene: { staticOverrides: { byObject: { Box: { position: { x: 2, y: 0, z: 0 } } } } } },
+      } } })
+    } finally {
+      socket.terminate()
+    }
+  } finally {
+    await model.close()
+  }
+})
 
 async function activate() {
   const response = await post('activate', {}, match(2))

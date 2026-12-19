@@ -65,7 +65,7 @@ export function createBrowserCamera() {
       const tenant = requireTenant(request)
       if (tenant.role !== 'viewer' && tenant.principal.actorType === 'user') return editorFor(request, scope)?.bind(lifetime)
     },
-    register(app: FastifyInstance, readScene: (dramaId: string, sceneId: string) => Promise<{ collaboration: boolean } | undefined>) {
+    register(app: FastifyInstance, readScene: (dramaId: string, sceneId: string) => Promise<{ collaboration: boolean; legacy: boolean } | undefined>) {
       const url = '/api/dramas/:dramaId/stage-agent'
       type Params = { dramaId: string }
       app.get<{ Params: Params }>(url, {
@@ -125,7 +125,7 @@ export function createBrowserCamera() {
             if (command.sceneId !== undefined && command.sceneId !== target) throw new CameraAgentError('SCENE_MISMATCH')
             const scene = await readScene(dramaId, target)
             if (!scene) throw new CameraAgentError('SCENE_NOT_FOUND')
-            if (scene.collaboration) throw new CameraAgentError('EDITOR_UNAVAILABLE')
+            if (scene.collaboration && scene.legacy) throw new CameraAgentError('EDITOR_UNAVAILABLE')
             if (abort?.aborted) throw new CameraAgentError('ABORTED')
             if (!available(id) || [...pending.values()].some(({ command }) => command.type === 'openStage') ||
                 (command.type === 'openStage' && pending.size > 0)) throw new CameraAgentError('EDITOR_UNAVAILABLE')

@@ -200,9 +200,9 @@ export function stageRoutes(app: FastifyInstance, options: {
   }
 
   options.browserCamera?.register(app, async (dramaId, sceneId) => {
-    const [scene] = await db.select({ collaboration: scene3dScenes.collaboration })
+    const [scene] = await db.select({ collaboration: scene3dScenes.collaboration, legacy: isLegacyScene(db) })
       .from(scene3dScenes).where(sceneScope(dramaId, sceneId))
-    return scene
+    return scene && { collaboration: scene.collaboration, legacy: Boolean(scene.legacy) }
   })
 
   app.post(cameraSceneDuplicateRoute, async (request, reply) => {
