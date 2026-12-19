@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { copyFile, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { basename, join, resolve, sep } from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+const root = resolve(import.meta.dirname, '..')
+const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
+const lock = await readFile(join(root, 'pnpm-lock.yaml'), 'utf8')
+const cwd = await mkdtemp(join(tmpdir(), 'stage-sdk-'))
+try {
+  const packages = {}
+  for (const name of ['core', 'dataverse', 'react', 'r3f', 'workbench']) {
+    const id = '@dreamerbird/' + name
+    const spec = manifest.pnpm.overrides[name === 'core' ? '@dreamloom/web>' + id : id]
+    assert.match(spec, /^file:vendor\/dreamerbird\/[\w.-]+\.tgz$/)
+    const archive = join(root, spec.slice(5))
+    const hash = createHash('sha512').update(await readFile(archive)).digest('base64')
+    assert.ok(lock.includes(`integrity: sha512-${hash}, tarball: ${spec}`), id)
+    await copyFile(archive, join(cwd, basename(archive)))
+    packages[id] = 'file:./' + basename(archive)
+  }
+  const dependencies = {
+    ...packages, react: '19.2.8', 'react-dom': '19.2.8', three: '0.187.0',
+    '@react-three/fiber': '9.8.2', '@types/react': '19.2.18', '@types/react-dom': '19.2.4',
+  }
+  await writeFile(join(cwd, 'package.json'), JSON.stringify({
+    private: true, dependencies, pnpm: { overrides: packages },
+  }))
+  for (const mode of ['--lockfile-only', '--frozen-lockfile']) {
+    execFileSync('pnpm', ['install', mode, '--offline', '--ignore-workspace', '--ignore-scripts'], {
+      cwd, stdio: 'inherit', shell: process.platform === 'win32',
+    })
+  }
+  const installed = await realpath(join(cwd, 'node_modules'))
+  for (const id of Object.keys(packages)) {
+    assert.ok((await realpath(join(installed, id))).startsWith(installed + sep), id)
+  }
+  const dist = join(installed, '@dreamerbird/workbench/dist')
+  const sdk = await import(pathToFileURL(join(dist, 'collaboration.mjs')).href)
+  assert.equal(typeof sdk.createSharedAuthority, 'function')
+  for (const file of [
+    'collaboration.mjs', 'scene/modeling/kernel.wasm', 'scene/modeling/modeling.worker.js',
+    'scene/uniformScalePlane.js', 'scene/assetLibrary/gltfResourceSet.js',
+  ]) {
+    const data = await readFile(join(dist, file))
+    assert.ok(data.length, file)
+    if (file.endsWith('.wasm')) await WebAssembly.compile(data)
+    console.log(file, createHash('sha256').update(data).digest('hex'))
+  }
+} finally {
+  await rm(cwd, { recursive: true, force: true })
+}

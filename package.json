@@ -46,7 +46,7 @@
       "@dreamerbird/react": "file:vendor/dreamerbird/dreamerbird-react-2.10.0-rc.1.tgz",
       "@dreamerbird/r3f": "file:vendor/dreamerbird/dreamerbird-r3f-2.10.0-rc.1.tgz",
       "@dreamerbird/dataverse": "file:vendor/dreamerbird/dreamerbird-dataverse-2.10.0-rc.1.tgz",
-      "@dreamerbird/workbench": "file:vendor/dreamerbird/dreamerbird-workbench-2.10.0-rc.1-studio.4.tgz",
+      "@dreamerbird/workbench": "file:vendor/dreamerbird/dreamerbird-workbench-2.10.0-rc.1-studio.5.tgz",
       "@dreamloom/web>@dreamerbird/core": "file:vendor/dreamerbird/dreamerbird-core-2.10.0-rc.1.tgz",
       "@dreamloom/server>@dreamerbird/core": "file:vendor/dreamerbird/dreamerbird-core-2.10.0-rc.1.tgz",
       "@dreamloom/stage-runtime>@dreamerbird/core": "file:vendor/dreamerbird/dreamerbird-core-2.10.0-rc.1.tgz"
