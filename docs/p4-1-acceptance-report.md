@@ -1,5 +1,63 @@
 # P4 单人 Studio 与 Agent 协作验收报告
 
+## studio.7.6 验收
+
+起点为 DreamLoom `7abef701`、DreamBird `858cbf1d4`。最终 SDK 来自 DreamBird `6f6479ce3`。本轮在 macOS arm64、Node 24.15.0、pnpm 10.33.2 下执行。下文的旧版本记录保留当时结果。
+
+### 场景编辑
+
+六组共 25 项通过。沿用下节的双 Chromium、真实 Fastify、临时 SQLite 和对象存储。编辑者与受委托 Agent 在同一场景对照，另一上下文观察同步。手势测试使用固定工具调用驱动聊天，真实推理另列。手势页面由 Vite 加载已经安装的 SDK。排除会话、请求号、时间戳、撤销记录编号、视角及临时选区。新生成的动画 ID 按引用解析后逐通道比较，既有 ID 保持不变。旋转按四元数正负等价比较。耗时包含页面、交互、传输、历史和重开，并发负载影响较大。
+
+| 场景 | 检查结果 | 耗时 |
+| --- | --- | --- |
+| 内置骨架 | Manny Mixamo 的静态及 0、1、1/30 秒 FK、静态局部和全身 IK。Manny UE、Quinn UE、Quinn Mixamo 分别完成三种操控 | 前六项 21.904、19.324、21.498、28.782、17.597、15.555 秒。其余三项 47.631、34.700、39.917 秒 |
+| 导入模型 | 通过文件选择器导入 X Bot 和 [Quaternius](https://quaternius.com/packs/universalanimationlibrary.html) 原始 GLB，核对库摘要格式、65 根骨骼和放置。各自局部及全身 IK 逐次对照、撤销、重做、重开到 v18。X Bot 两种残差为 0.114186 和 0.0000075 米，Quaternius 为 0.096030 和 0.000467 米 | 29.631 和 142.992 秒 |
+| 双腕 | Studio 依次拖动左右手，各自撤销至原姿势。Agent 用同一对目标单次全身求解，左右手残差 0.012402 和 0.012411 米，预检无写入，历史及重开到 v8。这里验证目标和历史，未执行双指同时拖动 | 17.551 秒 |
+| 已有姿势轨 | Manny Mixamo 在 1 秒拖动 45 像素，Agent 从同一起点执行 adjustPose。局部及全身 IK 的 65 根骨骼位移、旋转最大差均为 0。检查 0 和 2 秒键、默认姿势、曲线、当前键 ID 和历史，重开到 v13 | 36.457 和 33.677 秒 |
+| 时间轴 | 单键、同轨双键、双轨四键、两对象三轨六键、双轨 66 键、曲线出入手柄。核对选中和未选键以及两端显示 | 27.632、20.342、23.083、20.675、27.019、23.465 秒 |
+| 路径 | 点移动 v8、对齐和自由切线 v16，比较另一侧手柄及重开结果 | 33.537 和 18.546 秒 |
+| 动画 | 步行动作衔接、5 fps 烘焙 51 帧共 68 通道、147 项修改分两片简化，重启后撤销重做到 v29。步行接跑步 200 ms、跑步接右转 175 ms 对照到 v19。平滑 0.5、时间指数 2、首尾闭合，检查草稿、区间外 7 秒键及历史到 v30 | 141.802、14.968、21.634 秒 |
+
+用关节世界坐标逐段求和得到手臂最大伸展距离。目标超出该范围 0.168955 米，实测与这个物理下限相差 0.003369 米。新增断言核对肩部固定、臂长不变及超出下限小于 1 厘米，复测局部与全身各 32.589、31.528 秒。
+
+定时姿势的局部 IK 向目标移动 0.212648 米，残差 0.172324 米。初次实验套用静态姿势的半距界限约 0.171 米时超出约 1.6 毫米。全身 IK 移动 0.281352 米，残差 0.091215 米。定时用例独立检查方向、目标距离改善、残差上限 0.18 和 0.10 米，另逐骨骼对照，误差阈值 1e-5。静态用例保留半距要求。残差记录求解结果与目标的距离，不作为两种模式间的差值。
+
+### 回归和问题复测
+
+- SDK 在 studio.7.5 上运行 Scene、Core、utils、saaz 共 337 套 2987 项和 8 个快照，浏览器 10 项通过。未出现 Jest 强制终止 Worker。复查后脊柱和烘焙覆盖的新增测试先失败 3 项，修复后在 studio.7.6 上运行 poseMode、collaboration、animationStrips 共 81 套 682 项通过。覆盖底层姿势键新增、替换、移动和删除均被拒绝，撤销及仅烘焙对象时允许编辑。保留 Three.js CJS 弃用提示及 WorkbenchViewport 既有的 import 类型规则警告。
+- Web 全量 211 文件 2105 项、Server 全量 122 文件 1390 项通过。5、20、50 MiB 模型测试依次用时 3.936、5.430、12.798 秒。Stage 全组 119 项、最终权威和真实骨架 20 项、Web Stage 与 SDK 归档 220 项通过。各轮含重复测试，不累加。
+- stage-runtime 5 项、script-core 443 项、agent-runtime 119 项、agent-service 30 项和 desktop 205 项通过。新增背压用例用真实 TCP 客户端暂停读取 16 MiB 响应，停止后释放写端。停止相关改动后复测 Server 路由 27 项、独立服务 29 项通过。
+- 桌面双会话先在独立进程复现第一场景未写入。修复后内嵌和独立模式均通过，去掉原测试的子进程跳过条件。桌面摄影棚和 Agent 合跑 27 项通过，1 项被导出通知遮挡。移开鼠标并等待通知消失后，原摄影棚两项均通过。最终制品双会话 2/2，未签名 macOS 应用的中文路径重启、令牌隔离、单实例和 Stage 路由 4/4。
+- 协议 3 共享、离线重连和协议 4 双人及 Agent 到 v12 通过。p41-consistency 覆盖建模与混合选区、1000 条原子事务、独立导入及用户撤销重做重开。
+- p41-capabilities 重开后点击整行曾误触 BoxCopy 的可见性开关，随后检查 AgentTwin 时仍读到上个对象的值。改为定位大纲行内的准确对象名，额外检查可见性按钮，保留原位置、关键帧和资源断言。重跑通过。应用级四个文件 12 项通过。动画组与多套浏览器和全量回归并行时，精修重放的聊天 POST 已返回 200，但 30 秒内未读完响应。保留原超时和断言，在负载降低后重跑全组通过。
+- Web 生产构建 53.17 秒，桌面及 SDK 生产构建通过。SDK、宿主七包和浏览器专项的 TypeScript 检查通过。Vite 大块、工作区循环依赖和旧依赖弃用提示保留。
+- Server、stage-runtime 和隔离安装消费者补齐 @types/three 0.187.0，离线锁文件生成与冻结安装通过。独立消费者只使用仓库归档和本机 pnpm 缓存，对照 Web、Server、stage-runtime、SDK 源仓库构建文件，Worker 和 WASM 摘要一致，WASM 编译通过。最终复查两包类型和制品 14 项通过。
+
+### 真实模型与桌面
+
+通过 Electron 实际启动系统与独立 Agent 子进程，在临时用户目录新建协议 4 场景。调用聊天 API，模型依次调用 inspect_camera_studio 和 edit_camera_studio_stage。按工具调用 ID 和场景 ID 核对成功输出。检查修订 1 的 LiveBox 为 box、位置 (1, 2, 3)，用户撤销回初始对象数据，重做到修订 3。经目录路由离开、刷新文档、重开同一场景核对修订和全部静态对象。最终通过，用时 35.840 秒，包含模型已缓存的提示词前缀。此项使用真实模型，覆盖场景检查及放置，其他手势重放用固定输入。
+
+外部 DeepSeek 请求返回 HTTP 402 Insufficient Balance。本机 Qwen3 8B Q4_K_M 使用已有权重，SHA-256 为 `a3de86cd1c132c822487ededd47a324c50491393e6565cd14bafa40d0b8e686f`。临时 llama.cpp b13525 仅监听回环地址，退出后清理运行目录。首次 40960 上下文不足，完整输入约 5 万 token。改用 65536 后冷启动经历首输出超时及重试。测试期间一次在 Web 构建中启动导致 404，一次强制刷新触发桌面离开保护，另有两次按按钮名称定位超时。最终通过应用目录路由正常离开，保留保存和重开断言。
+
+macOS 控制台只读查询仍为 `CGSSessionScreenIsLocked=Yes`、`loginwindow`。上次原生按键释放或失焦取消、持续 Command-Q、全屏窗口控件失败仍待解锁前台复核。未执行发行签名、Windows 和 Linux 系统验收。
+
+### 复跑
+
+沿用 studio.7.3 下列命令和临时目录。SDK 增量 Jest 范围为 `packages/workbench/src/scene/{poseMode,collaboration,animationStrips}`，宿主全量 Vitest 使用三个工作进程。浏览器分组和真实推理的追加命令如下。真实推理需要已构建的 Web 和桌面应用。将 MODEL 指向独立准备的本机权重，在另一个终端运行推理服务。外部提供商可省略本机服务和 DREAMLOOM_TEST_INFERENCE_URL，通过进程环境提供 DEEPSEEK_API_KEY，调用会产生服务费用。
+
+```sh
+pnpm install --offline --lockfile-only
+pnpm install --offline --frozen-lockfile
+node scripts/with-temp-dir.mjs node scripts/verify-stage-sdk.mjs ../theatre/packages/workbench/dist
+(cd packages/agent-runtime && node ../../scripts/with-temp-dir.mjs vitest run test/sse.test.ts)
+for group in pose rigs ik path timeline motion; do
+  node scripts/with-temp-dir.mjs node apps/server/node_modules/tsx/dist/cli.mjs --conditions=development apps/web/e2e/p41-gestures.mts "$group"
+done
+(cd apps/desktop && node ../../scripts/with-temp-dir.mjs @playwright/test test camera-studio.spec.ts camera-agent.spec.ts --output="$WORK/camera-final" --reporter=line)
+llama-server --model "$MODEL" --alias camera-test --host 127.0.0.1 --port 19468 --no-webui --jinja -np 1 -c 65536 --override-kv qwen3.context_length=int:65536 --rope-scaling yarn --rope-scale 2 --yarn-orig-ctx 32768 -ctk q8_0 -ctv q8_0 --temp 0 --reasoning off --no-warmup
+DREAMLOOM_TEST_INFERENCE_URL=http://127.0.0.1:19468/v1 node scripts/with-temp-dir.mjs node apps/server/node_modules/tsx/dist/cli.mjs --conditions=development apps/desktop/e2e/live-camera.mts
+```
+
 ## studio.7.3 验收
 
 本轮起点为 DreamLoom `b51d70bf` 和 DreamBird `ef93517a4`。环境为 macOS arm64、Node 24.15.0、pnpm 10.33.2。DreamBird `858cbf1d4` 对应 Workbench `2.10.0-rc.1-studio.7.3`，Core 延用 studio.6。数据、部署和回退见[实现报告](p4-1-implementation-report.md)。
@@ -573,7 +631,7 @@ node ../../scripts/with-temp-dir.mjs @playwright/test test camera-agent.spec.ts 
 | P4.1-E 批量事务 | 服务端 65/256/1000 条、委托 256 条、浏览器 65 项结构化及 65 步 Pipe、1000 条 HTTP 分片和重开 | 单修订和用户整体撤销重做通过 |
 | P4.1-F 混合元素选区拆分 | `p41BatchGeometry.test.ts` 覆盖七种元素组合、多对象、不连续与重叠、无效与过期拒绝、拓扑记录与变换保留、撤销重做与继续编辑；`p41-consistency.mts` 覆盖混合选区拆分 | 已完成；单机 UI 混合选区无独立浏览器 E2E |
 | P4.1-G 真实人物与动画 IK | `stage-real-rig.integration.test.ts` 使用内置真实 Manny、Quinn、Mixamo 骨骼 rig，覆盖 FK、局部/全身 IK、位置与旋转目标、镜像、指定时间姿势键、预设与自定义姿势、注册片段、混合层、分量曲线、多选关键帧事务、人机交替、并发与重启恢复；`p41RigAndIk.test.ts` 覆盖 rig 推导、缓存、空/稀疏姿势补齐、布尔 `limits` 与镜像历史；`p41-capabilities.mts` 覆盖真实浏览器内置 Manny Mixamo rig 稀疏自定义姿势后 Agent Pipe FK/IK 、实际步行动画混合并刷新持久化 | 协议 4 真实 rig 集成与浏览器稀疏姿势 FK/IK 已完成；studio.6.1 新增交互式骨骼操控器浏览器 E2E |
-| P4.1-H 权限并发与异常恢复 | `stage-protocol.integration.test.ts`、`stage-batch-transactions.test.ts`、`stage-blob-uploads.test.ts`、`stage-model-blobs.test.ts`、`stage-legacy-write-closure.test.ts`、`stage-library-routes.test.ts`、`stage-sharing.mts` 覆盖多人同/异对象、用户与 Agent、只读成员、授权过期与撤销、断线重连、丢失确认、服务端重启、重复请求、旧版本冲突、版本恢复回滚与旧协议写路径关闭 | 已完成；默认单机身份不能区分多个真实用户；真实模型对话与打包桌面 OS 验收未执行 |
+| P4.1-H 权限并发与异常恢复 | `stage-protocol.integration.test.ts`、`stage-batch-transactions.test.ts`、`stage-blob-uploads.test.ts`、`stage-model-blobs.test.ts`、`stage-legacy-write-closure.test.ts`、`stage-library-routes.test.ts`、`stage-sharing.mts` 覆盖多人同/异对象、用户与 Agent、只读成员、授权过期与撤销、断线重连、丢失确认、服务端重启、重复请求、旧版本冲突、版本恢复回滚与旧协议写路径关闭 | 已完成；默认单机身份不能区分多个真实用户。桌面本机真实推理及未签名 macOS 应用结果见 studio.7.6 |
 
 ## 未验收项与已知剩余问题
 
@@ -581,8 +639,8 @@ node ../../scripts/with-temp-dir.mjs @playwright/test test camera-agent.spec.ts 
 - 同一脚本未显式指定名称时，本地与协议 4 可能生成不同对象名。消费方应读取回执绑定。动态骨骼、动画绑定和不可逆世界变换下的重挂受领域校验限制。
 - 文件选择与转换由宿主完成。Agent 用授权摘要导入模型，无本地任意路径读取接口。如果宿主未提供目录信息，同名资源无法区分，导入会拒绝歧义项。浏览器验证了同标签页刷新、重选、补传，未做公网长时间丢包压测。
 - 环境为固定 RoomEnvironment。灯光支持内置 Key Light 与宿主注册属性。运动烘焙和匹配需要已有可采样轨道。
-- 四套内置骨架、非零时间 FK、路径切线、曲线手柄、跨轨道平移及步行动作匹配、烘焙和简化已逐项重放。多末端同时拖动、第三方骨架、不同动作组合和其他精修工具尚未逐项对照。
-- 已验收 macOS 本地构建的 Electron、后台 Chromium 和 MCP 工具。真实大模型对话、签名安装包及 Windows、Linux 的平台验收未执行。
+- 已对照四套内置骨架和两套文件导入骨架、非零时间 FK 与 IK、路径切线、曲线手柄、跨对象多轨平移、步行接跑步和跑步接右转、烘焙、简化、平滑、时间重映射与首尾闭合。双腕测试由鼠标逐个采集目标，再由 Agent 一次求解，未执行多指同时拖动。
+- 已验收 macOS 本地构建的 Electron、后台 Chromium 和 MCP 工具。桌面独立 Agent 与本机 Qwen3 对话通过，外部 DeepSeek 返回 402。签名安装包及 Windows、Linux 的平台验收未执行。
 - 任意合法 Geometry recipe 的最坏运行时间上界未以断言固定；当前通过受控语法、8192 字符、32 条语句、64 个组合 token、事务预算与 1000 条编辑 5 秒内测试限制资源使用。
 - SDK 隔离离线安装依赖已填充的 pnpm store 或一次联网补齐 peer 依赖，并在隔离目录显式声明匹配的 peer 版本；生产发布前需完成实际平台安装包与真实部署环境复核。
 
