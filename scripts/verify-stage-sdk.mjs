@@ -23,7 +23,7 @@ try {
     packages[id] = 'file:./' + basename(archive)
   }
   const dependencies = {
-    ...packages, react: '19.2.8', 'react-dom': '19.2.8', three: '0.187.0',
+    ...packages, react: '19.2.8', 'react-dom': '19.2.8', three: '0.187.0', '@types/three': '0.187.0',
     '@react-three/fiber': '9.8.2', '@types/react': '19.2.18', '@types/react-dom': '19.2.4',
   }
   await writeFile(join(cwd, 'package.json'), JSON.stringify({
@@ -40,6 +40,7 @@ try {
   }
   const dist = join(installed, '@dreamerbird/workbench/dist')
   const consumers = ['web', 'server'].map(app => join(root, 'apps', app, 'node_modules/@dreamerbird/workbench/dist'))
+  consumers.push(join(root, 'packages/stage-runtime/node_modules/@dreamerbird/workbench/dist'))
   if (process.argv[2]) consumers.push(resolve(process.argv[2]))
   const core = await readFile(join(installed, '@dreamerbird/core/dist/index.js'))
   assert.ok(core.length)

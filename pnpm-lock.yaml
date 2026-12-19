@@ -236,6 +236,9 @@ importers:
       '@types/better-sqlite3':
         specifier: ^7.6.0
         version: 7.6.13
+      '@types/three':
+        specifier: 0.187.0
+        version: 0.187.0
       drizzle-kit:
         specifier: ^0.31.0
         version: 0.31.10
@@ -630,6 +633,10 @@ importers:
       '@dreamerbird/workbench':
         specifier: file:../../vendor/dreamerbird/dreamerbird-workbench-2.10.0-rc.1-studio.7.6.tgz
         version: file:vendor/dreamerbird/dreamerbird-workbench-2.10.0-rc.1-studio.7.6.tgz(@dreamerbird/core@file:vendor/dreamerbird/dreamerbird-core-2.10.0-rc.1-studio.6.tgz)(@react-three/fiber@9.8.2(@types/react@19.2.18)(immer@9.0.6)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0))(@types/node@22.20.1)(@types/react@19.2.18)(@types/three@0.187.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0)
+    devDependencies:
+      '@types/three':
+        specifier: 0.187.0
+        version: 0.187.0
 
   packages/wrangler:
     dependencies:
