@@ -17,15 +17,25 @@ import { geometryId } from '@dreamerbird/workbench/collaboration'
 const chromePath = process.env.CHROMIUM_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const position = { x: 0, y: 0, z: 0 }
 const batchPosition = { x: 0, y: 0, z: 2 }
+const modelingDocument = JSON.stringify({
+  schema: 1, semantics: 'solid-v1', unit: 'm', up: 'Y', pivot: [0, 0, 0],
+  base: { id: 'box', kind: 'box', size: ['width', 'height', 'depth'].map(bind => ({ bind })), anchor: 'bottomCenter' },
+  modifiers: [], slots: [{ id: 'body', label: 'Body' }],
+})
 const byObject = {
   Placements: {
     list: JSON.stringify([
       { key: 'Box', position, primitive: 'box', uid: 'box' },
       { key: 'Batch', position: batchPosition, primitive: 'box', uid: 'batch' },
+      ...['Panel', 'Twin'].map((key, index) => ({
+        key, position: { ...position, x: -4 - index * 2 }, procedural: { schema: 1, uid: key, resourceId: 'panels' },
+      })),
     ]),
   },
   Box: { position },
   Batch: { position: batchPosition },
+  Panel: { modelingDocument },
+  Twin: { modelingDocument },
 }
 const state = {
   definitionVersion: '0.4.0',
@@ -162,6 +172,40 @@ try {
   console.log('P41 step: protocol 4 dual users ready')
   const pages = [alice, bob]
   await convergeBox(1, pages)
+  const bounds = (await canvas(bob).boundingBox())!
+  // X handle in the default perspective at the fixed 1600 × 900 viewport.
+  const tip = { x: bounds.x + bounds.width / 2 - 8, y: bounds.y + bounds.height * 0.622 }
+  await bob.mouse.move(tip.x, tip.y)
+  await bob.mouse.down()
+  await bob.mouse.move(tip.x + 64, tip.y, { steps: 10 })
+  await bob.mouse.up()
+  await expect.poll(async () => (await positionOf('box'))?.x).toBeGreaterThan(1.05)
+  const dragged = (await positionOf('box'))!
+  expect(dragged).toMatchObject({ y: 0, z: 0 })
+  async function checkDrag() {
+    await expect.poll(() => positionOf('box')).toEqual(dragged)
+    for (const page of pages) {
+      await sceneObject(page, 'Box').click()
+      await expect.poll(async () => Number(await xField(page).inputValue())).toBeCloseTo(dragged.x, 2)
+    }
+  }
+  async function checkHistory() {
+    await checkDrag()
+    await bob.getByRole('button', { name: '撤销我的操作' }).click()
+    await convergeBox(1, pages)
+    await bob.getByRole('button', { name: '重做我的操作' }).click()
+    await checkDrag()
+    await bob.getByRole('button', { name: '撤销我的操作' }).click()
+    await convergeBox(1, pages)
+  }
+  await checkHistory()
+  await expect.poll(() => announced, { timeout: 30_000 }).toBe(true)
+  await command({
+    type: 'editStage', expectedRevision: (await command({ type: 'inspect' })).revision,
+    operation: { type: 'transformModel', objectId: 'model:Box', transform: { position: dragged } },
+  })
+  await checkHistory()
+  console.log('P41 step: Gizmo drag, history and Agent replay converged', dragged)
 
   await move(bob, 'Box', 2)
   await convergeBox(2, pages)
@@ -194,6 +238,34 @@ try {
   for (const page of pages) await expect(sceneObject(page, 'AgentBlock')).toBeVisible({ timeout: 30_000 })
   expect((await placements()).some(entry => entry.key === 'AgentBlock')).toBe(true)
   console.log('P41 step: Agent Pipe object created')
+
+  const panel = (name = 'Panel') => command({ type: 'inspectModel', objectId: 'model:' + name, topology: true })
+  const geometry = (action: string, model: { revision: number; inputHash: string }, error?: string) =>
+    command({
+      type: 'editStage', expectedRevision: model.revision,
+      operation: { type: 'editGeometry', objectId: 'model:Panel', expectedInputHash: model.inputHash, action },
+    }, error)
+  const original = await panel()
+  expect(original.geometryActions).toContain('makeIndependent')
+  await geometry('makeIndependent', original)
+  const independent = await panel()
+  expect(independent.geometryActions).not.toContain('makeIndependent')
+  expect(independent.geometryActions).toContain('convertTopology')
+  await geometry('restoreTopology', independent, 'INVALID_STAGE_EDIT')
+  expect((await panel()).revision).toBe(independent.revision)
+  const converted = await geometry('convertTopology', independent)
+  const editable = await panel()
+  expect(editable.geometryActions).toContain('restoreTopology')
+  expect(editable.inputHash).toBe(converted.operation.inputHash)
+  expect(editable.inputHash).not.toBe(original.inputHash)
+  expect((await panel('Twin')).inputHash).toBe(original.inputHash)
+  await bob.getByRole('button', { name: '撤销我的操作' }).click()
+  await expect.poll(async () => (await panel()).inputHash).toBe(original.inputHash)
+  await bob.getByRole('button', { name: '重做我的操作' }).click()
+  await expect.poll(async () => (await panel()).inputHash).toBe(editable.inputHash)
+  await geometry('restoreTopology', await panel())
+  expect(await panel()).toMatchObject({ inputHash: original.inputHash, topology: original.topology })
+  console.log('P41 step: independent geometry, conversion, undo, redo and source restoration')
 
   const recipe = `result = mesh()
     | vertex("a",0,0,0) | vertex("b",2,0,0)
