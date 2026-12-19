@@ -134,10 +134,10 @@ export async function runGestures(...checks: ((harness: GestureHarness) => Promi
         }
       }
       await sync(await revision())
-      async function change(action: () => Promise<void>) {
+      async function change(action: () => Promise<void>, timeout = 12_000) {
         const before = await revision()
         await action()
-        await expect.poll(revision, { timeout: 12_000 }).toBe(before + 1)
+        await expect.poll(revision, { timeout }).toBe(before + 1)
         await sync(before + 1)
       }
       await check({
@@ -151,8 +151,8 @@ export async function runGestures(...checks: ((harness: GestureHarness) => Promi
           await sync(result.revision)
           return result
         },
-        undo: () => change(() => page.getByRole('button', { name: '撤销我的操作' }).click()),
-        redo: () => change(() => page.getByRole('button', { name: '重做我的操作' }).click()),
+        undo: timeout => change(() => page.getByRole('button', { name: '撤销我的操作' }).click(), timeout),
+        redo: timeout => change(() => page.getByRole('button', { name: '重做我的操作' }).click(), timeout),
         reopen: async () => {
           editorId = undefined
           const version = await revision()
@@ -186,9 +186,9 @@ export interface GestureHarness {
   edit(operation: object): Promise<any>
   finish(): Promise<void>
   read(): Promise<any>
-  undo(): Promise<void>
-  redo(): Promise<void>
+  undo(timeout?: number): Promise<void>
+  redo(timeout?: number): Promise<void>
   reopen(): Promise<void>
   drag(from: Point, to: Point): Promise<void>
-  commitStudio(action: () => Promise<void>): Promise<void>
+  commitStudio(action: () => Promise<void>, timeout?: number): Promise<void>
 }
