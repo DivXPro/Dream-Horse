@@ -2,7 +2,9 @@ import type { SQL } from 'drizzle-orm'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import {
-  decodeImportRequest, encodeGeometryReply, geometryMime, importMime, sharedCapabilities,
+  decodeImportRequest, encodeGeometryReply, geometryMime, importMime,
+  maxTransactionChunkBytes, maxTransactionChunkEdits, maxTransactionChunks,
+  maxTransactionEdits, sharedCapabilities,
   type SharedRequest,
 } from '@dreamerbird/workbench/collaboration'
 import { createStageManager, StageError } from '../stage/authority/manager.js'
@@ -16,13 +18,31 @@ const emptyBody = z.object({}).strict().optional()
 const session = z.string().min(1).max(128)
 const sessionBody = z.object({ resume: session.optional() }).strict().optional()
 const delegationBody = z.object({
-  operations: z.array(z.string().refine(name => Object.hasOwn(sharedCapabilities, name))).min(1).max(64),
+  operations: z.array(z.string().refine(name => Object.hasOwn(sharedCapabilities, name))).min(1).max(1024),
   resources: z.array(z.string().regex(/\S/).max(256)).min(1).max(256),
-  maxEdits: z.number().int().min(1).max(64),
+  maxEdits: z.number().int().min(1).max(maxTransactionEdits),
   ttlMs: z.number().int().min(1_000).max(300_000),
 }).strict()
 const edit = z.object({
-  uid: z.string(), source: z.string(), upload: z.instanceof(Uint8Array).optional(),
+  uid: z.string(),
+  source: z.string(),
+  upload: z.instanceof(Uint8Array).optional(),
+  blobId: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+}).strict()
+const transactionId = z.string().regex(/^[A-Za-z0-9_-]{8,96}$/)
+const transactionBegin = z.object({
+  id: transactionId,
+  totalEdits: z.number().int().min(1).max(maxTransactionEdits),
+  totalChunks: z.number().int().min(1).max(maxTransactionChunks),
+  digest: z.string().regex(/^[a-f0-9]{64}$/),
+}).strict()
+const transactionChunk = z.object({
+  digest: z.string().regex(/^[a-f0-9]{64}$/),
+  edits: z.array(z.object({
+    uid: z.string().min(1).max(256),
+    source: z.string().min(1).max(maxTransactionChunkBytes),
+    blobId: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  }).strict()).min(1).max(maxTransactionChunkEdits),
 }).strict()
 const intent = z.union([
   z.object({ kind: z.literal('edit'), edits: z.array(edit) }).strict(),
@@ -54,7 +74,18 @@ const envelope = z.object({
 function parseEnvelope(request: FastifyRequest) {
   const header = request.headers['x-scene-client']
   try {
-    const body = Buffer.isBuffer(request.body) ? decodeImportRequest(request.body) : request.body
+    let body: unknown = Buffer.isBuffer(request.body) ? decodeImportRequest(request.body) : request.body
+    let staged: string | undefined
+    if (body && typeof body === 'object' && 'request' in body) {
+      const rawRequest = (body as { request?: unknown }).request
+      if (rawRequest && typeof rawRequest === 'object' && 'staged' in rawRequest) {
+        const value = (rawRequest as { staged?: unknown }).staged
+        if (typeof value !== 'string' || !transactionId.safeParse(value).success) return
+        staged = value
+        const { staged: _staged, ...rest } = rawRequest as Record<string, unknown>
+        body = { ...body, request: rest }
+      }
+    }
     const parsed = envelope.safeParse(body)
     if (!parsed.success) return
     const { sessionId, geometry, request: command } = parsed.data
@@ -63,7 +94,7 @@ function parseEnvelope(request: FastifyRequest) {
     if (!id.success || (geometry && command.kind !== 'snapshot')) return
     if (command.kind === 'snapshot') command.binary = geometry !== undefined
     // Optional fields present on the wire cannot be undefined in JSON.
-    return { sessionId: id.data, geometry, command: command as SharedRequest }
+    return { sessionId: id.data, geometry, command: command as SharedRequest, staged }
   } catch {
     return
   }
@@ -80,7 +111,7 @@ export function stageProtocolRoutes(
 ) {
   const manager = createStageManager(app.db, ({ dramaId, id, revision }) => {
     app.stageEvents.publish({ type: 'stage.scene.changed', dramaId, sceneId: id, revision })
-  })
+  }, app.storage)
   app.addContentTypeParser(importMime, { parseAs: 'buffer' }, (_request, body, done) => done(null, body))
 
   type Action = 'sessions' | 'protocol' | 'preflight' | 'activate' | 'versions' | 'restore' | 'rollback'
@@ -102,11 +133,14 @@ export function stageProtocolRoutes(
         if (action === 'protocol') {
           const input = parseEnvelope(request)
           if (!input) return reject(reply, 400, 'BAD_REQUEST', 'invalid collaboration request')
-          const { sessionId, command, geometry } = input
+          const { sessionId, command, geometry, staged } = input
           if (!canEdit && !viewerKinds.has(command.kind)) {
             return reject(reply, 403, 'DRAMA_WRITE_FORBIDDEN', 'drama editor role is required')
           }
-          const result = await manager.protocol(scene, userId, canEdit, sessionId, command, canEdit ? auth : undefined)
+          const result = await manager.protocol(
+            scene, userId, canEdit, sessionId, command,
+            canEdit ? auth : undefined, staged,
+          )
           if (geometry && result.ok) {
             const frame = encodeGeometryReply(result, geometry)
             if (frame) return reply.type(geometryMime).send(Buffer.from(frame))
@@ -153,12 +187,71 @@ export function stageProtocolRoutes(
     }
   }
 
+  function transactionHandle(action: 'begin' | 'chunk' | 'status' | 'cancel') {
+    return async (request: FastifyRequest, reply: FastifyReply) => {
+      reply.header('Cache-Control', 'no-store')
+      const { dramaId, userId, principal, role } = requireTenant(request)
+      const { sceneId } = request.params as { sceneId: string }
+      if (principal.actorType !== 'user' || app.principalDelegation.getStore() || dramaId === 'global') {
+        return reject(reply, 403, 'FORBIDDEN', 'scene membership is required')
+      }
+      if (role === 'viewer') {
+        return reject(reply, 403, 'DRAMA_WRITE_FORBIDDEN', 'drama editor role is required')
+      }
+      const header = request.headers['x-scene-client']
+      const parsedSession = session.safeParse(
+        Array.isArray(header) ? header[0] : header,
+      )
+      if (!parsedSession.success)
+        return reject(reply, 400, 'BAD_REQUEST', 'invalid scene session header')
+      const scene = await readScene(dramaId, sceneId)
+      if (!scene) return reject(reply, 404, 'NOT_FOUND', 'scene not found')
+      try {
+        if (action === 'begin') {
+          const body = transactionBegin.safeParse(request.body)
+          if (!body.success)
+            return reject(reply, 400, 'BAD_REQUEST', 'invalid transaction manifest')
+          return await manager.stageBegin(scene, userId, parsedSession.data, body.data)
+        }
+        const { id } = request.params as { id: string }
+        if (!transactionId.safeParse(id).success)
+          return reject(reply, 400, 'BAD_REQUEST', 'invalid transaction id')
+        if (action === 'status')
+          return manager.stageStatus(scene, userId, parsedSession.data, id)
+        if (action === 'cancel')
+          return manager.stageCancel(scene, userId, parsedSession.data, id)
+        const { index: rawIndex } = request.params as { index: string }
+        const index = Number(rawIndex)
+        if (!Number.isSafeInteger(index) || index < 0)
+          return reject(reply, 400, 'BAD_REQUEST', 'invalid chunk index')
+        const body = transactionChunk.safeParse(request.body)
+        if (!body.success)
+          return reject(reply, 400, 'BAD_REQUEST', 'invalid transaction chunk')
+        return manager.stageChunk(
+          scene, userId, parsedSession.data, id, index, body.data,
+        )
+      } catch (error) {
+        if (error instanceof StageError)
+          return reject(reply, error.statusCode, 'STAGE_AUTHORITY', error.message)
+        throw error
+      }
+    }
+  }
+
   app.get(`${stageSceneRoute}/capabilities`, handle('capabilities'))
   app.get(`${stageSceneRoute}/assets/health`, handle('health'))
   app.post(`${stageSceneRoute}/delegations`, handle('delegate'))
   app.delete(`${stageSceneRoute}/delegations/:id`, handle('revoke'))
   app.post(stageSessionRoute, handle('sessions'))
   app.post(stageProtocolRoute, { bodyLimit: 8 * 1024 * 1024 }, handle('protocol'))
+  app.post(`${stageSceneRoute}/transactions`, { bodyLimit: 16 * 1024 }, transactionHandle('begin'))
+  app.put(
+    `${stageSceneRoute}/transactions/:id/chunks/:index`,
+    { bodyLimit: maxTransactionChunkBytes + 256 * 1024 },
+    transactionHandle('chunk'),
+  )
+  app.get(`${stageSceneRoute}/transactions/:id`, transactionHandle('status'))
+  app.delete(`${stageSceneRoute}/transactions/:id`, transactionHandle('cancel'))
   app.post(`${stageSceneRoute}/preflight`, handle('preflight'))
   app.post(`${stageSceneRoute}/activate`, handle('activate'))
   app.get(`${stageSceneRoute}/versions`, handle('versions'))

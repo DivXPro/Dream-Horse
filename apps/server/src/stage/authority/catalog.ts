@@ -5,6 +5,7 @@ import type { Db } from '../../db/index.js'
 import { scene3dBlobGrants, scene3dBlobs, scene3dLibraryEntries, scene3dScenes } from '../../db/schema.js'
 import { stageCloneVisible } from '../blobs.js'
 import type { SceneRow } from './store.js'
+import { builtinRigBones, builtinRigs } from './builtinRigs.js'
 
 /** Build the authority's catalog from host-visible rows, never from a client edit. */
 export async function loadCatalog(db: Db, scene: SceneRow) {
@@ -29,6 +30,8 @@ export async function loadCatalog(db: Db, scene: SceneRow) {
   const textures = new Set(existingBlobs)
   const models = new Set<string>()
   const modelRigs = new Map<string, string>()
+  const rigs = new Map(builtinRigs)
+  const rigBones = new Map<string, Set<string>>()
   const clips = new Map<string, { rig: string; durationMs: number }>()
   const gestures = new Map<string, { name: string; rig: string; bones: Record<string, { rotation?: [number, number, number, number]; position?: [number, number, number] }> }>()
   for (const row of entries) {
@@ -50,8 +53,19 @@ export async function loadCatalog(db: Db, scene: SceneRow) {
     ['dreamhorse-mannequin-quinn-mixamo', 'rig-16a71e249f45355b'],
     ['dreamhorse-mannequin-manny', 'rig-79f898d7e6778970'],
     ['dreamhorse-mannequin-quinn', 'rig-79f898d7e6778970'],
-  ]) { models.add(id!); modelRigs.set(id!, rig!) }
-  const context: SharedDomainContext = { models, textures, animationCatalog: { modelRigs, clips, gestures } }
+  ]) {
+    models.add(id!)
+    modelRigs.set(id!, rig!)
+    const bones = builtinRigBones.get(id!)
+    if (bones) {
+      rigBones.set(rig!, new Set(bones))
+    }
+  }
+  const context: SharedDomainContext = {
+    models,
+    textures,
+    animationCatalog: { modelRigs, rigBones, rigs, clips, gestures },
+  }
   const available = new Set(entries.map(({ id }) => id))
   const candidates = [...new Set([...available, ...scene.libraryEntryIdsJson])]
   return {
@@ -61,8 +75,14 @@ export async function loadCatalog(db: Db, scene: SceneRow) {
       // JSON-encoded placement and animation documents are common in stage state.
       const unknownEntries = new Set<string>()
       const unknownBlobs = new Set<string>()
+      const externalBlobs = new Set<string>()
       const visit = (value: unknown, key = ''): void => {
         if (typeof value === 'string') {
+          if (/^blob:[a-f0-9]{64}$/.test(value)) {
+            const blobId = value.slice(5)
+            externalBlobs.add(blobId)
+            if (!textures.has(blobId)) unknownBlobs.add(blobId)
+          }
           if (/^stageasset_[a-zA-Z0-9_-]+$/.test(value) && !available.has(value)) unknownEntries.add(value)
           if (/^(?:textureId|mapBlobId|normalMapBlobId|roughnessMapBlobId|metalnessMapBlobId|emissiveMapBlobId)$/.test(key) &&
               /^[a-f0-9]{64}$/.test(value) && !textures.has(value)) unknownBlobs.add(value)
@@ -76,7 +96,10 @@ export async function loadCatalog(db: Db, scene: SceneRow) {
       if (unknownEntries.size || unknownBlobs.size) throw new Error('Scene references an unavailable asset')
       const entryIds = [...collectStageLibraryReferences(state, candidates)]
       if (entryIds.some(id => !available.has(id))) throw new Error('Scene references an unavailable library entry')
-      const blobIds = [...collectStageLibraryReferences(state, [...new Set([...textures, ...scene.blobRefsJson.map(({ blobId }) => blobId)])])]
+      const blobIds = [...new Set([
+        ...collectStageLibraryReferences(state, [...new Set([...textures, ...scene.blobRefsJson.map(({ blobId }) => blobId)])]),
+        ...externalBlobs,
+      ])]
       if (blobIds.some(id => !textures.has(id))) throw new Error('Scene references an unavailable blob')
       return { entryIds, blobIds }
     },

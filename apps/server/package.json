@@ -33,6 +33,7 @@
     "zod": "^3.24.0",
     "@dreamerbird/workbench": "2.10.0-rc.1",
     "@dreamerbird/core": "2.10.0-rc.1",
+    "@dreamerbird/threeik": "0.4.0",
     "@dreamloom/stage-runtime": "workspace:*"
   },
   "devDependencies": {

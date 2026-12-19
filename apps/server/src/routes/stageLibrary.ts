@@ -13,6 +13,16 @@ import {
   scene3dWriteOperations,
 } from '../db/schema.js'
 import { LOCAL_USER_ID } from '../identity.js'
+import { requireTenant } from '../tenancy.js'
+import {
+  cancelStageUpload,
+  completeStageUpload,
+  createStageUpload,
+  maxStageUploadChunkBytes,
+  putStageUploadChunk,
+  stageUploadStatus,
+  StageUploadError,
+} from '../stage/blobUploads.js'
 import {
   listAuthoritativeStageBlobIds,
   listVisibleStageBlobIds,
@@ -89,6 +99,106 @@ function publishingError(
 export function stageLibraryRoutes(app: FastifyInstance, { registry }: { registry: StagePackRegistry }) {
   const db = app.db
   const storage = app.storage
+  app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer' }, (_request, body, done) => {
+    done(null, body)
+  })
+
+  function uploadOwner(request: Parameters<typeof requireTenant>[0]) {
+    const tenant = requireTenant(request)
+    return { dramaId: tenant.dramaId, userId: tenant.userId }
+  }
+
+  function uploadError(reply: FastifyReply, error: unknown) {
+    if (!(error instanceof StageUploadError)) throw error
+    return reply.code(error.statusCode).send({
+      error: { code: error.code, message: error.message, ...(error.details ?? {}) },
+    })
+  }
+
+  app.post('/api/dramas/:dramaId/stage-library/uploads', { bodyLimit: 16 * 1024 }, async (request, reply) => {
+    const body = request.body
+    if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+      return badRequest(reply, 'upload manifest must be an object', 'INVALID_UPLOAD')
+    }
+    const { sizeBytes, sha256, mimeType, chunkSize } = body as Record<string, unknown>
+    if (
+      typeof sizeBytes !== 'number' ||
+      typeof sha256 !== 'string' ||
+      typeof mimeType !== 'string' ||
+      (chunkSize !== undefined && typeof chunkSize !== 'number')
+    ) {
+      return badRequest(reply, 'upload manifest is incomplete', 'INVALID_UPLOAD')
+    }
+    try {
+      return reply.code(201).send(await createStageUpload(
+        { storage },
+        {
+          ...uploadOwner(request),
+          sizeBytes,
+          sha256,
+          mimeType,
+          ...(chunkSize !== undefined ? { chunkSize } : {}),
+        },
+      ))
+    } catch (error) {
+      return uploadError(reply, error)
+    }
+  })
+
+  app.get('/api/dramas/:dramaId/stage-library/uploads/:uploadId', async (request, reply) => {
+    const { uploadId } = request.params as { uploadId: string }
+    try {
+      return await stageUploadStatus({ storage }, {...uploadOwner(request), uploadId})
+    } catch (error) {
+      return uploadError(reply, error)
+    }
+  })
+
+  app.put(
+    '/api/dramas/:dramaId/stage-library/uploads/:uploadId/chunks/:index',
+    { bodyLimit: maxStageUploadChunkBytes + 64 * 1024 },
+    async (request, reply) => {
+      const { uploadId, index } = request.params as { uploadId: string; index: string }
+      if (!Buffer.isBuffer(request.body)) {
+        return badRequest(reply, 'chunk body must be a binary buffer', 'INVALID_CHUNK')
+      }
+      const header = request.headers['x-chunk-sha256']
+      const sha256 = Array.isArray(header) ? header[0] : header
+      try {
+        return await putStageUploadChunk(
+          { storage },
+          {
+            ...uploadOwner(request),
+            uploadId,
+            index: Number(index),
+            data: request.body,
+            ...(sha256 !== undefined ? { sha256 } : {}),
+          },
+        )
+      } catch (error) {
+        return uploadError(reply, error)
+      }
+    },
+  )
+
+  app.post('/api/dramas/:dramaId/stage-library/uploads/:uploadId/complete', async (request, reply) => {
+    const { uploadId } = request.params as { uploadId: string }
+    try {
+      return await completeStageUpload({ db, storage }, {...uploadOwner(request), uploadId})
+    } catch (error) {
+      return uploadError(reply, error)
+    }
+  })
+
+  app.delete('/api/dramas/:dramaId/stage-library/uploads/:uploadId', async (request, reply) => {
+    const { uploadId } = request.params as { uploadId: string }
+    try {
+      await cancelStageUpload({ storage }, {...uploadOwner(request), uploadId})
+      return reply.code(204).send()
+    } catch (error) {
+      return uploadError(reply, error)
+    }
+  })
 
   app.post('/api/dramas/:dramaId/stage-library/entries/:entryId/publish', async (request, reply) => {
     const { dramaId, entryId } = request.params as { dramaId: string; entryId: string }
