@@ -39,11 +39,16 @@ try {
     assert.ok((await realpath(join(installed, id))).startsWith(installed + sep), id)
   }
   const dist = join(installed, '@dreamerbird/workbench/dist')
+  const core = await readFile(join(installed, '@dreamerbird/core/dist/index.js'))
+  assert.ok(core.length)
+  console.log('core/dist/index.js', createHash('sha256').update(core).digest('hex'))
   const sdk = await import(pathToFileURL(join(dist, 'collaboration.mjs')).href)
   assert.equal(typeof sdk.createSharedAuthority, 'function')
   for (const file of [
     'collaboration.mjs', 'scene/modeling/kernel.wasm', 'scene/modeling/modeling.worker.js',
     'scene/uniformScalePlane.js', 'scene/assetLibrary/gltfResourceSet.js',
+    'scene/collaboration/domainIK.js', 'scene/poseMode/PoseModeRig.js',
+    'scene/poseMode/fullbodyControls.js', 'scene/TopToolbar.js',
   ]) {
     const data = await readFile(join(dist, file))
     assert.ok(data.length, file)
