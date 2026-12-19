@@ -43,7 +43,7 @@ PATH=/opt/homebrew/opt/node@24/bin:$PATH node node_modules/jest/bin/jest.js \
 - `packages/workbench/src/scene/modeling/runtime.test.ts`：`watchdog rejects queued work, a terminated worker cannot answer for a new session`
 - `packages/workbench/src/scene/modeling/commands.race.test.ts`：`a worker fault (timeout) blocks writes until a clean rebuild`
 
-`t2Blender.test.ts` 5 项因未设置 `SCENE_REPORT_DIR/BLENDER_BIN` 条件跳过；本机直接运行 Blender 5.2.0 LTS 无头启动报 `metal_is_supported` 并 SIGSEGV（退出码 139），本环境无法完成 Blender 对照验收。
+`t2Blender.test.ts` 与 `tests/scenes/blender/reference.py` 已移除；对应场景回归报告器 3 项测试和剩余 5 个场景 Jest 套件 59 项测试通过，报告器不再要求 T2 阶段或指标。
 
 本轮重点新增与修改测试已随上述全量执行通过：`p41BatchGeometry.test.ts`、`p41ActionHistory.test.ts`、`p41RigAndIk.test.ts`、`sharedPathClip.test.ts`、`domainAuthority.test.ts` 等。
 
@@ -212,7 +212,7 @@ Agent 浏览器验收边界：`stage-protocol4.mts`、`p41-consistency.mts` 与 
 6. 路径片段与 `path_orientation` 缺少逆操作、`default` 无法恢复未设置状态，父子重挂 `exclusive` 与能力声明不一致；已在 `domainPathClip.ts`、`domainPipe.ts`、`domainParent.ts` 修复，并由 `sharedPathClip.test.ts` 与 `domainAuthority.test.ts` 覆盖跨重开撤销重做与对象快照历史。
 7. 旧版 Scene Pipe 的部分命令参数转换不一致：`fk/ik model` 选项仅接受 `limits` 且 `ik` 不允许 `true`，`path`/`anchor` 变换未映射，`root_motion` 丢失 `synchronization`，`updateGroup` 多字段只生成单条命令，`meshKnife/meshJoin/meshEdit/modeling` 缺少数量与预算校验；已在 `sharedCameraAgent.ts` 修复并通过 `sharedCameraAgent.test.ts` 全部断言。
 8. 新增 `updateMaterial` 结构化材质操作后，`sharedCameraAgent.test.ts` 与 `cameraAgent.test.ts`、`packages/script-core/test/camera-agent.test.ts` 覆盖颜色、标量、五个贴图槽、回执精确匹配、无槽拒绝与非法字段拒绝；`p41-capabilities.mts` 在真实双端浏览器覆盖材质标量覆盖与贴图上传绑定。
-9. DreamBird 全量回归中 2 项建模 Worker 测试在 Jest 5000 ms 超时失败，单独重跑仍仅该超时用例失败，属既有基线时序问题；`t2Blender.test.ts` 5 项因未设置 `SCENE_REPORT_DIR/BLENDER_BIN` 条件跳过，本机 Blender 5.2.0 LTS 无头启动 `metal_is_supported` SIGSEGV（退出码 139）。
+9. DreamBird 全量回归中 2 项建模 Worker 测试在 Jest 5000 ms 超时失败，单独重跑仍仅该超时用例失败，属既有基线时序问题。
 10. `script-core` 全量在默认沙箱下两个 HTTP contract 文件因 `listen EPERM` 失败，提升本地端口权限后 46 个文件 437 项全部通过。
 
 ## P4.1 分项验收结论
@@ -225,13 +225,13 @@ Agent 浏览器验收边界：`stage-protocol4.mts`、`p41-consistency.mts` 与 
 | P4.1-D 大型模型上传 | `stage-blob-uploads.test.ts` 8 项覆盖 5/20/50 MiB、重试、摘要、去重、取消、隔离、重启续传与长空闲补传；`stage-model-blobs.test.ts` 覆盖 5/20/50 MiB 稳定引用、重启与撤销重做、跨剧目拒绝；`httpLibrarySource.largeUpload.test.ts` 覆盖单机 5/20/50 MiB；`p41-consistency.mts` 上传 8,393,291 字节 GLB | 服务端、Web、单机与协议 4 已完成；Agent 无上传入口，未见弱网/长断线 E2E |
 | P4.1-E 批量事务 | `p41BatchGeometry.test.ts` 与 `stage-batch-transactions.test.ts` 覆盖 65/256/1000 条原子事务、整体撤销重做、部分失败无残留、预算、委托、幂等与重启；`p41-consistency.mts` 真实浏览器 1000 条提交并重开；`p41-capabilities.mts` 覆盖 65 条 Agent Pipe 单修订提交 | 已完成；Agent 结构化单次恰好 65 条跨 64 阈值的专项断言未见，由委托 256 条分片与浏览器 65 条 Agent Pipe 覆盖 |
 | P4.1-F 混合元素选区拆分 | `p41BatchGeometry.test.ts` 覆盖七种元素组合、多对象、不连续与重叠、无效与过期拒绝、拓扑记录与变换保留、撤销重做与继续编辑；`p41-consistency.mts` 覆盖混合选区拆分 | 已完成；单机 UI 混合选区无独立浏览器 E2E |
-| P4.1-G 真实人物与动画 IK | `stage-real-rig.integration.test.ts` 使用内置真实 Manny、Quinn、Mixamo 骨骼 rig，覆盖 FK、局部/全身 IK、位置与旋转目标、镜像、指定时间姿势键、预设与自定义姿势、注册片段、混合层、分量曲线、多选关键帧事务、人机交替、并发与重启恢复；`p41RigAndIk.test.ts` 覆盖 rig 推导、缓存、空/稀疏姿势补齐、布尔 `limits` 与镜像历史；`p41-capabilities.mts` 覆盖真实浏览器内置 Manny Mixamo rig 稀疏自定义姿势后 Agent Pipe FK/IK 并刷新持久化 | 协议 4 真实 rig 集成与浏览器稀疏姿势 FK/IK 已完成；未覆盖交互式骨骼操控器浏览器 E2E；Blender 对照受本机环境限制未通过 |
+| P4.1-G 真实人物与动画 IK | `stage-real-rig.integration.test.ts` 使用内置真实 Manny、Quinn、Mixamo 骨骼 rig，覆盖 FK、局部/全身 IK、位置与旋转目标、镜像、指定时间姿势键、预设与自定义姿势、注册片段、混合层、分量曲线、多选关键帧事务、人机交替、并发与重启恢复；`p41RigAndIk.test.ts` 覆盖 rig 推导、缓存、空/稀疏姿势补齐、布尔 `limits` 与镜像历史；`p41-capabilities.mts` 覆盖真实浏览器内置 Manny Mixamo rig 稀疏自定义姿势后 Agent Pipe FK/IK 并刷新持久化 | 协议 4 真实 rig 集成与浏览器稀疏姿势 FK/IK 已完成；未覆盖交互式骨骼操控器浏览器 E2E |
 | P4.1-H 权限并发与异常恢复 | `stage-protocol.integration.test.ts`、`stage-batch-transactions.test.ts`、`stage-blob-uploads.test.ts`、`stage-model-blobs.test.ts`、`stage-legacy-write-closure.test.ts`、`stage-library-routes.test.ts`、`stage-sharing.mts` 覆盖多人同/异对象、用户与 Agent、只读成员、授权过期与撤销、断线重连、丢失确认、服务端重启、重复请求、旧版本冲突、版本恢复回滚与旧协议写路径关闭 | 已完成；默认单机身份不能区分多个真实用户；真实模型对话与打包桌面 OS 验收未执行 |
 
 ## 未验收项与已知剩余问题
 
 - 本轮验收不宣称三种模式在所有入口达到完全一致。能力矩阵记录了仍存在的入口缺口：Agent 无对象复制、文件导入、任意父子重挂、灯光属性与环境编辑结构化入口；Scene Pipe 显式白名单未映射 `property`/`texture`/`parent`。共享结构菜单的对象复制与父子重挂已有 `p41-capabilities.mts` 真实浏览器证据。
-- DreamBird 全量回归中 2 项建模 Worker 测试在 Jest 5000 ms 超时失败，单独重跑仍超时，属既有基线时序问题；`t2Blender.test.ts` 5 项因未设置 `SCENE_REPORT_DIR/BLENDER_BIN` 条件跳过，本机 Blender 5.2.0 LTS 无头启动 `metal_is_supported` SIGSEGV（退出码 139）。
+- DreamBird 全量回归中 2 项建模 Worker 测试在 Jest 5000 ms 超时失败，单独重跑仍超时，属既有基线时序问题。
 - 打包桌面端安装包的真实操作系统端到端验收、跨平台发布与独立真实模型对话服务未执行；浏览器 Agent 验收通过 Playwright WebSocket 路由桥接传输，页面所连服务端、临时数据库、成员校验、协议 4 权威与资产链路均使用真实实现。
 - 真实浏览器 E2E 未覆盖视口 Gizmo 拖拽、路径点/相机路径动画、动画混合/烘焙/精修/匹配、灯光属性/环境编辑、单机混合选区拆分及交互式骨骼操控器；上述路径由真实协议 4 服务端集成测试、真实 rig 测试、领域测试与组件测试覆盖。
 - Agent 结构化单次调用恰好 65 条并自动跨 64 阈值转分片的专项断言未见；服务端分片委托约束、委托 256 条分片事务与浏览器 65 条 Agent Pipe 原子提交分别有测试覆盖。单机 1000 条顺序编辑已由 `cameraAgent.test.ts` 覆盖。

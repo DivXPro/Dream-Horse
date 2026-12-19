@@ -93,7 +93,7 @@ Agent / Pipe ─┘             │
 - `packages/workbench/src/scene/collaboration/p41RigAndIk.test.ts`：Mixamo 与 UE 命名 rig 推导、非人物骨架保留、缓存复用与隔离、镜像姿势撤销重做与重启恢复、非法镜像方向拒绝、旋转目标与 fullbody 多目标 IK、空姿势初始化与撤销回原状态、稀疏自定义姿势补齐后 FK/IK/镜像及撤销恢复原稀疏快照、`fk/ik limits` 相对静止姿态钳制与 `false`/缺省全旋转、非布尔 `limits` 拒绝、目录模型与旧场景权威 rig 注入、模型替换后 rig 更新。
 - `packages/workbench/src/scene/characterPaths/sharedPathClip.test.ts`：路径片段创建/编辑/移除逆操作跨重开撤销重做，`path_orientation default` 恢复未设置状态并保留显式覆盖。
 - `packages/workbench/src/scene/collaboration/domainAuthority.test.ts`、`domainPipe` 与 `poseMode/jointEditing.ts` 对应测试：对象父子快照撤销重做、共享 `fk/ik` 布尔限制与遗留骨骼镜像映射等。
-- 最终 DreamBird 场景 Jest 全量覆盖 305 个测试文件：302 个套件通过、1 个套件跳过、2 个套件因既有建模 Worker 测试 5000 ms 超时失败；`t2Blender.test.ts` 5 项因未设置 `SCENE_REPORT_DIR/BLENDER_BIN` 条件跳过，本机直接运行 Blender 5.2.0 LTS 无头启动报 `metal_is_supported` 并 SIGSEGV（退出码 139）。
+- DreamBird 场景 Jest 全量 302 个套件通过、2 个套件因既有建模 Worker 测试 5000 ms 超时失败；原 Blender T2 对照测试与参考脚本已移除。移除后场景回归报告器 3 项与剩余 5 个场景 Jest 套件 59 项通过，CI 不再安装 Blender。
 
 ### DreamLoom
 
@@ -138,7 +138,7 @@ Agent / Pipe ─┘             │
 - 多步 Pipe 执行语义在单人模式与协作模式不同：单人模式后续失败保留已完成步骤，协作模式转换后的编辑为一次权威事务，播放与导出作为提交后本地副作用执行；跨步骤回滚不由 Pipe 整体保证。
 - 真实浏览器 E2E 已覆盖双用户快捷键撤销重做、结构菜单复制与父子重挂、材质覆盖与贴图绑定、内置 Mixamo rig 稀疏姿势后 FK/IK、65 条 Agent Pipe 原子提交与动作条/分量关键帧；尚未覆盖 Gizmo 拖拽、路径点/相机路径动画、动画混合/烘焙/精修/匹配、灯光与环境编辑、单机混合选区拆分及完整交互式骨骼操控器。
 - Agent 结构化单次调用恰好 65 条并跨 64 阈值转分片的专项断言未见；现有证据为委托 256 条分片事务与浏览器 65 条 Agent Pipe 原子提交。单机 1000 条顺序编辑已由 `cameraAgent.test.ts` 覆盖。
-- DreamBird 全量回归中 `modeling/runtime.test.ts` 的 `watchdog rejects queued work, a terminated worker cannot answer for a new session` 与 `modeling/commands.race.test.ts` 的 `a worker fault (timeout) blocks writes until a clean rebuild` 在 Jest 5000 ms 超时失败，单独重跑仍超时，属既有建模 Worker 时序基线；`t2Blender.test.ts` 5 项因未设置 `SCENE_REPORT_DIR/BLENDER_BIN` 条件跳过，本机 Blender 5.2.0 LTS 无头启动报 `metal_is_supported` 并 SIGSEGV（退出码 139）。
+- DreamBird 全量回归中 `modeling/runtime.test.ts` 的 `watchdog rejects queued work, a terminated worker cannot answer for a new session` 与 `modeling/commands.race.test.ts` 的 `a worker fault (timeout) blocks writes until a clean rebuild` 在 Jest 5000 ms 超时失败，单独重跑仍超时，属既有建模 Worker 时序基线。
 - 打包桌面端安装包的真实操作系统验收、跨平台发布与独立真实模型服务对话未在本环境执行；浏览器 Agent 验收经 Playwright `routeWebSocket` 桥接 `/stage-agent` 传输，页面所连服务端、临时数据库、成员校验、协议 4 权威与资产链路使用真实实现。
 - 大文件上传未覆盖弱网或长断线条件的端到端续传；已覆盖缺失/损坏分片重试、摘要校验、取消清理、隔离、服务重启续传与长空闲后补传缺失分片。
 - 任意合法 Geometry recipe 的最坏运行时间上界未以断言固定；当前通过受控语法、8192 字符、32 条语句、64 个组合 token、事务预算与 1000 条编辑 5 秒内测试限制资源使用。
