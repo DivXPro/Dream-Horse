@@ -378,11 +378,14 @@ const setClipBlend = z.object({ type: z.literal('setClipBlend'), objectId: model
 const handles = z.tuple([z.number().finite(), z.number().finite(), z.number().finite(), z.number().finite()])
 const keyOffset = z.number().finite().refine(value => value !== 0)
 const timelineProperty = z.string().regex(/^(pose|(position|rotation|scale)\.[xyz])$/)
-const editTimelineKeys = z.object({
-  type: z.literal('editTimelineKeys'),
+const timelineSelection = z.object({
   objectId: modelId,
   property: timelineProperty,
   timesSeconds: z.array(seconds).min(1).max(512).refine(times => new Set(times).size === times.length),
+}).strict()
+const editTimelineKeys = timelineSelection.extend({
+  type: z.literal('editTimelineKeys'),
+  additionalTracks: z.array(timelineSelection).min(1).max(63).optional(),
   edit: z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('move'), deltaSeconds: keyOffset }).strict(),
     z.object({ kind: z.literal('duplicate'), deltaSeconds: keyOffset }).strict(),
@@ -420,6 +423,11 @@ const stageOperation = z.discriminatedUnion('type', [
   setActionKeyframe, moveActionKeyframe, deleteActionKeyframe, bindCameraPath, unbindCameraPath, setCameraPathKeyframe,
   extendTimeline, seekTimeline,
 ]).refine(operation => {
+  if (operation.type !== 'editTimelineKeys' || !operation.additionalTracks) return true
+  const tracks = [operation, ...operation.additionalTracks]
+  const ids = new Set(tracks.map(track => JSON.stringify([track.objectId, track.property])))
+  return ids.size === tracks.length && tracks.reduce((sum, track) => sum + track.timesSeconds.length, 0) <= 512
+}, { message: 'Select each timeline track once and at most 512 keys in total.' }).refine(operation => {
   if (operation.type === 'setParent') return operation.objectId !== operation.parentId
   if (operation.type === 'setAnchorParent') return operation.objectId !== operation.parent
   const targets = operation.type === 'editMeshes' ? operation.targets : operation.type === 'editTopology' ? [operation] : []

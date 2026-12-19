@@ -505,6 +505,22 @@ lamp | property("set", "intensity", -1)`
   await expect.poll(() => frames('MannyMix', 'pose')).toEqual(moved)
   const keyScript = 'a = object("model:AgentTwin")\na | keyframe("rotation.z", 1, 0) | keyframe("rotation.z", 2, 90)'
   await stageEdit({ type: 'executePipe', script: keyScript })
+  const crossTrack = {
+    ...poseKeys, objectId: 'model:AgentTwin', property: 'rotation.z', timesSeconds: [2],
+    additionalTracks: [{ objectId: actor, property: 'pose', timesSeconds: [2] }],
+    edit: { kind: 'move', deltaSeconds: 1 },
+  }
+  const beforeCrossTrack = await sceneState()
+  const { revision: crossRevision } = await command({ type: 'inspect' })
+  await command({ type: 'editStage', expectedRevision: crossRevision, operation: crossTrack }, 'INVALID_STAGE_EDIT')
+  expect(await sceneState()).toEqual(beforeCrossTrack)
+  expect((await command({ type: 'inspect' })).revision).toBe(crossRevision)
+  const movedTracks = await stageEdit({ ...crossTrack, edit: { kind: 'move', deltaSeconds: 2 } })
+  expect(movedTracks.revision).toBe(crossRevision + 1)
+  expect((await frames('AgentTwin', 'rotation.z')).map(key => key.position)).toEqual([1, 4])
+  expect((await frames('MannyMix', 'pose')).map(key => key.position)).toEqual([3, 4])
+  await keyHistory(movedTracks.revision, 'undo')
+  await expect.poll(sceneState).toEqual(beforeCrossTrack)
   const handles = [0.2, 0.1, 0.7, 0.9]
   await stageEdit({ ...poseKeys, objectId: 'model:AgentTwin', property: 'rotation.z',
     edit: { kind: 'curve', interpolation: 'bezier', handles } })

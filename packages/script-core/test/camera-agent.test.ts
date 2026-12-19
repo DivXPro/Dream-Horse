@@ -74,6 +74,27 @@ describe('Camera Studio Agent contract', () => {
     }
   })
 
+  it('binds cross-track edits to unique tracks, one total key budget and the exact receipt', () => {
+    const first = { objectId: 'model:Actor', property: 'position.x', timesSeconds: [1, 2] }
+    const second = { ...first, property: 'position.y', timesSeconds: [2] }
+    const third = { ...first, objectId: 'model:Other' }
+    const operation = { ...first, type: 'editTimelineKeys', additionalTracks: [second, third], edit: { kind: 'move', deltaSeconds: 1 } }
+    const input = { type: 'editStage', sceneId: 'stage_abc', expectedRevision: 1, operation }
+    const request = parseCameraAgentCommand(input)
+    const result = { type: input.type, sceneId: input.sceneId, revision: 2, operation }
+    expect(parseCameraAgentResult(result, request)).toEqual(result)
+    for (const additionalTracks of [[third], [third, second], [second, { ...third, timesSeconds: [1] }]]) {
+      expect(() => parseCameraAgentResult({ ...result, operation: { ...operation, additionalTracks } }, request)).toThrow()
+    }
+    const timesSeconds = Array.from({ length: 510 }, (_, i) => i)
+    const parse = (additionalTracks: unknown[]) => parseCameraAgentCommand({ ...input, operation: { ...operation, additionalTracks } })
+    expect(() => parse([{ ...second, timesSeconds }])).not.toThrow()
+    for (const tracks of [[], [first], [second, second], [{ ...second, timesSeconds }, third],
+      [{ ...second, timesSeconds: [1, 1] }], Array.from({ length: 64 }, (_, i) => ({ ...second, objectId: 'model:' + i }))]) {
+      expect(() => parse(tracks)).toThrow()
+    }
+  })
+
   it('binds structural, property, batch and model import receipts to the original edit', () => {
     const objectId = 'model:Box'
     const blobId = 'a'.repeat(64)

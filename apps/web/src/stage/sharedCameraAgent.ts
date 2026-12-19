@@ -1472,23 +1472,25 @@ export async function editSharedStage(
       break
     case 'editTimelineKeys': {
       const { edit } = op
-      const track = delegatedTrack(state, { objectId: op.objectId, propPath: op.property.split('.') })
-      const selected = new Set(op.timesSeconds)
-      const frames = track.frames.filter(frame => selected.has(frame.position))
-      if (frames.length !== selected.size) return invalid()
-      // 移动时先腾出同一选区内将被占用的时间点。
-      if (edit.kind === 'move' && edit.deltaSeconds > 0) frames.reverse()
-      for (const frame of frames) {
-        const key = [track.prop, frame.id]
-        if (edit.kind === 'delete') add(track.uid, track.kind, ['delete_key', ...key])
-        else if (edit.kind === 'curve') add(track.uid, track.kind, ['curve', ...key, edit.interpolation, edit.handles])
-        else {
-          const at = Number((frame.position + edit.deltaSeconds).toFixed(9))
-          if (at === frame.position || at < 0) return invalid()
-          if (edit.kind === 'move') add(track.uid, track.kind, ['move_key', ...key, at])
-          else add(track.uid, track.kind, [
-            'paste_key', track.prop, crypto.randomUUID(), at, frame.value, frame.type, frame.handles, frame.connectedRight,
-          ])
+      for (const target of [op, ...(op.additionalTracks ?? [])]) {
+        const track = delegatedTrack(state, { objectId: target.objectId, propPath: target.property.split('.') })
+        const selected = new Set(target.timesSeconds)
+        const frames = track.frames.filter(frame => selected.has(frame.position))
+        if (frames.length !== selected.size) return invalid()
+        // 移动时先腾出同一选区内将被占用的时间点。
+        if (edit.kind === 'move' && edit.deltaSeconds > 0) frames.reverse()
+        for (const frame of frames) {
+          const key = [track.prop, frame.id]
+          if (edit.kind === 'delete') add(track.uid, track.kind, ['delete_key', ...key])
+          else if (edit.kind === 'curve') add(track.uid, track.kind, ['curve', ...key, edit.interpolation, edit.handles])
+          else {
+            const at = Number((frame.position + edit.deltaSeconds).toFixed(9))
+            if (at === frame.position || at < 0) return invalid()
+            if (edit.kind === 'move') add(track.uid, track.kind, ['move_key', ...key, at])
+            else add(track.uid, track.kind, [
+              'paste_key', track.prop, crypto.randomUUID(), at, frame.value, frame.type, frame.handles, frame.connectedRight,
+            ])
+          }
         }
       }
       break
