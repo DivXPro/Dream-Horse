@@ -88,10 +88,36 @@ try {
   })
 
   const errors: string[] = []
-  const endpoint = `/api/dramas/${dramaId}/stage-agent`
-  let agent: WebSocketRoute
-  let announced = false
   let serial = 0
+
+  async function attachAgent(page: Page, projectId: string, sceneId: string, editorId: string) {
+    const endpoint = `/api/dramas/${projectId}/stage-agent`
+    let agent: WebSocketRoute | undefined
+    let announced = false
+    await page.routeWebSocket('**' + endpoint, socket => {
+      agent = socket
+      announced = false
+      socket.send(JSON.stringify({ type: 'ready', editorId }))
+    })
+    await page.route('**' + endpoint, async route => {
+      const body = route.request().postDataJSON()
+      await route.fulfill({ status: 204 })
+      if (body.type === 'scene') announced = body.sceneId === sceneId
+    })
+    return async (command: object, expectedError?: string) => {
+      await expect.poll(() => announced, { timeout: 30_000 }).toBe(true)
+      if (!agent) throw new Error('Scene announced without the expected Agent WebSocket')
+      const commandId = ++serial
+      const response = page.waitForRequest(req =>
+        req.url().endsWith(endpoint) && req.method() === 'POST' && req.postDataJSON().id === commandId)
+      agent.send(JSON.stringify({ type: 'command', request: {
+        id: commandId, dramaId: projectId, sceneId, turnId: 'p41', command: { ...command, sceneId },
+      } }))
+      const body = (await response).postDataJSON()
+      expect(body.error, JSON.stringify(body)).toBe(expectedError)
+      return body.result
+    }
+  }
 
   async function open(user: string) {
     const context = await browser!.newContext({ baseURL, locale: 'zh-CN', viewport: { width: 1600, height: 900 } })
@@ -99,20 +125,10 @@ try {
     const page = await context.newPage()
     page.setDefaultTimeout(60_000)
     page.on('pageerror', error => { errors.push(error.message); console.error(user, error.message) })
-    if (user === 'bob') {
-      await page.routeWebSocket('**' + endpoint, socket => {
-        agent = socket
-        socket.send(JSON.stringify({ type: 'ready', editorId: 'bob-editor' }))
-      })
-      await page.route('**' + endpoint, async route => {
-        const body = route.request().postDataJSON()
-        await route.fulfill({ status: 204 })
-        if (body.type === 'scene') announced = body.sceneId === id
-      })
-    }
+    const send = user === 'bob' ? await attachAgent(page, dramaId, id, 'bob-editor') : undefined
     await page.goto(`/#/dramas/${dramaId}/stage/${id}`, { waitUntil: 'domcontentloaded' })
     await expect(page.getByTestId('stage-editor')).toBeVisible({ timeout: 60_000 })
-    return page
+    return { page, send }
   }
 
   const outline = (page: Page) => page.getByRole('region', { name: '场景对象', exact: true })
@@ -158,7 +174,7 @@ try {
     await expect(sceneObject(page, 'Box')).toBeVisible({ timeout: 20_000 })
   }
 
-  const alice = await open('alice')
+  const { page: alice } = await open('alice')
   console.log('P41 step: connected alice')
   await move(alice, 'Box', 1)
   await convergeBox(1, [alice])
@@ -167,7 +183,9 @@ try {
   await alice.getByTestId('stage-share-full').click()
   await ready(alice)
   expect(await read()).toMatchObject({ protocol: 4, collaboration: true })
-  const bob = await open('bob')
+  const { page: bob, send } = await open('bob')
+  if (!send) throw new Error('Missing Agent transport')
+  const command = send
   await ready(bob)
   console.log('P41 step: protocol 4 dual users ready')
   const pages = [alice, bob]
@@ -199,13 +217,69 @@ try {
     await convergeBox(1, pages)
   }
   await checkHistory()
-  await expect.poll(() => announced, { timeout: 30_000 }).toBe(true)
   await command({
     type: 'editStage', expectedRevision: (await command({ type: 'inspect' })).revision,
     operation: { type: 'transformModel', objectId: 'model:Box', transform: { position: dragged } },
   })
   await checkHistory()
   console.log('P41 step: Gizmo drag, history and Agent replay converged', dragged)
+
+  for (const [mode, field, axes, offsetX, offsetY, dx, dy] of [
+    ['旋转', 'rotation', 'z', 62, -107, 48, -10],
+    ['缩放', 'scale', 'x', 22, 0, -42, 0],
+    ['缩放', 'scale', 'xyz', -16, 0, -48, 0],
+  ] as const) {
+    const button = bob.getByRole('button', { name: mode, exact: true }).first()
+    await button.click()
+    await expect(button).toHaveAttribute('aria-pressed', 'true')
+    const unit = field === 'rotation' ? 0 : 1
+    const initial = { x: unit, y: unit, z: unit }
+    const components = async () => {
+      const box = (await read()).scene.state.sheetsById.Scene.staticOverrides.byObject.Box
+      return { ...initial, ...box[field] } as typeof initial
+    }
+    const verify = async (value: typeof initial) => {
+      for (const axis of ['x', 'y', 'z'] as const) {
+        await expect.poll(async () => (await components())[axis]).toBeCloseTo(value[axis], 10)
+        for (const page of pages) {
+          const input = page.getByRole('textbox', { name: mode + ' ' + axis.toUpperCase(), exact: true })
+          await expect.poll(async () => Number(await input.inputValue())).toBeCloseTo(value[axis], 2)
+        }
+      }
+      expect(await positionOf('box')).toEqual({ x: 1, y: 0, z: 0 })
+    }
+    await verify(initial)
+    const x = bounds.x + bounds.width / 2 + offsetX
+    const y = tip.y + offsetY
+    await bob.mouse.move(x, y)
+    await bob.mouse.down()
+    await bob.mouse.move(x + dx, y + dy, { steps: 14 })
+    await bob.mouse.up()
+    await expect.poll(components).not.toEqual(initial)
+    const edited = await components()
+    for (const axis of ['x', 'y', 'z'] as const) {
+      if (axes.includes(axis)) expect(Math.abs(edited[axis] - unit)).toBeGreaterThan(0.05)
+      else expect(edited[axis]).toBeCloseTo(unit, 10)
+    }
+    if (axes === 'xyz') expect(edited).toEqual({ x: edited.x, y: edited.x, z: edited.x })
+    const compareHistory = async () => {
+      await verify(edited)
+      await bob.getByRole('button', { name: '撤销我的操作' }).click()
+      await verify(initial)
+      await bob.getByRole('button', { name: '重做我的操作' }).click()
+      await verify(edited)
+      await bob.getByRole('button', { name: '撤销我的操作' }).click()
+      await verify(initial)
+    }
+    await compareHistory()
+    await command({
+      type: 'editStage', expectedRevision: (await command({ type: 'inspect' })).revision,
+      operation: { type: 'transformModel', objectId: 'model:Box', transform: { [field]: edited } },
+    })
+    await compareHistory()
+    console.log('P4 Studio: Gizmo and Agent history matched', field, axes, edited)
+  }
+  await bob.getByRole('button', { name: '移动', exact: true }).first().click()
 
   await move(bob, 'Box', 2)
   await convergeBox(2, pages)
@@ -214,19 +288,6 @@ try {
   await bob.getByRole('button', { name: '重做我的操作' }).click()
   await convergeBox(2, pages)
   console.log('P41 step: collaborative undo redo converged')
-
-  async function command(command: object, expectedError?: string) {
-    const commandId = ++serial
-    const response = bob.waitForRequest(req =>
-      req.url().endsWith(endpoint) && req.method() === 'POST' && req.postDataJSON().id === commandId)
-    agent.send(JSON.stringify({ type: 'command', request: {
-      id: commandId, dramaId, sceneId: id, turnId: 'p41', command: { ...command, sceneId: id },
-    } }))
-    const body = (await response).postDataJSON()
-    expect(body.error, JSON.stringify(body)).toBe(expectedError)
-    return body.result
-  }
-  await expect.poll(() => announced, { timeout: 30_000 }).toBe(true)
 
   const pipe = 'box = primitive("box", name="AgentBlock")\nbox | position(3, 0, 0)'
   const plan = await command({ type: 'validatePipe', script: pipe })
@@ -422,6 +483,50 @@ try {
       entry: expect.objectContaining({ name, blobId }), modelBytes: 'blob:' + blobId,
     }))
   }
+  const published = await app.inject({ method: 'POST', url: `${path}/publish` })
+  expect(published.statusCode, published.body).toBe(201)
+  const destination = await app.inject({ method: 'POST', url: '/api/dramas', payload: { name: 'Studio import' } })
+  expect(destination.statusCode).toBe(201)
+  const projectId = destination.json().id
+  const destinationRoot = `/api/dramas/${projectId}/scenes3d`
+  const copy = await app.inject({
+    method: 'POST', url: `${destinationRoot}/import`,
+    payload: { sourceSceneId: published.json().scene.id, protocol: 4 },
+  })
+  expect(copy.statusCode, copy.body).toBe(201)
+  const copyId = copy.json().scene.id
+  const copyUrl = `${destinationRoot}/${copyId}`
+  const denied = await bob.request.get(copyUrl)
+  expect([403, 404]).toContain(denied.status())
+  await alice.goto('about:blank')
+  const editCopy = await attachAgent(alice, projectId, copyId, 'alice-copy')
+  await alice.goto(`/#/dramas/${projectId}/stage/${copyId}`, { waitUntil: 'domcontentloaded' })
+  await expect(alice.getByTestId('stage-editor')).toHaveAttribute('data-stage-editor', copyId)
+  await ready(alice)
+  for (const name of linked.keys()) await expect(sceneObject(alice, name)).toBeVisible()
+  const checkCopy = async (value: number) => {
+    await sceneObject(alice, 'Box').click()
+    await expect(xField(alice)).toHaveValue(String(value))
+    const response = await app!.inject({ method: 'GET', url: copyUrl })
+    const saved = response.json().scene.state
+    expect(saved.sheetsById.Scene.staticOverrides.byObject.Box.position.x).toBe(value)
+    expect(saved.libraryAssets).toEqual(final.scene.state.libraryAssets)
+    expect((await read()).scene.state).toEqual(final.scene.state)
+  }
+  await checkCopy(2)
+  await editCopy({
+    type: 'editStage', expectedRevision: (await editCopy({ type: 'inspect' })).revision,
+    operation: { type: 'transformModel', objectId: 'model:Box', transform: { position: { x: 7, y: 0, z: 0 } } },
+  })
+  await checkCopy(7)
+  await alice.getByRole('button', { name: '撤销我的操作' }).click()
+  await checkCopy(2)
+  await alice.getByRole('button', { name: '重做我的操作' }).click()
+  await checkCopy(7)
+  await alice.reload({ waitUntil: 'domcontentloaded' })
+  await ready(alice)
+  await checkCopy(7)
+  console.log('P4 Studio: isolated imported scene, Agent edit, user undo/redo and reload')
   expect(errors).toEqual([])
 
   type ModelFile = { name: string; mimeType: string; buffer: Buffer }
