@@ -49,8 +49,9 @@ try {
   for (const file of [
     'runtime.js', 'collaboration.mjs', 'scene/modeling/kernel.wasm', 'scene/modeling/modeling.worker.js',
     'scene/uniformScalePlane.js', 'scene/assetLibrary/gltfResourceSet.js',
-    'scene/collaboration/domainIK.js', 'scene/poseMode/PoseModeRig.js',
+    'scene/collaboration/domainIK.js', 'scene/collaboration/rigCatalog.js', 'scene/poseMode/PoseModeRig.js',
     'scene/poseMode/fullbodyControls.js', 'scene/TopToolbar.js',
+    'scene/WorkbenchViewport.js',
     'scene/poseMode/controlSpec.js', 'scene/poseMode/fullbodyPoints.js', 'scene/poseMode/jointEditing.js',
     'scene/poseMode/poseFrame.js', 'scene/poseMode/poseTrack.js', 'scene/poseMode/PosePropEditor.js',
     'scene/animationStrips/sharedAction.js',
