@@ -74,6 +74,8 @@ export async function runGestures(...checks: ((harness: GestureHarness) => Promi
     const errors: string[] = []
 
     for (const check of checks) {
+      const started = performance.now()
+      console.log(check.name, 'started')
       const created = await app.inject({ method: 'POST', url: collection, payload: { name: check.name, protocol: 4 } })
       expect(created.statusCode, created.body).toBe(201)
       const { id } = created.json().scene
@@ -139,7 +141,7 @@ export async function runGestures(...checks: ((harness: GestureHarness) => Promi
         await sync(before + 1)
       }
       await check({
-        page, observer, send, finish,
+        page, observer, send, finish, commitStudio: change,
         read: async () => (await scene()).state,
         async edit(operation) {
           const expectedRevision = await revision()
@@ -165,7 +167,7 @@ export async function runGestures(...checks: ((harness: GestureHarness) => Promi
         }),
       })
       expect(errors).toEqual([])
-      console.log(check.name, 'passed', await revision())
+      console.log(check.name, 'passed', await revision(), Math.round(performance.now() - started), 'ms')
       await Promise.all([page, observer].map(client => client.context().close()))
     }
   } finally {
@@ -188,4 +190,5 @@ export interface GestureHarness {
   redo(): Promise<void>
   reopen(): Promise<void>
   drag(from: Point, to: Point): Promise<void>
+  commitStudio(action: () => Promise<void>): Promise<void>
 }
