@@ -1705,6 +1705,10 @@ html[data-window-controls='custom'] body::before {
   }
 }
 
+:root:has([data-stage-agent-launcher]) .stage-editor {
+  --stage-launcher-clearance: 5.25rem;
+}
+
 .stage-editor-canvas {
   position: relative;
   min-width: 0;

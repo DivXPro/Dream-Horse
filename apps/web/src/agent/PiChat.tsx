@@ -221,6 +221,7 @@ export function PiChat() {
   const launcher = (
     <button
       ref={launcherRef}
+      data-stage-agent-launcher={route.name === 'stageEditor' ? '' : undefined}
       type="button"
       aria-label={t('agent.openChat')}
       aria-expanded={open}

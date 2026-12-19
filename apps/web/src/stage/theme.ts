@@ -20,6 +20,9 @@ export const stageTheme: WorkbenchTheme = {
 export function observeStageTimelineTheme(container: HTMLElement) {
   const style = container.ownerDocument.createElement('style')
   style.textContent = `
+    .cs-action-panel.cs-action-inspector > footer {
+      padding-inline-end: var(--stage-launcher-clearance, 0px);
+    }
     [data-sequence-editor-tracks] span:is(.full-unit, .sub-unit),
     [data-sequence-editor-tracks] div[style*="transform: translate3d(calc("],
     [data-panel-id="sequenceEditor"] span:has(> span[title][aria-disabled]),
