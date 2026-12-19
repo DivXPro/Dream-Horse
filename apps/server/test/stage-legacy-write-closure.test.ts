@@ -212,6 +212,19 @@ test('cover updates stay metadata-only while publish, import and duplicate clone
   expect(copyId).not.toBe(id)
   expect(await snapshot(id)).toEqual(afterCover)
 
+  const studioCopy = await app.inject({
+    method: 'POST', url: `${url}/duplicate`, payload: { name: 'Studio Copy', inheritProtocol: true },
+  })
+  expect(studioCopy.statusCode, studioCopy.body).toBe(201)
+  expect(studioCopy.json()).toMatchObject({
+    protocol: 4, collaboration: true, scene: { sourceSceneId: id, revision: 1, state: activeState },
+  })
+  const cloned = await snapshot(studioCopy.json().scene.id)
+  expect(cloned.versions).toHaveLength(1)
+  expect(cloned.versions[0]!.recordJson).toMatchObject({ revision: 0, audit: [], histories: {}, requests: {} })
+  expect(cloned.versions[0]!.incarnation).not.toBe(afterCover.versions[0]!.incarnation)
+  expect(await snapshot(id)).toEqual(afterCover)
+
   const published = await app.inject({ method: 'POST', url: `${url}/publish` })
   expect(published.statusCode, published.body).toBe(201)
   const globalId = published.json().scene.id as string

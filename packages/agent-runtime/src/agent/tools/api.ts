@@ -170,7 +170,7 @@ export function createAgentApi(dramaId: string, fetchRoute: (path: string, init?
       ({ scene }) => scene,
     ),
     duplicateStageScene: async (sourceSceneId, name, signal) => mapOk(
-      await call<{ scene: StageSceneSummary }>('POST', `/scenes3d/${encodeURIComponent(sourceSceneId)}/duplicate`, { name }, signal),
+      await call<{ scene: StageSceneSummary }>('POST', `/scenes3d/${encodeURIComponent(sourceSceneId)}/duplicate`, { name, inheritProtocol: true }, signal),
       ({ scene }) => scene,
     ),
     async saveProductionExport(target, { kind, data, mimeType, fileName }, signal) {

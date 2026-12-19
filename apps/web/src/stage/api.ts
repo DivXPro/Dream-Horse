@@ -121,7 +121,7 @@ export async function duplicateStageScene(
     {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({ name, inheritProtocol: true }),
     },
   )
   return body.scene

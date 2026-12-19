@@ -95,31 +95,36 @@ function writable(db: Db, scene: SceneRow, write: AuthorityWrite, previous?: Aut
 
 type Statements = Parameters<typeof writeDbBatch>[2]
 
+export function initialAuthorityRows(
+  db: Db,
+  scene: Pick<SceneRow, 'id' | 'dramaId' | 'userId' | 'createdAt' | 'stateVersion' | 'stateJson' |
+    'blobRefsJson' | 'libraryEntryIdsJson'>,
+): Statements {
+  const { id: sceneId, dramaId, userId, createdAt, stateVersion, stateJson, blobRefsJson, libraryEntryIdsJson } = scene
+  const owner = { dramaId, userId, createdAt, sceneId }
+  const record = createSharedAuthority({ scene: sceneId, state: stateJson, now: Date.now, ttl: 15_000 }).record()
+  return [
+    db.insert(authorities).values({
+      ...owner, backupJson: { stateJson, stateVersion, blobRefsJson, libraryEntryIdsJson, revision: 0 },
+    }),
+    db.insert(versions).values({
+      ...owner, revision: 1, incarnation: record.incarnation, authorityRevision: record.revision,
+      reservedFence: record.reservedFence, recordJson: record,
+    }),
+  ]
+}
+
 export async function createAuthorityScene(
   db: Db,
   input: Pick<SceneRow, 'id' | 'name' | 'dramaId' | 'userId' | 'stateVersion' | 'createdAt'>,
   canWrite: SQL,
 ) {
-  const { id, dramaId, userId, stateVersion, createdAt } = input
-  const owner = { dramaId, userId, createdAt }
-  const record = createSharedAuthority({
-    scene: id, state: prepareStageMigration(null), now: Date.now, ttl: 15_000,
-  }).record()
-  const revision = 1
+  const { dramaId, createdAt } = input
+  const scene = { ...input, stateJson: prepareStageMigration(null), blobRefsJson: [], libraryEntryIdsJson: [] }
   const guard = db.select({ id: dramas.id }).from(dramas).where(and(eq(dramas.id, dramaId), canWrite))
   return writeDbBatch(db, guard, [
-    db.insert(scenes).values({
-      ...input, scope: 'drama', stateJson: record.state, collaboration: true,
-      libraryEntryIdsJson: [], revision, updatedAt: createdAt,
-    }),
-    db.insert(authorities).values({
-      ...owner, sceneId: id,
-      backupJson: { stateJson: null, stateVersion, blobRefsJson: [], libraryEntryIdsJson: [], revision: 0 },
-    }),
-    db.insert(versions).values({
-      ...owner, sceneId: id, revision, incarnation: record.incarnation,
-      authorityRevision: record.revision, reservedFence: record.reservedFence, recordJson: record,
-    }),
+    db.insert(scenes).values({ ...scene, scope: 'drama', collaboration: true, revision: 1, updatedAt: createdAt }),
+    ...initialAuthorityRows(db, scene),
   ])
 }
 

@@ -29,7 +29,7 @@ import {
   stageCloneVisible,
 } from '../stage/blobs.js'
 import { importStageScene, publishStageScene } from '../stage/publishing.js'
-import { createAuthorityScene, isLegacyScene } from '../stage/authority/store.js'
+import { createAuthorityScene, initialAuthorityRows, isLegacyScene } from '../stage/authority/store.js'
 import { stageProtocolRoutes } from './stageProtocol.js'
 import { dramaRoleFor, requirePrincipal, requireTenant, stageSceneRoute as scenePath } from '../tenancy.js'
 import type { StageSceneChangedEvent } from '../realtime/event-bus.js'
@@ -208,8 +208,13 @@ export function stageRoutes(app: FastifyInstance, options: {
     const { dramaId, sceneId } = request.params as { dramaId: string; sceneId: string }
     const name = parseName(request.body)
     if (name === null) return badRequest(reply, 'name must be between 1 and 120 characters')
-    const source = await readScene(dramaId, sceneId)
-    if (!source) return notFound(reply, 'scene not found')
+    const [original] = await db.select({ source: scene3dScenes, legacy: isLegacyScene(db) })
+      .from(scene3dScenes).where(sceneScope(dramaId, sceneId))
+    if (!original) return notFound(reply, 'scene not found')
+    const { source, legacy } = original
+    const inherit = (request.body as { inheritProtocol?: unknown }).inheritProtocol
+    if (inherit !== undefined && typeof inherit !== 'boolean') return badRequest(reply, 'invalid inheritProtocol')
+    const shared = inherit === true && !legacy
 
     const userId = requirePrincipal(request).userId
     const id = createId('stage')
@@ -218,7 +223,7 @@ export function stageRoutes(app: FastifyInstance, options: {
     const owner = { dramaId, userId, createdAt: now }
     const copy: SceneRow = {
       ...source,
-      collaboration: false,
+      collaboration: shared,
       ...owner,
       id,
       name,
@@ -251,6 +256,7 @@ export function stageRoutes(app: FastifyInstance, options: {
     }
     const saved = await writeDbBatch(db, guard, [
       db.insert(scene3dScenes).values(copy),
+      ...(shared ? initialAuthorityRows(db, copy) : []),
       db.insert(scene3dWriteOperations).values({
         ...owner, id: operationId, ownerType: 'scene', ownerId: id, state: 'committed',
       }),
@@ -266,7 +272,7 @@ export function stageRoutes(app: FastifyInstance, options: {
         ? conflict(reply, 'REVISION_CONFLICT', 'source scene was modified elsewhere')
         : notFound(reply, 'scene not found')
     }
-    return reply.code(201).send(sceneResponse(copy, true, requireTenant(request).role !== 'viewer'))
+    return reply.code(201).send(sceneResponse(copy, !shared, requireTenant(request).role !== 'viewer'))
   })
 
   app.post('/api/dramas/:dramaId/scenes3d/:sceneId/publish', async (request, reply) => {
