@@ -1,6 +1,4 @@
 import { randomUUID } from 'node:crypto'
-import { Readable } from 'node:stream'
-import { pipeline } from 'node:stream/promises'
 import { UI_MESSAGE_STREAM_HEADERS, safeValidateUIMessages } from 'ai'
 import type { UIMessage } from 'ai'
 import { eq } from 'drizzle-orm'
@@ -11,7 +9,7 @@ import type { AgentModelSelection, AgentRuntimeOptions } from '@dreamloom/agent-
 import { parseAgentChatBody, parseAgentModelSelection } from '@dreamloom/agent-runtime/chat-body'
 import type { AgentStepBudgets } from '@dreamloom/agent-runtime'
 import { agentProviderCatalog } from '@dreamloom/agent-runtime/http'
-import { deliverAgentStream } from '@dreamloom/agent-runtime/sse'
+import { deliverAgentSse, deliverAgentStream } from '@dreamloom/agent-runtime/sse'
 import { resolveAgentLocale } from '@dreamloom/agent-runtime/i18n/locale'
 import { createSteerInbox } from '@dreamloom/agent-runtime/steer-inbox'
 import { AgentSessionsStore } from '../agent/sessions.js'
@@ -463,7 +461,6 @@ export function agentRoutes(
     const onClose = () => {
       abort.abort()
       if (!started) execution.abort()
-      cameraTurn?.close()
     }
     reply.raw.once('close', onClose)
     try {
@@ -503,8 +500,13 @@ export function agentRoutes(
         if (execution.signal.aborted) return reply.code(204).send()
         if (principal.actorType === 'user') cameraTurn = openCameraTurn(scope, cameraLifetime.signal)
         const response = await remote.chat(
-          tenant, chat, language, AbortSignal.any([abort.signal, execution.signal]), model, turnId, cameraTurn?.id,
+          tenant, chat, language, execution.signal, model, turnId, cameraTurn?.id,
         )
+        if (abort.signal.aborted || execution.signal.aborted) {
+          await response.body?.cancel()
+          if (!abort.signal.aborted) return reply.code(204).send()
+          return
+        }
         if (!response.ok) return reply.code(response.status).send(await response.json())
         if (!response.body || !response.headers.get('content-type')?.startsWith('text/event-stream')) {
           await response.body?.cancel()
@@ -513,7 +515,7 @@ export function agentRoutes(
         reply.hijack()
         reply.raw.writeHead(200, { ...UI_MESSAGE_STREAM_HEADERS, 'x-dreamloom-agent-turn': turnId })
         started = true
-        await pipeline(Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0]), reply.raw)
+        await deliverAgentSse(reply.raw, response.body, abort.signal, execution.signal)
         return
       }
       const localApiToken = request.headers['x-dreamloom-local-token']
@@ -549,7 +551,7 @@ export function agentRoutes(
           reply.raw.writeHead(200, { ...UI_MESSAGE_STREAM_HEADERS, 'x-dreamloom-agent-turn': turnId })
           reply.raw.flushHeaders()
         }
-        await deliverAgentStream(reply.raw, stream, abort.signal)
+        await deliverAgentStream(reply.raw, stream, abort.signal, execution.signal)
       })
       if (!started && execution.signal.aborted && !abort.signal.aborted) return reply.code(204).send()
     } catch (error) {

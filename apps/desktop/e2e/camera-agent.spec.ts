@@ -746,8 +746,7 @@ test('Agent keeps editing and sees the walk after the visible 3D scene closes', 
   }
 })
 
-test('two chats edit separate 3D scenes after switching the editor', async ({}, testInfo) => {
-  test.skip(testInfo.project.name !== 'desktop', 'The embedded Agent keeps running when the chat stream disconnects')
+test('two chats edit separate 3D scenes after switching the editor', async () => {
   const workDir = await mkdtemp(join(tmpdir(), 'dreamloom-parallel-scenes-e2e-'))
   const firstMarker = 'First scene marker'
   const secondMarker = 'Second scene marker'
