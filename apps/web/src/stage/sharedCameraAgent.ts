@@ -5,6 +5,7 @@ import {
 import { createRemoteStageSession, createRemoteStageTransport, type SharedClient } from '@dreamloom/stage-runtime'
 import { delegatedResources } from '@camera-sdk/agent/delegatedResources.js'
 import { delegatedTrack } from '@camera-sdk/agent/delegatedKeyframes.js'
+import { determinePoseFrameMode } from '@camera-sdk/poseMode/poseFrame.js'
 import { multiTopologyBatch } from '@camera-sdk/agent/commands/topology.js'
 import { readScene } from '@camera-sdk/collaboration/domainScene.js'
 import { geometryActions } from '@dreamloom/script-core/camera-agent'
@@ -1484,8 +1485,13 @@ export async function editSharedStage(
           if (edit.kind === 'delete') add(track.uid, track.kind, ['delete_key', ...key])
           else if (edit.kind === 'curve') add(track.uid, track.kind, ['curve', ...key, edit.interpolation, edit.handles])
           else {
-            const at = Number((frame.position + edit.deltaSeconds).toFixed(9))
+            const targetTime = frame.position + edit.deltaSeconds
+            const rounded = Number(targetTime.toFixed(9))
+            const tolerance = Number.EPSILON * Math.max(1, Math.abs(targetTime)) * 4
+            const at = Math.abs(rounded - targetTime) <= tolerance ? rounded : targetTime
             if (at === frame.position || at < 0) return invalid()
+            if (track.frames.some(other => Math.abs(other.position - at) <= tolerance &&
+              (edit.kind === 'duplicate' || !selected.has(other.position)))) return invalid()
             if (edit.kind === 'move') add(track.uid, track.kind, ['move_key', ...key, at])
             else add(track.uid, track.kind, [
               'paste_key', track.prop, crypto.randomUUID(), at, frame.value, frame.type, frame.handles, frame.connectedRight,
@@ -1624,7 +1630,9 @@ export async function editSharedStage(
     }
     case 'adjustPose': {
       const track = delegatedTrack(state, { objectId: op.objectId, propPath: ['pose'] })
-      const at = track.time(op.timeSeconds, true)
+      const { position: at } = determinePoseFrameMode(
+        track.frames.map(frame => frame.position), track.time(op.timeSeconds), time => track.time(time, true),
+      )
       const existing = track.frames.find(frame => frame.position === at)
       const { isolatedPose } = await import('./isolatedStageRenderer.js')
       const solved = await isolatedPose(dramaId, command.sceneId, state, { ...op, timeSeconds: at }, signal)
@@ -1746,7 +1754,9 @@ export async function editSharedStage(
       return invalid()
   }
   // Check the wire shape before accepting any irreversible SDK submission.
-  const receipt = parseCameraAgentResult({ type: command.type, sceneId: command.sceneId, revision: base, operation: result }, command)
+  const receipt = parseCameraAgentResult({
+    type: command.type, sceneId: command.sceneId, revision: base, operation: result,
+  }, command, 'preflight')
   const revision = await submitCameraEdits(shared, commands, base, signal).catch(error => { throw pipeError(error) })
   return { ...receipt, revision }
 }

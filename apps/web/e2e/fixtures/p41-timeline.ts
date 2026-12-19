@@ -13,6 +13,10 @@ export function checkTimelineTracks(harness: GestureHarness) {
   return checkKeyDrag(harness, 'tracks')
 }
 
+export function checkLargeSelection(harness: GestureHarness) {
+  return checkKeyDrag(harness, 'large')
+}
+
 type Track = {
   keyframes: { byId: Record<string, { id: string; position: number; value: number }> }
 }
@@ -25,17 +29,21 @@ async function center(locator: Locator) {
 }
 
 async function checkKeyDrag({ page, observer, edit, send, finish, read, undo, redo, reopen, drag }: GestureHarness,
-  selection: 'single' | 'range' | 'tracks') {
+  selection: 'single' | 'range' | 'tracks' | 'large') {
   const name = 'TimelineBox'
   const objectId = 'model:' + name
   const pages = [page, observer]
-  const properties = selection === 'tracks' ? ['position.x', 'position.y'] : ['position.x']
-  const timesSeconds = selection === 'single' ? [2] : [1, 2]
+  const properties = selection === 'tracks' || selection === 'large' ? ['position.x', 'position.y'] : ['position.x']
+  const selected = selection === 'large' ? Array.from({ length: 33 }, (_, i) => (i + 4) / 8) : [1, 2]
+  const timesSeconds = selection === 'single' ? [2] : selected
+  const positions = [...selected, selected.at(-1)! + 2]
+  const pivot = selected.length - 1
+  const reference = selected.length
   await edit({ type: 'placePrimitive', name, kind: 'box', position: { x: 0, y: 0, z: 0 } })
   await edit({
     type: 'executePipe',
     script: [`a = object("${objectId}")`, ...properties.map((prop, i) =>
-      `a | keyframe("${prop}", 1, ${1+i}) | keyframe("${prop}", 2, ${2+i}) | keyframe("${prop}", 4, ${4+i})`)].join('\n'),
+      ['a', ...positions.map(time => `keyframe("${prop}", ${time}, ${time + i})`)].join(' | '))].join('\n'),
   })
   await finish()
 
@@ -46,9 +54,11 @@ async function checkKeyDrag({ page, observer, edit, send, finish, read, undo, re
     const path = property.split('.')
     const id = before.trackIdByPropPath[JSON.stringify(path)]!
     const keys = Object.values(before.trackData[id]!.keyframes.byId).sort((a, b) => a.position - b.position)
-    expect(keys.map(key => [key.position, key.value])).toEqual([[1, 1 + index], [2, 2 + index], [4, 4 + index]])
+    expect(keys.map(key => [key.position, key.value])).toEqual(positions.map(t => [t, t + index]))
     for (const key of keys) {
-      if (timesSeconds.includes(key.position)) after.trackData[id]!.keyframes.byId[key.id]!.position++
+      if (timesSeconds.includes(key.position)) {
+        after.trackData[id]!.keyframes.byId[key.id]!.position = key.position + 1
+      }
     }
     const dot = (client: Page, key: number) => client.locator(
       `[data-shared-keyframe=${JSON.stringify(JSON.stringify([name, path, keys[key]!.id]))}]`,
@@ -62,7 +72,7 @@ async function checkKeyDrag({ page, observer, edit, send, finish, read, undo, re
     const expand = client.getByTitle('展开时间轴', { exact: true })
     if (await expand.isVisible()) await expand.click()
     for (const row of rows) {
-      await row.dot(client, 1).scrollIntoViewIfNeeded()
+      await row.dot(client, pivot).scrollIntoViewIfNeeded()
       for (const index of row.keys.keys()) await expect(row.dot(client, index)).toBeInViewport()
     }
   }
@@ -71,11 +81,11 @@ async function checkKeyDrag({ page, observer, edit, send, finish, read, undo, re
     expect(await readTracks()).toEqual(expected)
     for (const { id, keys, dot } of rows) {
       const positions = keys.map(key => expected.trackData[id]!.keyframes.byId[key.id]!.position)
-      const ratio = (positions[1]! - positions[0]!) / (positions[2]! - positions[0]!)
+      const ratio = (positions[pivot]! - positions[0]!) / (positions[reference]! - positions[0]!)
       for (const client of pages) {
         await expect.poll(async () => {
           const [start, target, end] = await Promise.all([
-            center(dot(client, 0)), center(dot(client, 1)), center(dot(client, 2)),
+            center(dot(client, 0)), center(dot(client, pivot)), center(dot(client, reference)),
           ])
           return (target.x - start.x) / (end.x - start.x)
         }).toBeCloseTo(ratio, 2)
@@ -89,7 +99,7 @@ async function checkKeyDrag({ page, observer, edit, send, finish, read, undo, re
   const { dot } = rows[0]!
   if (selection !== 'single') {
     const start = await center(dot(page, 0))
-    const end = await center(rows.at(-1)!.dot(page, 1))
+    const end = await center(rows.at(-1)!.dot(page, pivot))
     await page.keyboard.down('Shift')
     await page.mouse.move(start.x - 14, Math.min(start.y, end.y) - 7)
     await page.mouse.down()
@@ -98,9 +108,9 @@ async function checkKeyDrag({ page, observer, edit, send, finish, read, undo, re
     await page.keyboard.up('Shift')
     await verify(before)
   }
-  await dot(page, 1).hover()
-  const from = await center(dot(page, 1))
-  const end = await center(dot(page, 2))
+  await dot(page, pivot).hover()
+  const from = await center(dot(page, pivot))
+  const end = await center(dot(page, reference))
   await drag(from, { x: (from.x + end.x) / 2, y: from.y })
   await verify(after)
   expect((await send({ type: 'inspect' })).revision).toBe(baseline + 1)
@@ -114,7 +124,7 @@ async function checkKeyDrag({ page, observer, edit, send, finish, read, undo, re
   const { revision } = await send({ type: 'inspect' })
   const operation = {
     type: 'editTimelineKeys', objectId, property: properties[0], timesSeconds, edit: { kind: 'move', deltaSeconds: 1 },
-    ...(selection === 'tracks' && { additionalTracks: [{ objectId, property: properties[1], timesSeconds }] }),
+    ...(properties.length > 1 && { additionalTracks: [{ objectId, property: properties[1], timesSeconds }] }),
   }
   const replay = await edit(operation)
   expect(replay.operation).toEqual(operation)

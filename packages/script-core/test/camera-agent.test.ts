@@ -79,12 +79,23 @@ describe('Camera Studio Agent contract', () => {
     const second = { ...first, property: 'position.y', timesSeconds: [2] }
     const third = { ...first, objectId: 'model:Other' }
     const operation = { ...first, type: 'editTimelineKeys', additionalTracks: [second, third], edit: { kind: 'move', deltaSeconds: 1 } }
-    const input = { type: 'editStage', sceneId: 'stage_abc', expectedRevision: 1, operation }
+    const input = { type: 'editStage', sceneId: 'stage_abc', expectedRevision: 7, operation }
     const request = parseCameraAgentCommand(input)
-    const result = { type: input.type, sceneId: input.sceneId, revision: 2, operation }
+    const result = { type: input.type, sceneId: input.sceneId, revision: 8, operation }
     expect(parseCameraAgentResult(result, request)).toEqual(result)
+    const concurrentResult = { ...result, revision: 9 }
+    expect(parseCameraAgentResult(concurrentResult, request)).toEqual(concurrentResult)
+    for (const revision of [6, 7]) {
+      expect(() => parseCameraAgentResult({ ...result, revision }, request)).toThrow('COMMAND_FAILED')
+    }
+    const preflight = { ...result, revision: input.expectedRevision }
+    expect(parseCameraAgentResult(preflight, request, 'preflight')).toEqual(preflight)
+    expect(() => parseCameraAgentResult(result, request, 'preflight')).toThrow('COMMAND_FAILED')
     for (const additionalTracks of [[third], [third, second], [second, { ...third, timesSeconds: [1] }]]) {
       expect(() => parseCameraAgentResult({ ...result, operation: { ...operation, additionalTracks } }, request)).toThrow()
+      expect(() => parseCameraAgentResult({
+        ...preflight, operation: { ...operation, additionalTracks },
+      }, request, 'preflight')).toThrow('COMMAND_FAILED')
     }
     const timesSeconds = Array.from({ length: 510 }, (_, i) => i)
     const parse = (additionalTracks: unknown[]) => parseCameraAgentCommand({ ...input, operation: { ...operation, additionalTracks } })

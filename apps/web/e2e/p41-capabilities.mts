@@ -521,6 +521,23 @@ lamp | property("set", "intensity", -1)`
   expect((await frames('MannyMix', 'pose')).map(key => key.position)).toEqual([3, 4])
   await keyHistory(movedTracks.revision, 'undo')
   await expect.poll(sceneState).toEqual(beforeCrossTrack)
+  for (const timeSeconds of [0, 1 / 30]) {
+    await stageEdit({ type: 'applyCustomPose', objectId: actor, timeSeconds,
+      bones: [{ name: 'mixamorigHips', rotation: [0, 0, 0, 1] }] })
+  }
+  const preciseBaseline = await sceneState()
+  const preciseRevision = (await command({ type: 'inspect' })).revision
+  for (const kind of ['move', 'duplicate']) {
+    await command({ type: 'editStage', expectedRevision: preciseRevision, operation: {
+      ...crossTrack, edit: { kind, deltaSeconds: 1 / 30 },
+      additionalTracks: [{ objectId: actor, property: 'pose', timesSeconds: [0] }],
+    } }, 'INVALID_STAGE_EDIT')
+    expect(await sceneState()).toEqual(preciseBaseline)
+    expect((await command({ type: 'inspect' })).revision).toBe(preciseRevision)
+  }
+  await keyHistory(preciseRevision, 'undo')
+  await keyHistory(preciseRevision + 1, 'undo')
+  await expect.poll(sceneState).toEqual(beforeCrossTrack)
   const handles = [0.2, 0.1, 0.7, 0.9]
   await stageEdit({ ...poseKeys, objectId: 'model:AgentTwin', property: 'rotation.z',
     edit: { kind: 'curve', interpolation: 'bezier', handles } })

@@ -813,7 +813,9 @@ export function matchesStageEdit(
   return true
 }
 
-export function parseCameraAgentResult(value: unknown, request?: CameraAgentCommand): CameraAgentResult {
+export function parseCameraAgentResult(
+  value: unknown, request?: CameraAgentCommand, phase: 'receipt' | 'preflight' = 'receipt',
+): CameraAgentResult {
   if (request?.type === 'previewFrames' && request.observe) {
     const limits = observationLimits(request.quality)
     const data = pngData(limits).refine(buffer => {
@@ -840,8 +842,16 @@ export function parseCameraAgentResult(value: unknown, request?: CameraAgentComm
       throw new CameraAgentError('COMMAND_FAILED')
     }
   }
-  if (request?.type === 'editStage' && (parsed.type !== 'editStage' || !matchesStageEdit(request.operation, parsed.operation))) {
-    throw new CameraAgentError('COMMAND_FAILED')
+  if (request?.type === 'editStage') {
+    if (parsed.type !== 'editStage' || !matchesStageEdit(request.operation, parsed.operation)) {
+      throw new CameraAgentError('COMMAND_FAILED')
+    }
+    if (request.operation.type === 'editTimelineKeys') {
+      const validRevision = phase === 'preflight'
+        ? parsed.revision === request.expectedRevision
+        : parsed.revision > request.expectedRevision
+      if (!validRevision) throw new CameraAgentError('COMMAND_FAILED')
+    }
   }
   if (request?.type === 'inspectModel') {
     const { offset = 0, limit = 64 } = request
