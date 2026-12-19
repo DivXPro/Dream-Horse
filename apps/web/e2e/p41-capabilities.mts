@@ -6,14 +6,14 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { chromium, expect, type Browser, type Page, type WebSocketRoute } from '@playwright/test'
+import { expect, type Browser, type Page, type WebSocketRoute } from '@playwright/test'
+import { launchStageBrowser } from './fixtures/stage-browser.js'
 import { createServer, type ViteDevServer } from 'vite'
 import { buildServer } from '../../server/src/server.js'
 import { dramaMembers } from '../../server/src/db/schema.js'
 import { loadAuthority } from '../../server/src/stage/authority/store.js'
 import { createLocalObjectStorage } from '../../server/src/storage/local.js'
 
-const chromePath = process.env.CHROMIUM_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const position = { x: 0, y: 0, z: 0 }
 const byObject = {
   Placements: {
@@ -74,10 +74,7 @@ try {
   })
   await web.listen()
   const baseURL = web.resolvedUrls!.local[0]!
-  browser = await chromium.launch({
-    executablePath: chromePath,
-    args: ['--enable-unsafe-swiftshader', '--disable-dev-shm-usage'],
-  })
+  browser = await launchStageBrowser()
   const errors: string[] = []
   const endpoint = `/api/dramas/${dramaId}/stage-agent`
   let agent: WebSocketRoute | undefined
@@ -193,6 +190,14 @@ try {
     return command({
       type: 'editStage', expectedRevision: revision, operation,
     })
+  }
+  async function keyHistory(revision: number, action: 'undo' | 'redo') {
+    const status = bob.getByTestId('stage-share-p4-status')
+    await expect(status).toContainText(`v${revision} ·`, { timeout: 30_000 })
+    const label = action === 'undo' ? '撤销我的操作' : '重做我的操作'
+    await expect(bob.getByRole('button', { name: label })).toBeEnabled()
+    await bob.keyboard.press(action === 'undo' ? 'ControlOrMeta+z' : 'ControlOrMeta+Shift+z')
+    await expect(status).toContainText(`v${revision + 1} ·`, { timeout: 30_000 })
   }
 
   const alice = await open('alice')
@@ -491,12 +496,12 @@ lamp | property("set", "intensity", -1)`
   const removedKeys = await stageEdit({ ...poseKeys, timesSeconds: [3, 4], edit: { kind: 'delete' } })
   expect(removedKeys.revision).toBe(duplicatedKeys.revision + 1)
   expect(await frames('MannyMix', 'pose')).toEqual(originalKeys)
-  await stageEdit({ ...poseKeys, edit: { kind: 'move', deltaSeconds: 1 } })
+  const movedKeys = await stageEdit({ ...poseKeys, edit: { kind: 'move', deltaSeconds: 1 } })
   const moved = originalKeys.map(key => ({ ...key, position: key.position + 1 }))
   expect(await frames('MannyMix', 'pose')).toEqual(moved)
-  await bob.keyboard.press('ControlOrMeta+z')
+  await keyHistory(movedKeys.revision, 'undo')
   await expect.poll(() => frames('MannyMix', 'pose')).toEqual(originalKeys)
-  await bob.keyboard.press('ControlOrMeta+Shift+z')
+  await keyHistory(movedKeys.revision + 1, 'redo')
   await expect.poll(() => frames('MannyMix', 'pose')).toEqual(moved)
   const keyScript = 'a = object("model:AgentTwin")\na | keyframe("rotation.z", 1, 0) | keyframe("rotation.z", 2, 90)'
   await stageEdit({ type: 'executePipe', script: keyScript })

@@ -4,7 +4,8 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { chromium, expect, type Browser, type Page, type WebSocketRoute } from '@playwright/test'
+import { expect, type Browser, type Page, type WebSocketRoute } from '@playwright/test'
+import { launchStageBrowser } from './fixtures/stage-browser.js'
 import { createServer, type ViteDevServer } from 'vite'
 import { buildServer } from '../../server/src/server.js'
 import { dramaMembers } from '../../server/src/db/schema.js'
@@ -51,10 +52,7 @@ try {
   })
   await web.listen()
   const baseURL = web.resolvedUrls!.local[0]!
-  browser = await chromium.launch({
-    executablePath: process.env.CHROMIUM_PATH,
-    args: ['--enable-unsafe-swiftshader', '--disable-dev-shm-usage'],
-  })
+  browser = await launchStageBrowser()
   const errors: string[] = []
   const endpoint = `/api/dramas/${dramaId}/stage-agent`
   let agent: WebSocketRoute

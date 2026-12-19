@@ -225,7 +225,7 @@ test('Theatre characters can be placed and restored alongside legacy mannequins'
   for (const [label, name, id] of [
     ['女性人体', 'Female', 'seed-model-a61fa9b1cc08f6d6'],
     ['男性人体', 'Male', 'seed-model-fc55d96ed9b27445'],
-  ]) {
+  ] as const) {
     await addFromToolbar(page, 'model')
     await page.getByRole('button', { name: /人物.*2/ }).click()
     const model = page.getByTestId(`native-model-entry-${id}`)

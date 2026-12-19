@@ -7,14 +7,14 @@ import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { deflateSync } from 'node:zlib'
-import { chromium, expect, type Browser, type Page, type WebSocketRoute } from '@playwright/test'
+import { expect, type Browser, type Page, type WebSocketRoute } from '@playwright/test'
+import { launchStageBrowser } from './fixtures/stage-browser.js'
 import { createServer, type ViteDevServer } from 'vite'
 import { buildServer } from '../../server/src/server.js'
 import { dramaMembers } from '../../server/src/db/schema.js'
 import { createLocalObjectStorage } from '../../server/src/storage/local.js'
 import { geometryId } from '@dreamerbird/workbench/collaboration'
 
-const chromePath = process.env.CHROMIUM_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const position = { x: 0, y: 0, z: 0 }
 const batchPosition = { x: 0, y: 0, z: 2 }
 const modelingDocument = JSON.stringify({
@@ -82,10 +82,7 @@ try {
   })
   await web.listen()
   const baseURL = web.resolvedUrls!.local[0]!
-  browser = await chromium.launch({
-    executablePath: chromePath,
-    args: ['--enable-unsafe-swiftshader', '--disable-dev-shm-usage'],
-  })
+  browser = await launchStageBrowser()
 
   const errors: string[] = []
   let serial = 0
@@ -104,19 +101,26 @@ try {
       await route.fulfill({ status: 204 })
       if (body.type === 'scene') announced = body.sceneId === sceneId
     })
-    return async (command: object, expectedError?: string) => {
+    let turn = 1
+    async function send(command: object, expectedError?: string) {
       await expect.poll(() => announced, { timeout: 30_000 }).toBe(true)
       if (!agent) throw new Error('Scene announced without the expected Agent WebSocket')
       const commandId = ++serial
       const response = page.waitForRequest(req =>
         req.url().endsWith(endpoint) && req.method() === 'POST' && req.postDataJSON().id === commandId)
       agent.send(JSON.stringify({ type: 'command', request: {
-        id: commandId, dramaId: projectId, sceneId, turnId: 'p41', command: { ...command, sceneId },
+        id: commandId, dramaId: projectId, sceneId, turnId: 'p41-' + turn, command: { ...command, sceneId },
       } }))
       const body = (await response).postDataJSON()
       expect(body.error, JSON.stringify(body)).toBe(expectedError)
       return body.result
     }
+    async function finish() {
+      if (!agent) throw new Error('Agent WebSocket unavailable')
+      agent.send(JSON.stringify({ type: 'turnEnded', turnId: 'p41-' + turn++ }))
+      await expect(page.getByText('Agent 正在编辑，仍可浏览场景', { exact: true })).toBeHidden()
+    }
+    return { send, finish }
   }
 
   async function open(user: string) {
@@ -125,10 +129,10 @@ try {
     const page = await context.newPage()
     page.setDefaultTimeout(60_000)
     page.on('pageerror', error => { errors.push(error.message); console.error(user, error.message) })
-    const send = user === 'bob' ? await attachAgent(page, dramaId, id, 'bob-editor') : undefined
+    const transport = user === 'bob' ? await attachAgent(page, dramaId, id, 'bob-editor') : undefined
     await page.goto(`/#/dramas/${dramaId}/stage/${id}`, { waitUntil: 'domcontentloaded' })
     await expect(page.getByTestId('stage-editor')).toBeVisible({ timeout: 60_000 })
-    return { page, send }
+    return { page, transport }
   }
 
   const outline = (page: Page) => page.getByRole('region', { name: '场景对象', exact: true })
@@ -183,9 +187,9 @@ try {
   await alice.getByTestId('stage-share-full').click()
   await ready(alice)
   expect(await read()).toMatchObject({ protocol: 4, collaboration: true })
-  const { page: bob, send } = await open('bob')
-  if (!send) throw new Error('Missing Agent transport')
-  const command = send
+  const { page: bob, transport } = await open('bob')
+  if (!transport) throw new Error('Missing Agent transport')
+  const command = transport.send
   await ready(bob)
   console.log('P41 step: protocol 4 dual users ready')
   const pages = [alice, bob]
@@ -221,15 +225,20 @@ try {
     type: 'editStage', expectedRevision: (await command({ type: 'inspect' })).revision,
     operation: { type: 'transformModel', objectId: 'model:Box', transform: { position: dragged } },
   })
+  await transport.finish()
   await checkHistory()
   console.log('P41 step: Gizmo drag, history and Agent replay converged', dragged)
 
   for (const [mode, field, axes, offsetX, offsetY, dx, dy] of [
     ['旋转', 'rotation', 'z', 62, -107, 48, -10],
     ['缩放', 'scale', 'x', 22, 0, -42, 0],
+    ['缩放', 'scale', 'xz', 15, 48, -35, 25],
+    ['缩放', 'scale', 'xy', 16, -106, -28, -38],
+    ['缩放', 'scale', 'yz', 158, -81, 15, -27],
     ['缩放', 'scale', 'xyz', -16, 0, -48, 0],
   ] as const) {
     const button = bob.getByRole('button', { name: mode, exact: true }).first()
+    await sceneObject(bob, 'Box').click()
     await button.click()
     await expect(button).toHaveAttribute('aria-pressed', 'true')
     const unit = field === 'rotation' ? 0 : 1
@@ -252,6 +261,7 @@ try {
     const x = bounds.x + bounds.width / 2 + offsetX
     const y = tip.y + offsetY
     await bob.mouse.move(x, y)
+    await bob.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
     await bob.mouse.down()
     await bob.mouse.move(x + dx, y + dy, { steps: 14 })
     await bob.mouse.up()
@@ -276,6 +286,7 @@ try {
       type: 'editStage', expectedRevision: (await command({ type: 'inspect' })).revision,
       operation: { type: 'transformModel', objectId: 'model:Box', transform: { [field]: edited } },
     })
+    await transport.finish()
     await compareHistory()
     console.log('P4 Studio: Gizmo and Agent history matched', field, axes, edited)
   }
@@ -499,7 +510,7 @@ try {
   const denied = await bob.request.get(copyUrl)
   expect([403, 404]).toContain(denied.status())
   await alice.goto('about:blank')
-  const editCopy = await attachAgent(alice, projectId, copyId, 'alice-copy')
+  const copyAgent = await attachAgent(alice, projectId, copyId, 'alice-copy')
   await alice.goto(`/#/dramas/${projectId}/stage/${copyId}`, { waitUntil: 'domcontentloaded' })
   await expect(alice.getByTestId('stage-editor')).toHaveAttribute('data-stage-editor', copyId)
   await ready(alice)
@@ -514,10 +525,11 @@ try {
     expect((await read()).scene.state).toEqual(final.scene.state)
   }
   await checkCopy(2)
-  await editCopy({
-    type: 'editStage', expectedRevision: (await editCopy({ type: 'inspect' })).revision,
+  await copyAgent.send({
+    type: 'editStage', expectedRevision: (await copyAgent.send({ type: 'inspect' })).revision,
     operation: { type: 'transformModel', objectId: 'model:Box', transform: { position: { x: 7, y: 0, z: 0 } } },
   })
+  await copyAgent.finish()
   await checkCopy(7)
   await alice.getByRole('button', { name: '撤销我的操作' }).click()
   await checkCopy(2)

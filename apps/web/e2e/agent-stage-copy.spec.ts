@@ -24,6 +24,13 @@ type ChatRequest = {
   messages: (ToolMessage | { role: 'user' | 'system' | 'assistant'; content: unknown })[]
 }
 
+function lastToolMessage(chat: ChatRequest) {
+  for (let i = chat.messages.length - 1; i >= 0; i--) {
+    const message = chat.messages[i]
+    if (message?.role === 'tool') return message
+  }
+}
+
 function toolCall(name: string, input: object, id = name) {
   return { tool_calls: [{ index: 0, id, type: 'function', function: { name, arguments: JSON.stringify(input) } }] }
 }
@@ -104,7 +111,7 @@ for (const startPage of ['the scene catalog', 'another open scene']) {
       socket.on('close', () => { browserActivity.push('Stage Agent disconnected') })
     })
     const model = await startModel((chat) => {
-      const last = chat.messages.findLast((message): message is ToolMessage => message.role === 'tool')
+      const last = lastToolMessage(chat)
       if (!last) {
         expect(chat.tools?.map(({ function: tool }) => tool.name)).toEqual(expect.arrayContaining([...toolNames]))
         return toolCall(list, {})
@@ -256,7 +263,7 @@ test('Web Agent saves library and custom character poses separately from timed p
   ]
   let libraryWriteVerified = false
   const model = await startModel((chat) => {
-    const last = chat.messages.findLast((message): message is ToolMessage => message.role === 'tool')
+    const last = lastToolMessage(chat)
     if (!last) return toolCall(inspect, {}, 'inspect-stage')
     let value
     try { value = JSON.parse(last.content) } catch { throw new Error(`${last.tool_call_id}: ${last.content}`) }
@@ -437,7 +444,7 @@ for (const [character, assetId] of [
   const failure = (id: string, content: string) => `${id}: ${content}`
   const timing = { startMs: 1000, sourceInMs: 0, sourceOutMs: 500, repeat: 2 }
   const model = await startModel((chat) => {
-    const last = chat.messages.findLast((message): message is ToolMessage => message.role === 'tool')
+    const last = lastToolMessage(chat)
     if (!last) return toolCall('inspect_camera_studio', {}, 'inspect')
     let value: unknown
     try { value = JSON.parse(last.content) } catch { throw new Error(failure(last.tool_call_id, last.content)) }
