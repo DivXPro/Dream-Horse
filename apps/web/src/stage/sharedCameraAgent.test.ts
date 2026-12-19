@@ -159,7 +159,8 @@ test('submits a Pipe solid and a wall using a real host WASM kernel', async () =
     expect(items.map(i => i.key)).toEqual(['part', 'wall1', 'post'])
     expect(items[0]!.solid?.size).toEqual({ width: 1, height: 2, depth: 3 })
     expect(items[1]!.solid?.size).toEqual({ width: 4, height: 2, depth: 0.2 })
-    expect(items[2]!.solid?.shape.effects?.[0]).toMatchObject({ kind: 'recipe', code: 'result = cyl(0.5, 1)\n' })
+    expect(items[0]!.solid?.shape.effects?.[0]).toMatchObject({ kind: 'recipe', code: 'result = box(1,2,3)' })
+    expect(items[2]!.solid?.shape.effects?.[0]).toMatchObject({ kind: 'recipe', code: 'result = cyl(0.5, 1)' })
     expect(authority.record().revision).toBe(1)
   } finally { await client.close() }
 })

@@ -7,6 +7,7 @@ import { delegatedResources } from '@camera-sdk/agent/delegatedResources.js'
 import { delegatedTrack } from '@camera-sdk/agent/delegatedKeyframes.js'
 import { multiTopologyBatch } from '@camera-sdk/agent/commands/topology.js'
 import { readScene } from '@camera-sdk/collaboration/domainScene.js'
+import { propertyTargets } from '@camera-sdk/collaboration/domainProperty.js'
 import { animation, editAnimation } from '@camera-sdk/collaboration/domainAnimation.js'
 import { findAnimationStrip } from '@camera-sdk/animationStrips/model.js'
 import { parseScenePipe } from '@camera-sdk/agent/pipe/parser.js'
@@ -139,7 +140,7 @@ async function submitReceipt(
     body: JSON.stringify({
       operations: [...new Set(commands.map(c => c.operation))],
       resources: scope.exclusive ? ['*'] : [...new Set([...scope.reads, ...scope.writes])],
-      maxEdits: edits.length, ttlMs: 30_000,
+      maxEdits: edits.length, ttlMs: 30_000, history: 'issuer',
     }),
   })
   if (!response.ok) return unavailable()
@@ -187,6 +188,7 @@ export async function submitCameraEdits(
 export function resolver(state: unknown) {
   const index = readScene(state)
   const ids = new Map([...index.items.values()].map(item => ['model:' + item.key, item.uid]))
+  for (const { uid } of propertyTargets(index)) ids.set(uid, uid)
   for (const [type, keys] of [['camera', index.cameras], ['path', index.paths], ['anchor', index.anchors]] as const) {
     for (const key of keys) {
       const id = type + ':' + key
@@ -563,6 +565,19 @@ export async function cameraPipePlan(state: unknown, script: string, api: Workbe
     }
     if (binding) {
       if (bindings.has(binding) || target) return invalid()
+      if (text === 'duplicate') {
+        const [source, name] = args
+        if (!source || typeof source !== 'object' || !('ref' in source) ||
+            args.length !== 2 || options.size || typeof name !== 'string' ||
+            !objects.get(source.ref)?.startsWith('model:')) return invalid()
+        const sourceUid = bindings.get(source.ref)
+        if (!sourceUid) return invalid()
+        const uid = crypto.randomUUID()
+        commands.push({ uid: sourceUid, operation: 'duplicate', args: [uid, name] })
+        bindings.set(binding, uid)
+        objects.set(binding, 'model:' + name)
+        continue
+      }
       if (text === 'object' && args.length === 1 && typeof args[0] === 'string' && !options.size) {
         bindings.set(binding, resolve(args[0]))
         objects.set(binding, args[0])
@@ -602,8 +617,8 @@ export async function cameraPipePlan(state: unknown, script: string, api: Workbe
       if (typeof name !== 'string' || [...options.keys()].some(key => key !== 'name')) return invalid()
       if ((text === 'solid' && args.length === 1 && typeof args[0] === 'string' && !!args[0].trim()) ||
           (text === 'wall' && args.length === 3 && args.every(value => finiteNumber(value) && value > 0))) {
-        const code = text === 'solid' ? String(args[0]).trim() + '\n' : undefined
-        const box = code?.match(/^result\s*=\s*box\(\s*([0-9.eE+-]+)\s*,\s*([0-9.eE+-]+)\s*,\s*([0-9.eE+-]+)\s*\)\s*$/)
+        const code = text === 'solid' ? String(args[0]) : undefined
+        const box = code?.trim().match(/^result\s*=\s*box\(\s*([0-9.eE+-]+)\s*,\s*([0-9.eE+-]+)\s*,\s*([0-9.eE+-]+)\s*\)\s*$/)
         const [width, height, depth] = box ? box.slice(1).map(Number) : code ? [1, 1, 1] : args
         const profile = JSON.stringify({ size: { width, height, depth } })
         commands.push({ uid, operation: 'mesh', args: [], options: { name, profile } })
@@ -634,6 +649,35 @@ export async function cameraPipePlan(state: unknown, script: string, api: Workbe
       continue
     }
     const targetKind = objects.get(target) ?? ''
+    if (targetKind.startsWith('property:')) {
+      if (text !== 'property' || options.size || !args.length) return invalid()
+      commands.push({ uid, operation: 'property', args })
+      continue
+    }
+    if (text === 'parent') {
+      const parent = args[0]
+      if (!targetKind.startsWith('model:') || args.length !== 1 || options.size) return invalid()
+      const parentUid = parent === '' ? '' : parent && typeof parent === 'object' && 'ref' in parent &&
+        objects.get(parent.ref)?.startsWith('model:') ? bindings.get(parent.ref) : undefined
+      if (parentUid === undefined || parentUid === uid) return invalid()
+      commands.push({ uid, operation: 'parent', args: [parentUid] })
+      continue
+    }
+    if (text === 'texture') {
+      if (!targetKind.startsWith('model:') || args.length !== 2 || !args.every(value => typeof value === 'string') ||
+          [...options.keys()].some(key => key !== 'slot' && key !== 'inherit')) return invalid()
+      const opts = Object.fromEntries(options)
+      if (typeof opts.slot === 'number') {
+        if (opts.slot === 0) delete opts.slot
+        else {
+          const slot = index.items.get(uid)?.entry.materialSlots?.[opts.slot]
+          if (typeof slot !== 'string') return invalid()
+          opts.slot = slot
+        }
+      }
+      commands.push({ uid, operation: 'texture', args, options: opts })
+      continue
+    }
     if (text === 'fov') {
       const value = args[0]
       if (!targetKind.startsWith('camera:') || options.size || args.length !== 1 ||
@@ -1405,6 +1449,29 @@ export async function editSharedStage(
     commands.push({ uid, operation, args, ...(options && { options: Object.fromEntries(Object.entries(options).filter(([, v]) => v !== undefined)) }) })
   let result: unknown = op
   switch (op.type) {
+    case 'duplicateObject': {
+      add(resolve(op.objectId), 'duplicate', [crypto.randomUUID(), op.name])
+      result = { ...op, createdId: 'model:' + op.name }
+      break
+    }
+    case 'setParent':
+      add(resolve(op.objectId), 'parent', [op.parentId === null ? '' : resolve(op.parentId)])
+      break
+    case 'updateProperty':
+      add(resolve(op.propertyId), 'property', ['set', op.path, op.value])
+      break
+    case 'transformModels':
+      for (const target of op.targets) commands.push(...patchCommands(resolve(target.objectId), target.transform))
+      break
+    case 'importModel': {
+      const assetId = 'model-' + op.blobId
+      commands.push({
+        uid: assetId, operation: 'import_asset', blobId: op.blobId,
+        args: [op.name, op.rig, op.boneCount, op.vertexCount, Date.now()],
+      })
+      result = { ...op, assetId }
+      break
+    }
     case 'createMesh':
     case 'editMeshes':
     case 'editTopology':
@@ -1600,6 +1667,10 @@ export async function editSharedStage(
       const {
         commands: edits, playback, featureReads: _pendingReads, featureRequests, precondition, ...plan
       } = await cameraPipePlan(state, op.script, api, motionHost)
+      parseCameraAgentResult({
+        type: command.type, sceneId: command.sceneId, revision: base,
+        operation: { type: op.type, ...plan, jobIds: [] },
+      }, command)
       let revision = base
       if (edits.length) {
         if (precondition) await precondition()

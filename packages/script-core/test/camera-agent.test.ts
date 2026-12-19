@@ -2,6 +2,36 @@ import { describe, expect, it } from 'vitest'
 import { cameraCommandTimeoutMs, matchesStageEdit, parseCameraAgentCommand, parseCameraAgentResult } from '../src/camera-agent.js'
 
 describe('Camera Studio Agent contract', () => {
+  it('binds structural, property, batch and model import receipts to the original edit', () => {
+    const objectId = 'model:Box'
+    const blobId = 'a'.repeat(64)
+    const target = { objectId, transform: { position: { x: 1, y: 2, z: 3 } } }
+    const edit = { type: 'editStage', sceneId: 'stage_abc', expectedRevision: 2 }
+    const operations = [
+      { type: 'duplicateObject', objectId, name: 'Twin' },
+      { type: 'setParent', objectId, parentId: null },
+      { type: 'updateProperty', propertyId: 'property:Key Light', path: 'intensity', value: 2 },
+      { type: 'transformModels', targets: Array(65).fill(target) },
+      { type: 'importModel', name: 'Chair', blobId, rig: 'static', boneCount: 0, vertexCount: 3 },
+    ]
+    const changes = [{ createdId: 'model:Other' }, { parentId: 'model:Other' }, { value: 4 },
+      { targets: [target] }, { assetId: 'other' }]
+    for (const [i, operation] of operations.entries()) {
+      const request = parseCameraAgentCommand({ ...edit, operation })
+      const receipt = { ...operation, ...(i === 0 && { createdId: 'model:Twin' }),
+        ...(i === 4 && { assetId: 'model-' + blobId }) }
+      const result = { type: 'editStage', sceneId: edit.sceneId, revision: 3, operation: receipt }
+      expect(parseCameraAgentResult(result, request)).toEqual(result)
+      expect(() => parseCameraAgentResult({ ...result, operation: { ...receipt, ...changes[i] } }, request)).toThrow()
+    }
+    for (const operation of [
+      { ...operations[0], name: 'a/b' }, { ...operations[1], parentId: objectId },
+      { ...operations[2], path: '__proto__.foo' }, { ...operations[2], value: Infinity },
+      { ...operations[3], targets: [] }, { ...operations[3], targets: Array(1025).fill(target) },
+      { ...operations[4], blobId: '../a' },
+    ]) expect(() => parseCameraAgentCommand({ ...edit, operation })).toThrow()
+  })
+
   it('validates native model baking and requires a saved asset in the result', () => {
     const operation = { type: 'bakeModel', objectId: 'model:Chair', name: 'Chair', frame: 0 }
     const command = { type: 'editStage', sceneId: 'stage_abc', expectedRevision: 2, operation }

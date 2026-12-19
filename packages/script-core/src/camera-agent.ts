@@ -70,6 +70,28 @@ const transformModel = z.object({
   }),
 }).strict()
 const deleteObject = z.object({ type: z.literal('deleteObject'), objectId }).strict()
+const propertyId = z.string().regex(/^property:[^\u0000-\u001f\u007f]{1,240}$/)
+const duplicateObject = z.object({
+  type: z.literal('duplicateObject'), objectId: modelId,
+  name: placementName.max(64).regex(/^[^/]+$/),
+}).strict()
+const setParent = z.object({
+  type: z.literal('setParent'), objectId: modelId, parentId: modelId.nullable(),
+}).strict()
+const updateProperty = z.object({
+  type: z.literal('updateProperty'), propertyId,
+  path: safeText.max(240).refine(path => path.split('.').length <= 16 &&
+    path.split('.').every(key => key.trim() && !(key in Object.prototype) && key !== 'prototype')),
+  value: z.union([z.number().finite(), z.boolean(), z.string().max(8192), z.array(z.number().min(0).max(1)).length(4)]),
+}).strict()
+const transformModels = z.object({
+  type: z.literal('transformModels'),
+  targets: z.array(transformModel.omit({ type: true })).min(1).max(1024),
+}).strict()
+const importModel = z.object({
+  type: z.literal('importModel'), blobId: z.string().regex(/^[a-f0-9]{64}$/),
+  name: placementName, rig: resourceId, boneCount: revision, vertexCount: revision,
+}).strict()
 const renameObject = z.object({ type: z.literal('renameObject'), objectId, name: placementName }).strict()
 const materialColor = z.string().regex(/^#[0-9a-f]{6}$/i)
 const materialUnit = z.number().finite().min(0).max(1)
@@ -344,6 +366,7 @@ const editActionKeys = z.object({ type: z.literal('editActionKeys'), objectId: m
   ]),
 }).strict()
 const stageOperation = z.discriminatedUnion('type', [
+  duplicateObject, setParent, updateProperty, transformModels, importModel,
   selectModels, bakeModel, editModifiers, createMesh, editTopology, editMeshes, setTrackBlend, setClipBlend, setActionCurve, editActionKeys,
   z.object({ type: z.literal('executePipe'), script: pipeScript }).strict(),
   placeModel, placePrimitive, updateMaterial, transformModel, deleteObject, renameObject, createGroup, updateGroup, deleteGroup, transformGroup,
@@ -352,6 +375,7 @@ const stageOperation = z.discriminatedUnion('type', [
   setActionKeyframe, moveActionKeyframe, deleteActionKeyframe, bindCameraPath, unbindCameraPath, setCameraPathKeyframe,
   extendTimeline, seekTimeline,
 ]).refine(operation => {
+  if (operation.type === 'setParent') return operation.objectId !== operation.parentId
   const targets = operation.type === 'editMeshes' ? operation.targets : operation.type === 'editTopology' ? [operation] : []
   return targets.every(({ objectId, ops }) => ops.every(op => {
     if (op.op === 'join') return ops.length === 1 &&
@@ -592,10 +616,11 @@ const result = z.union([
         diagnostics: diagnostics.optional(), selection: elements.optional(), created: z.array(modelId).optional(),
         remap: z.record(z.string(), ids).optional(), remaps: z.array(z.record(z.string(), revision)).optional() }),
       editModifiers.extend({ warnings, inputHash: resourceId, stats: meshStats }),
-      z.object({ type: z.literal('executePipe'), ...pipePlan, objects: z.record(z.string(), objectId),
+      z.object({ type: z.literal('executePipe'), ...pipePlan, objects: z.record(z.string(), z.union([objectId, propertyId])),
         motion: z.array(z.object({ tool: resourceId, data: z.record(z.string(), z.unknown()) }).strict()).optional(),
         stripIds: z.array(resourceId), clipIds: z.array(resourceId), jobIds: z.array(resourceId) }).strict(),
       placeModel.extend({ objectId: modelId }), placePrimitive.extend({ objectId: modelId }), updateMaterial,
+      duplicateObject.extend({ createdId: modelId }), setParent, updateProperty, transformModels, importModel.extend({ assetId: resourceId }),
       transformModel, deleteObject, renameObject, createGroup.extend({ groupId }), updateGroup, deleteGroup, transformGroup,
       createPath.extend({ pathId }), createCustomPath.extend({ pathId }), bindPath,
       insertPathClip.extend({ clipId: resourceId }), updatePathClip, removePathClip, setRootMotion, applyAnimation,
@@ -644,6 +669,15 @@ export function matchesStageEdit(
   receipt: Extract<CameraAgentResult, { type: 'editStage' }>['operation'],
 ): boolean {
   if (receipt.type !== operation.type) return false
+  if (operation.type === 'duplicateObject') {
+    return sameEditValue({ ...operation, createdId: 'model:' + operation.name }, receipt)
+  }
+  if (operation.type === 'importModel') {
+    return sameEditValue({ ...operation, assetId: 'model-' + operation.blobId }, receipt)
+  }
+  if (operation.type === 'setParent' || operation.type === 'updateProperty' || operation.type === 'transformModels') {
+    return sameEditValue(operation, receipt)
+  }
   if (operation.type === 'selectModels') {
     return receipt.type === 'selectModels' && receipt.objectIds.length === operation.objectIds.length &&
       receipt.objectIds.every((id, i) => id === operation.objectIds[i])

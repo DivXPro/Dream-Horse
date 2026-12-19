@@ -288,6 +288,7 @@ export async function runCameraAgentCommand(
         ...(channel !== undefined ? { channel, ...(timeMs !== undefined && { timeMs }) } : {}) })
       assertCameraAgentActive(signal)
       const { stripId: _stripId, ...action } = details
+      if (shared) sharedCameraSnapshot(shared, observed?.revision)
       return parseCameraAgentResult({ type: command.type, sceneId, objectId, clipId, ...action })
     }
     case 'getCameraPath': {
@@ -295,7 +296,8 @@ export async function runCameraAgentCommand(
       await waitForMountedStageObject(api, objectId, signal)
       const state = await api.cameras.getPath({ objectId })
       assertCameraAgentActive(signal)
-      return { type: command.type, sceneId, objectId, ...state }
+      if (shared) sharedCameraSnapshot(shared, observed?.revision)
+      return { type: command.type, sceneId, objectId, ...state, revision: observed?.revision ?? state.revision }
     }
     case 'measureSeatContact': {
       const { characterId, seatId } = command
