@@ -241,6 +241,51 @@ try {
   expect((await placements()).length).toBe(beforeSplit + 1)
   console.log('P41 step: Geometry Pipe and mixed topology split completed')
 
+  const resumePage = await alice.context().newPage()
+  await resumePage.goto('/', { waitUntil: 'domcontentloaded' })
+  const resumeGlb = makeLargeGlb(1536)
+  const uploads = `/api/dramas/${dramaId}/stage-library/uploads`
+  const putPaths: string[] = []
+  resumePage.on('request', request => {
+    if (request.method() === 'PUT' && request.url().includes(uploads)) putPaths.push(new URL(request.url()).pathname)
+  })
+  async function chooseAgain() {
+    await resumePage.evaluate(() => {
+      const input = document.createElement('input')
+      input.type = 'file'
+      input.id = 'resume-glb'
+      document.body.append(input)
+    })
+    await resumePage.locator('#resume-glb').setInputFiles({
+      name: 'Resume.glb', mimeType: 'model/gltf-binary', buffer: resumeGlb,
+    })
+    return resumePage.evaluate(async root => {
+      const modulePath = '/src/stage/stageBlobUpload.ts'
+      const { uploadStageBlobChunked } = await import(modulePath)
+      const file = document.querySelector<HTMLInputElement>('#resume-glb')!.files![0]!
+      return uploadStageBlobChunked(root, window.fetch.bind(window), file)
+    }, uploads.slice(0, -'/uploads'.length))
+  }
+  const interruption = '**/uploads/*/chunks/1'
+  await resumePage.route(interruption, route => route.abort('internetdisconnected'))
+  await expect(chooseAgain()).rejects.toThrow('Stage request failed')
+  expect(putPaths).toHaveLength(4)
+  const firstChunk = putPaths[0]!
+  expect(firstChunk).toMatch(/\/chunks\/0$/)
+  await resumePage.unroute(interruption)
+  await resumePage.reload({ waitUntil: 'domcontentloaded' })
+  const resumedBlob = await chooseAgain()
+  expect(putPaths.slice(4)).toEqual([firstChunk.replace(/0$/, '1')])
+  expect(resumedBlob).toBe(createHash('sha256').update(resumeGlb).digest('hex'))
+  await resumePage.close()
+  const imported = await command({
+    type: 'editStage', expectedRevision: split.revision,
+    operation: { type: 'importModel', name: 'Resumed', blobId: resumedBlob, rig: 'static', boneCount: 0, vertexCount: 3 },
+  })
+  expect(imported.operation.assetId).toBe('model-' + resumedBlob)
+  expect((await read()).scene.state.libraryAssets).toContainEqual(expect.objectContaining({ modelBytes: 'blob:' + resumedBlob }))
+  console.log('P4 Studio: resumed verified GLB after reload and imported by Agent')
+
   const largeGlb = makeLargeGlb()
   console.log('P41 step: dense model buffer generated', largeGlb.length)
   const uploadedBlobId = await uploadModel(alice, 'LargeModel', largeGlb)
@@ -396,8 +441,8 @@ try {
     return geometryId(new TextEncoder().encode(JSON.stringify(edits)))
   }
 
-  function makeLargeGlb(): Buffer {
-    const png = randomPng(2048, 1024)
+  function makeLargeGlb(width = 2048): Buffer {
+    const png = randomPng(width, 1024)
     const imageOffset = 68
     const binaryBytes = imageOffset + png.length
     const json = Buffer.from(JSON.stringify({

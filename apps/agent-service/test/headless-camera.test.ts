@@ -38,14 +38,14 @@ test.runIf(process.env.DREAMLOOM_TEST_WEB_DIST === '1')('MCP edits a bound scene
     await registerDrama(system.db, dramaId, 'Modeling')
     origin = await system.listen({ port: 0, host: '127.0.0.1' })
     const base = `${origin}/api/dramas/${dramaId}`
-    const createScene = async (name: string) => {
+    const createScene = async (name: string, protocol?: 4) => {
       const response = await fetch(`${base}/scenes3d`, {
-        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }),
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, protocol }),
       })
       expect(response.ok).toBe(true)
       return (await response.json()).scene.id as string
     }
-    const sceneId = await createScene('Workbench')
+    let sceneId = await createScene('Workbench')
     const otherScene = await createScene('Out of scope')
     const sessions = new AgentSessionsStore(system.db)
     const { id: sessionId } = await sessions.create(dramaId, LOCAL_USER_ID)
@@ -144,6 +144,33 @@ test.runIf(process.env.DREAMLOOM_TEST_WEB_DIST === '1')('MCP edits a bound scene
     expect((await inspect()).inputHash).toBe(saved.inputHash)
     await tool(edit, { expectedRevision: restored.revision, operation: disable })
     expect((await inspect()).modifiers[1].enabled).toBe(false)
+
+    await camera.close()
+    sceneId = await createScene('Studio Agent', 4)
+    camera = open()
+    const plan = await tool('validate_camera_studio_pipe', { script })
+    const shared = await tool(edit, { expectedRevision: plan.revision, operation: { type: 'executePipe', script } })
+    expect(shared.revision).toBe(plan.revision + 1)
+    const sharedId = shared.operation.objects.part
+    expect(sharedId).toBe('model:part')
+    const inspectShared = () => tool('inspect_camera_studio_model', { objectId: sharedId, topology: true })
+    const initial = await inspectShared()
+    expect(initial.stats).toEqual(before.stats)
+    expect(initial.topology).toEqual(before.topology)
+    const modified = await tool(edit, {
+      expectedRevision: initial.revision, operation: { ...operation, objectId: sharedId, expectedInputHash: initial.inputHash },
+    })
+    const final = await inspectShared()
+    expect(final.inputHash).toBe(modified.operation.inputHash)
+    expect(final.stats).toEqual(saved.stats)
+    expect(final.topology).toEqual(saved.topology)
+    expect(final.modifiers).toEqual(saved.modifiers)
+    await camera.close()
+    camera = open()
+    await tool('inspect_camera_studio')
+    expect(await inspectShared()).toMatchObject({
+      inputHash: final.inputHash, topology: final.topology, stats: final.stats, modifiers: final.modifiers,
+    })
   } finally {
     await camera?.close()
     await Promise.all([system?.close(), worker.close()])

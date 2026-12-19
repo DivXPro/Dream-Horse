@@ -2,13 +2,15 @@
 // CHROMIUM_PATH='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' \
 //   node scripts/with-temp-dir.mjs node apps/server/node_modules/tsx/dist/cli.mjs \
 //   --conditions=development apps/web/e2e/p41-capabilities.mts
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium, expect, type Browser, type Page, type WebSocketRoute } from '@playwright/test'
 import { createServer, type ViteDevServer } from 'vite'
 import { buildServer } from '../../server/src/server.js'
 import { dramaMembers } from '../../server/src/db/schema.js'
+import { loadAuthority } from '../../server/src/stage/authority/store.js'
 import { createLocalObjectStorage } from '../../server/src/storage/local.js'
 
 const chromePath = process.env.CHROMIUM_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
@@ -58,8 +60,9 @@ try {
   const collection = `/api/dramas/${dramaId}/scenes3d`
   const created = await app.inject({ method: 'POST', url: collection, payload: { name: 'Stage' } })
   expect(created.statusCode).toBe(201)
-  const { id, revision } = created.json().scene
-  const path = `${collection}/${id}`
+  const { revision } = created.json().scene
+  let id = created.json().scene.id
+  let path = `${collection}/${id}`
   const seed = await app.inject({
     method: 'PUT', url: path, payload: { name: 'Stage', state, expectedRevision: revision },
   })
@@ -171,7 +174,7 @@ try {
   async function applyProperty(page: Page) {
     await propertyForm(page).getByRole('button', { name: '应用', exact: true }).click()
   }
-  async function command(payload: object) {
+  async function command(payload: object, expectedError?: string) {
     const commandId = ++serial
     const response = bob.waitForRequest(req =>
       req.url().endsWith(endpoint) && req.method() === 'POST' && req.postDataJSON().id === commandId)
@@ -180,13 +183,15 @@ try {
       command: { ...payload, sceneId: id },
     } }))
     const body = (await response).postDataJSON()
-    expect(body.error, JSON.stringify(body)).toBeUndefined()
+    expect(body.error, JSON.stringify(body)).toBe(expectedError)
     return body.result
   }
   async function stageEdit(operation: object) {
-    const seen = await command({ type: 'inspect' })
+    const { revision } = (await loadAuthority(app!.db, (await read()).scene))!
+    await expect(bob.getByTestId('stage-share-p4-status')).toContainText(`v${revision} ·`, { timeout: 30_000 })
+    await expect.poll(async () => (await command({ type: 'inspect' })).revision, { timeout: 30_000 }).toBe(revision)
     return command({
-      type: 'editStage', expectedRevision: seen.revision, operation,
+      type: 'editStage', expectedRevision: revision, operation,
     })
   }
 
@@ -368,6 +373,111 @@ manny | ik("armL", [0.4, 1.2, 0.2], mode="local")`
   ])
   console.log('P41 capabilities: action strip and component keyframe committed')
 
+  const twin = await stageEdit({ type: 'duplicateObject', objectId: 'model:BoxCopy', name: 'AgentTwin' })
+  expect(twin.operation.createdId).toBe('model:AgentTwin')
+  await convergeX('AgentTwin', 2, pages)
+  const twinId = 'model:AgentTwin'
+  await stageEdit({ type: 'setParent', objectId: twinId, parentId: 'model:ParentBox' })
+  const afterParent = await placements()
+  const parent = afterParent.find(entry => entry.key === 'ParentBox')!
+  expect(afterParent.find(entry => entry.key === 'AgentTwin')?.parentUid)
+    .toBe(parent.procedural?.uid ?? parent.uid)
+  await stageEdit({ type: 'setParent', objectId: twinId, parentId: null })
+  const light = await stageEdit({ type: 'updateProperty', propertyId: 'property:Key Light', path: 'intensity', value: 3 })
+  expect((await sceneState()).sheetsById.Scene.staticOverrides.byObject['Key Light'].intensity).toBe(3)
+  const batch = await stageEdit({
+    type: 'transformModels', targets: Array.from({ length: 65 }, (_, n) => ({
+      objectId: twinId, transform: { position: { x: n + 1, y: 0, z: 0 } },
+    })),
+  })
+  expect(batch.revision).toBe(light.revision + 1)
+  await convergeX('AgentTwin', 65, pages)
+  await bob.keyboard.press('ControlOrMeta+z')
+  await convergeX('AgentTwin', 2, pages)
+  await bob.keyboard.press('ControlOrMeta+Shift+z')
+  await convergeX('AgentTwin', 65, pages)
+  console.log('P4 Studio: user undo and redo of delegated batch converged')
+
+  const propertyScript = `src = object("model:MaterialBlock")
+copy = duplicate(src, "PipeCopy")
+copy | parent("")
+copy | texture("mapBlobId", "${textureId}")
+lamp = object("property:Key Light")
+lamp | property("set", "intensity", 2)`
+  const beforeValidation = await sceneState()
+  const plan = await command({ type: 'validatePipe', script: propertyScript })
+  expect(await sceneState()).toEqual(beforeValidation)
+  const applied = await command({
+    type: 'editStage', expectedRevision: plan.revision,
+    operation: { type: 'executePipe', script: propertyScript },
+  })
+  expect(applied.revision).toBe(plan.revision + 1)
+  expect(applied.operation.objects.copy).toBe('model:PipeCopy')
+  expect(applied.operation.objects.lamp).toBe('property:Key Light')
+  const invalidScript = `a = object("model:AgentTwin")
+a | position(12, 0, 0)
+lamp = object("property:Key Light")
+lamp | property("set", "intensity", -1)`
+  const beforeFailure = await sceneState()
+  await command({ type: 'validatePipe', script: invalidScript }, 'INVALID_STAGE_EDIT')
+  await command({ type: 'editStage', expectedRevision: applied.revision,
+    operation: { type: 'executePipe', script: invalidScript } }, 'INVALID_STAGE_EDIT')
+  expect(await sceneState()).toEqual(beforeFailure)
+  expect((await command({ type: 'inspect' })).revision).toBe(applied.revision)
+  await command({ type: 'editStage', expectedRevision: applied.revision, operation: {
+    type: 'setTrackBlend', objectId: 'model:Box', trackId: 'p4-track', influence: 0.5,
+  } }, 'INVALID_STAGE_EDIT')
+  const require = createRequire(import.meta.url)
+  const walk = require('@dreamerbird/workbench/asset-manifest').seedAssetsManifest.animations
+    .find((asset: { key: string }) => asset.key === 'mixamo-walk-in-place')
+  const walkData = await readFile(require.resolve('@dreamerbird/workbench/assets/animations/' + walk.file))
+  const form = new FormData()
+  form.set('file', new Blob([new Uint8Array(walkData)], { type: 'model/gltf-binary' }), walk.file)
+  const library = `${target}/api/dramas/${dramaId}/stage-library`
+  const uploadWalk = await fetch(library + '/blobs', { method: 'POST', body: form })
+  expect(uploadWalk.ok).toBe(true)
+  const { blobId } = await uploadWalk.json()
+  const assetId = 'walk-' + walk.contentHash
+  const storedWalk = await fetch(library + '/entries/' + assetId, {
+    method: 'PUT', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      entry: { id: assetId, kind: 'animation', name: walk.name, rig: walk.rig, duration: walk.duration,
+        contentHash: walk.contentHash, blobId, createdAt: Date.now() },
+      blobRefs: [{ blobId, role: 'animation' }],
+    }),
+  })
+  expect(storedWalk.ok, await storedWalk.text()).toBe(true)
+  const actor = 'model:MannyMix'
+  const { trackId } = (await stageEdit({ type: 'createAnimationTrack', objectId: actor })).operation
+  const { clipId } = (await stageEdit({ type: 'insertAnimationClip', objectId: actor, trackId,
+    assetId, startMs: 0, sourceInMs: 0, sourceOutMs: 1000, repeat: 1 })).operation
+  await stageEdit({ type: 'setTrackBlend', objectId: actor, trackId, influence: 0.5 })
+  await stageEdit({ type: 'setClipBlend', objectId: actor, clipId, influence: 0.25 })
+  const verifyBlend = async () => {
+    const raw = (await sceneState()).sheetsById.Scene.staticOverrides.byObject.MannyMix.animationTracks
+    expect(JSON.parse(raw).tracks).toContainEqual(expect.objectContaining({
+      id: trackId, influence: 0.5, strips: [expect.objectContaining({ id: clipId, assetId, influence: 0.25 })],
+    }))
+  }
+  await verifyBlend()
+  const camera = await command({ type: 'createCamera' })
+  const rail = await stageEdit({
+    type: 'createCustomPath', points: [position, { x: 3, y: 0, z: 2 }], closed: false,
+  })
+  await stageEdit({
+    type: 'bindCameraPath', objectId: camera.objectId, pathId: rail.operation.pathId, progressMode: 'independent',
+  })
+  const cameraKey = await stageEdit({
+    type: 'setCameraPathKeyframe', objectId: camera.objectId, timeSeconds: 1, progress: 0.5,
+  })
+  const verifyCamera = async () => {
+    expect(await command({ type: 'getCameraPath', objectId: camera.objectId })).toMatchObject({
+      status: 'bound', progressMode: 'independent', pathId: rail.operation.pathId, revision: cameraKey.revision,
+    })
+  }
+  await verifyCamera()
+  console.log('P4 Studio: failed Pipe rollback, clip blending and camera path keys verified')
+
   await expect.poll(async () => {
     const scene = await sceneState()
     const entries = JSON.parse(String(scene.sheetsById.Scene.staticOverrides.byObject.Placements.list)) as Array<{ key: string }>
@@ -381,8 +491,41 @@ manny | ik("armL", [0.4, 1.2, 0.2], mode="local")`
     await expect(xField(page)).toHaveValue('2', { timeout: 30_000 })
   }
   expect(await xOf('Box')).toBe(2)
+  await convergeX('AgentTwin', 65, pages)
+  const persisted = (await sceneState()).sheetsById.Scene.staticOverrides.byObject
+  expect(persisted['Key Light'].intensity).toBe(2)
+  expect(JSON.stringify(persisted.PipeCopy)).toContain(textureId)
+  await verifyCamera()
+  await verifyBlend()
   expect(errors).toEqual([])
   console.log('P41 capabilities: reload persistence verified')
+
+  const fresh = await bob.evaluate(async dramaId => {
+    const modulePath = '/src/stage/api.ts'
+    const { createStageScene } = await import(modulePath)
+    return createStageScene({ dramaId, baseUrl: '', protocol: 4 }, 'Studio Agent')
+  }, dramaId)
+  id = fresh.id
+  path = `${collection}/${id}`
+  expect(await read()).toMatchObject({ protocol: 4, collaboration: true })
+  announced = false
+  await bob.goto(`/#/dramas/${dramaId}/stage/${id}`)
+  await expect.poll(() => announced, { timeout: 30_000 }).toBe(true)
+  await stageEdit({ type: 'placePrimitive', name: 'Box', kind: 'box', position })
+  await convergeX('Box', 0, [bob])
+  await move(bob, 'Box', 1)
+  await convergeX('Box', 1, [bob])
+  await stageEdit({ type: 'transformModel', objectId: 'model:Box', transform: { position: { ...position, x: 2 } } })
+  await convergeX('Box', 2, [bob])
+  await bob.keyboard.press('ControlOrMeta+z')
+  await convergeX('Box', 1, [bob])
+  await bob.keyboard.press('ControlOrMeta+Shift+z')
+  await convergeX('Box', 2, [bob])
+  await bob.reload({ waitUntil: 'domcontentloaded' })
+  await ready(bob)
+  await convergeX('Box', 2, [bob])
+  expect(errors).toEqual([])
+  console.log('P4 Studio: single user and Agent on a new scene, undo, redo and reopen verified')
 } catch (error) {
   for (const context of browser?.contexts() ?? []) {
     for (const page of context.pages()) console.error(await page.locator('body').innerText())
