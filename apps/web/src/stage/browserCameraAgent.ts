@@ -1,6 +1,6 @@
 import { bytesToBase64 } from '@dreamloom/script-core'
 import {
-  CameraAgentError, cameraEditorHeader, parseCameraAgentCommand, type CameraAgentResult,
+  CameraAgentError, cameraEditorHeader, headlessCameraTools, parseCameraAgentCommand, type CameraAgentResult,
 } from '@dreamloom/script-core/camera-agent'
 import type { CameraAgentRequest } from '../../../desktop/src/camera-protocol.js'
 import { appConfig } from '../config.js'
@@ -87,7 +87,7 @@ export function attachBrowserCameraEditor(
   host?.attach({ dramaId: scene.dramaId, sceneId: scene.sceneId, name: scene.name }, async (request, signal) => {
     try {
       const command = parseCameraAgentCommand(request.command)
-      if (!request.turnId || !['inspect', 'inspectModel', 'inspectContext', 'validatePipe', 'editStage'].includes(command.type)) {
+      if (!request.turnId || !Object.hasOwn(headlessCameraTools, command.type)) {
         throw new CameraAgentError('COMMAND_FAILED')
       }
       const result = await dispatchEditor(editor, { ...request, command }, signal)

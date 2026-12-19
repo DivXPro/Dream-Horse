@@ -6,13 +6,14 @@ import { assertCameraAgentActive, waitForCameraJob } from './desktopCamera.js'
 import { adjustCharacterPose, editCharacterPose, readCharacterRig, readLibraryPose, withPoseControls } from './cameraStagePose.js'
 import { setStageObjectName } from './stageObjectNames.js'
 import { readAnimationFrames } from './cameraAnimationFrames.js'
+import { editStageResource } from './cameraStageResources.js'
 
 type ListResources = Extract<CameraAgentCommand, { type: 'listResources' }>
 type EditStage = Extract<CameraAgentCommand, { type: 'editStage' }>
 
 export async function listCameraStageResources(api: WorkbenchApi, command: ListResources, readScene: WorkbenchHandle['getCommittedSceneState'], signal: AbortSignal) {
   const { sceneId, kind, objectId, poseAssetId, offset = 0 } = command
-  if (kind === 'timelineKeys') throw new CameraAgentError('INVALID_STAGE_EDIT')
+  if (kind === 'timelineKeys' || kind === 'pathPoints') throw new CameraAgentError('INVALID_STAGE_EDIT')
   if (kind === 'pathClips') {
     if (!objectId) throw new CameraAgentError('INVALID_STAGE_EDIT')
     await waitForMountedStageObject(api, objectId, signal)
@@ -253,6 +254,14 @@ async function runStageEdit(api: WorkbenchApi, project: IProject, { expectedRevi
         ...(pivot !== undefined && { pivot }),
       })
       return { revision, operation }
+    }
+    case 'editPath':
+    case 'createAnchor':
+    case 'setAnchorParent':
+    case 'setCameraAim': {
+      if (operation.type === 'editPath') await waitForMountedStageObject(api, operation.pathId, signal)
+      assertCameraAgentActive(signal)
+      return editStageResource(api, operation, expectedRevision)
     }
     case 'createPath': {
       const { preset, center } = operation

@@ -3,6 +3,7 @@ import { pipeError } from './pipeError.js'
 import { withModelingAccess } from './modelingAccess.js'
 import { characterPathClipProgress, parseCharacterPathTimeline } from '@camera-sdk/characterPaths/timeline.js'
 import type { WorkbenchApi, WorkbenchHandle } from '@dreamerbird/workbench'
+import type { ObjectAddressKey, SheetId } from '@dreamerbird/core'
 import { PerspectiveCamera, Vector3 } from 'three'
 import { CameraAgentError, parseCameraAgentResult, type CameraAgentResult } from '@dreamloom/script-core'
 import type { CameraPreviewView } from '@dreamloom/script-core/camera-agent'
@@ -225,14 +226,19 @@ export async function runCameraAgentCommand(
       assertCameraAgentActive(signal)
       if (shared) sharedCameraSnapshot(shared, revision)
       const names = shared ? new Map<string, string>() : readStageObjectNames(project)
+      // 重开场景时视口挂载晚于对象注册，父级和瞄准关系已在持久化状态中。
+      const stored = objects.some(item => !item.mounted && (item.kind === 'camera' || item.kind === 'anchor'))
+        ? editor.getCommittedSceneState().sheetsById['Scene' as SheetId]?.staticOverrides?.byObject : undefined
       const cameras = objects.flatMap(({ kind, id, key, name, props }) => {
         if (kind !== 'camera' || !isCameraId(id)) return []
+        const aimTarget = props?.aimTarget ?? stored?.[key as ObjectAddressKey]?.aimTarget
         const position = readVector(props?.position)
         const rotation = readVector(props?.rotation)
         return [{
           objectId: id,
           // Older Camera Studio projects store the name under a matching folder.
           label: (names.get(key) ?? name ?? key.replace(/ \/ Camera$/, '')).slice(0, 255),
+          ...(typeof aimTarget === 'string' && aimTarget && { aimTarget }),
           ...(position && { position }),
           ...(rotation && { rotation }),
         }]
@@ -240,6 +246,7 @@ export async function runCameraAgentCommand(
       const activeCameraId = cameras.find(({ objectId }) => objectId === view.cameraId)?.objectId ?? null
       const stageObjects = objects.flatMap(({ id, kind, key, name, mounted, props }) => {
         if (kind === 'camera') return []
+        const anchorParent = kind === 'anchor' && (props?.parent ?? stored?.[key as ObjectAddressKey]?.parent)
         const position = readVector(props?.position)
         const rotation = readVector(props?.rotation)
         const scale = readVector(props?.scale)
@@ -255,6 +262,7 @@ export async function runCameraAgentCommand(
         const progress = clip ? characterPathClipProgress(clip, timeMs) : props?.characterPathProgress
         return [{
           objectId: id, kind, label: (names.get(key) ?? name ?? (kind === 'model' ? stageObjectLabel(key, scene.name) : key)).slice(0, 255), mounted,
+          ...(typeof anchorParent === 'string' && anchorParent && { anchorParent }),
           ...(position && { position }), ...(rotation && { rotation }), ...(scale && { scale }),
           ...(typeof animationAssetId === 'string' && animationAssetId.length > 0 && { animationAssetId }),
           ...(defaultPose && { defaultPose }),
@@ -271,6 +279,23 @@ export async function runCameraAgentCommand(
       }
     }
     case 'listResources': {
+      if (command.kind === 'pathPoints') {
+        const { pathId, offset = 0 } = command
+        if (!pathId) throw new CameraAgentError('INVALID_STAGE_EDIT')
+        await waitForMountedStageObject(api, pathId, signal)
+        const { points, revision, ...path } = await api.paths.get({ pathId })
+        assertCameraAgentActive(signal)
+        if (shared) sharedCameraSnapshot(shared, observed?.revision)
+        const entries = points.slice(offset, offset + 32).map(({ pointKey, ...point }) => ({
+          id: pointKey, label: pointKey, point,
+        }))
+        const nextOffset = offset + entries.length
+        return parseCameraAgentResult({
+          type: command.type, sceneId, kind: command.kind, entries,
+          path: { ...path, offset, revision: observed?.revision ?? revision },
+          ...(nextOffset < points.length && { nextOffset }),
+        }, command)
+      }
       if (command.kind === 'timelineKeys') {
         const { objectId, property, offset = 0 } = command
         if (!observed || !objectId || !property) throw new CameraAgentError('INVALID_STAGE_EDIT')
@@ -391,7 +416,10 @@ export async function runCameraAgentCommand(
         const { x, y, z } = camera.rotation
         return { position, rotation: { x, y, z } }
       })()
-      const { objectId, revision } = shared ? await editSharedCamera(shared, transform, signal) : await api.cameras.create({ transform })
+      const { expectedRevision } = command
+      if (shared && expectedRevision !== undefined) sharedCameraSnapshot(shared, expectedRevision)
+      const { objectId, revision } = shared ? await editSharedCamera(shared, transform, signal)
+        : await api.cameras.create({ transform, ...(expectedRevision !== undefined && { expectedRevision }) })
       assertCameraAgentActive(signal)
       if (!isCameraId(objectId)) throw new CameraAgentError('COMMAND_FAILED')
       return { type: command.type, sceneId, objectId, revision }

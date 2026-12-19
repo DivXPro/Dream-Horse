@@ -19,7 +19,7 @@ const previewView = z.object({ position: vector, target: vector, fov: z.number()
 export type CameraPreviewView = z.infer<typeof previewView>
 const safeText = z.string().min(1).regex(/^[^\u0000-\u001f\u007f]+$/)
 const resourceId = safeText.max(255)
-const resourceKind = z.enum(['model', 'pose', 'animation', 'path', 'poseControls', 'animationTracks', 'animationFrames', 'pathClips', 'timelineKeys'])
+const resourceKind = z.enum(['model', 'pose', 'animation', 'path', 'poseControls', 'animationTracks', 'animationFrames', 'pathClips', 'timelineKeys', 'pathPoints'])
 const progress = z.number().finite().min(0).max(100)
 const output = z.object({
   width: z.number().int().min(1).max(16_384),
@@ -142,6 +142,29 @@ const createPath = z.object({
   type: z.literal('createPath'), preset: resourceId, center: vector.optional(),
 }).strict()
 const createCustomPath = z.object({ type: z.literal('createCustomPath'), points: z.array(vector).min(2).max(100).describe('Path-local points in meters. The path origin is chosen automatically.'), closed: z.boolean() }).strict()
+const handleType = z.enum(['auto', 'aligned', 'free', 'vector'])
+const pointKey = resourceId
+const pathEdit = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('add'), position: vector.optional() }).strict(),
+  z.object({ kind: z.literal('insert'), pointKey }).strict(),
+  z.object({ kind: z.literal('update'), pointKey, position: vector.optional(), tilt: z.number().finite().optional(),
+    handleType: handleType.optional(),
+    handles: z.object({ side: z.enum(['left', 'right']), offset: vector }).strict().optional(),
+  }).strict(),
+  z.object({ kind: z.literal('timing'), pointKey, u: z.number().min(0).max(1).nullable() }).strict(),
+  z.object({ kind: z.literal('delete'), pointKey }).strict(),
+  z.object({ kind: z.literal('closed'), closed: z.boolean() }).strict(),
+]).refine(edit => edit.kind !== 'update' || edit.position !== undefined || edit.tilt !== undefined ||
+  edit.handles !== undefined || edit.handleType !== undefined)
+const editPath = z.object({ type: z.literal('editPath'), pathId, edit: pathEdit }).strict()
+const boneTarget = z.string().max(255).regex(/^bone:[^#\u0000-\u001f\u007f]+#(head|chest|handL|handR|legL|legR)$/)
+const createAnchor = z.object({ type: z.literal('createAnchor'), position: vector }).strict()
+const setAnchorParent = z.object({
+  type: z.literal('setAnchorParent'), objectId: anchorId, parent: z.union([anchorId, modelId, cameraId, boneTarget]).nullable(),
+}).strict()
+const setCameraAim = z.object({
+  type: z.literal('setCameraAim'), objectId: cameraId, target: z.union([anchorId, boneTarget]).nullable(),
+}).strict()
 const bindPath = z.object({ type: z.literal('bindPath'), objectId: modelId, pathId, orient: z.boolean(),
   influence: z.number().finite().min(0).max(1).describe('Path influence weight.').optional(), tilt: z.boolean().optional() }).strict()
 const progressCurve = z.array(z.object({
@@ -383,6 +406,7 @@ const editActionKeys = z.object({ type: z.literal('editActionKeys'), objectId: m
   ]),
 }).strict()
 const stageOperation = z.discriminatedUnion('type', [
+  editPath, createAnchor, setAnchorParent, setCameraAim,
   duplicateObject, setParent, updateProperty, transformModels, importModel, editTimelineKeys,
   selectModels, bakeModel, editModifiers, createMesh, editTopology, editMeshes, setTrackBlend, setClipBlend, setActionCurve, editActionKeys,
   z.object({ type: z.literal('executePipe'), script: pipeScript }).strict(),
@@ -393,6 +417,7 @@ const stageOperation = z.discriminatedUnion('type', [
   extendTimeline, seekTimeline,
 ]).refine(operation => {
   if (operation.type === 'setParent') return operation.objectId !== operation.parentId
+  if (operation.type === 'setAnchorParent') return operation.objectId !== operation.parent
   const targets = operation.type === 'editMeshes' ? operation.targets : operation.type === 'editTopology' ? [operation] : []
   return targets.every(({ objectId, ops }) => ops.every(op => {
     if (op.op === 'join') return ops.length === 1 &&
@@ -431,6 +456,7 @@ export const cameraAgentInputs = {
     rig: resourceId.optional(), offset: z.number().int().nonnegative().safe().optional(),
     objectId: modelId.optional().describe('Model to inspect for poses, pose controls, animation tracks, timeline keys, or path clips.'),
     property: timelineProperty.optional().describe('For timelineKeys, pose or a transform component such as rotation.z.'),
+    pathId: pathId.optional().describe('For pathPoints, the scene path to inspect.'),
     poseAssetId: resourceId.optional().describe('For kind pose, fetch this exact entry with its bone transforms.'),
     timeSeconds: seconds.optional().describe('For poseControls, inspect controls at this time.'),
     animationAssetId: resourceId.optional().describe('For animationFrames, sample this animation asset.'),
@@ -440,7 +466,7 @@ export const cameraAgentInputs = {
   openProductionStage: cameraProductionDestinationSchema.extend({ name: stageName }),
   openStage: z.object({ sceneId }).strict(),
   createCamera: z.object({
-    sceneId,
+    sceneId, expectedRevision: revision.optional(),
     transform: z.object({ position: vector, rotation: vector }).strict().optional(),
   }).strict(),
   updateCamera: z.object({
@@ -494,6 +520,9 @@ const command = z.discriminatedUnion('type', [
 }, { message: 'Semantic face pages contain at most 128 faces.' }).refine((value) => {
   if (value.type !== 'listResources') return true
   const { kind, objectId, poseAssetId, timeSeconds, animationAssetId, timesSeconds } = value
+  if (kind === 'pathPoints') return !!value.pathId && !objectId && !value.property && !value.query && !value.rig &&
+    !poseAssetId && timeSeconds === undefined && !animationAssetId && !timesSeconds
+  if (value.pathId !== undefined) return false
   if (kind === 'timelineKeys') return Boolean(objectId && value.property) && !value.query && !value.rig &&
     !poseAssetId && timeSeconds === undefined && !animationAssetId && !timesSeconds
   if (value.property !== undefined) return false
@@ -508,6 +537,20 @@ const command = z.discriminatedUnion('type', [
 })
 
 export type CameraAgentCommand = z.infer<typeof command>
+
+export const headlessCameraTools = {
+  inspect: 'inspect_camera_studio',
+  inspectContext: 'inspect_camera_studio_context',
+  inspectModel: 'inspect_camera_studio_model',
+  validatePipe: 'validate_camera_studio_pipe',
+  editStage: 'edit_camera_studio_stage',
+  listResources: 'list_camera_studio_resources',
+  getAction: 'get_camera_studio_action',
+  getCameraPath: 'get_camera_studio_camera_path',
+  measureSeatContact: 'measure_camera_studio_seat_contact',
+  createCamera: 'add_camera_studio_camera',
+  updateCamera: 'update_camera_studio_camera',
+} as const satisfies Partial<Record<CameraAgentCommand['type'], string>>
 
 // Both transports must allow the modeling Worker to finish before cancelling its edit lease.
 export function cameraCommandTimeoutMs(command: CameraAgentCommand) {
@@ -592,10 +635,12 @@ const result = z.union([
     revision, activeCameraId: cameraId.nullable(),
     cameras: z.array(z.object({
       objectId: cameraId, label: z.string().max(255),
+      aimTarget: z.union([anchorId, boneTarget]).optional(),
       position: vector.optional(), rotation: vector.optional(),
     }).strict()),
     objects: z.array(z.object({
       objectId, label: z.string().max(255), kind: z.enum(['model', 'path', 'anchor']), mounted: z.boolean(),
+      anchorParent: z.union([anchorId, modelId, cameraId, boneTarget]).optional(),
       position: vector.optional(), rotation: vector.optional(), scale: vector.optional(),
       animationAssetId: resourceId.optional(), pathProgress: progress.optional(),
       defaultPose: z.union([z.object({ kind: z.literal('lib'), assetId: resourceId }).strict(),
@@ -608,7 +653,14 @@ const result = z.union([
   z.object({
     type: z.literal('listResources'), sceneId, kind: resourceKind,
     track: z.object({ revision, objectId: modelId, property: timelineProperty, offset: revision }).strict().optional(),
+    path: z.object({
+      pathId, revision, offset: revision, closed: z.boolean(), progress: z.number().finite(),
+      transform: z.object({ position: vector, rotation: vector, scale: vector }).strict(),
+    }).strict().optional(),
     entries: z.array(z.object({
+      point: z.object({ position: vector, handleType, handles: z.object({ left: vector, right: vector }).strict(),
+        tilt: z.number().finite(), u: z.number().min(0).max(1), timing: z.enum(['fixed', 'auto', 'explicit']),
+      }).strict().optional(),
       keyframe: z.object({
         timeSeconds: seconds, interpolation: z.enum(['bezier', 'hold']), handles, connectedRight: z.boolean(),
         value: z.number().finite().optional(),
@@ -649,6 +701,8 @@ const result = z.union([
       duplicateObject.extend({ createdId: modelId }), setParent, updateProperty, transformModels, importModel.extend({ assetId: resourceId }), editTimelineKeys,
       transformModel, deleteObject, renameObject, createGroup.extend({ groupId }), updateGroup, deleteGroup, transformGroup,
       createPath.extend({ pathId }), createCustomPath.extend({ pathId }), bindPath,
+      editPath.extend({ createdPointKey: pointKey.optional(), pathDeleted: z.boolean().optional() }),
+      createAnchor.extend({ objectId: anchorId }), setAnchorParent, setCameraAim,
       insertPathClip.extend({ clipId: resourceId }), updatePathClip, removePathClip, setRootMotion, applyAnimation,
       createAnimationTrack.extend({ trackId: resourceId }), removeAnimationTrack,
       insertAnimationClip.extend({ clipId: resourceId }), updateAnimationClip, moveAnimationClip, removeAnimationClip,
@@ -695,6 +749,17 @@ export function matchesStageEdit(
   receipt: Extract<CameraAgentResult, { type: 'editStage' }>['operation'],
 ): boolean {
   if (receipt.type !== operation.type) return false
+  if (operation.type === 'editPath' && receipt.type === 'editPath') {
+    const { createdPointKey, pathDeleted, ...echo } = receipt
+    const adds = operation.edit.kind === 'add' || operation.edit.kind === 'insert'
+    return sameEditValue(operation, echo) && adds === (createdPointKey !== undefined) &&
+      (operation.edit.kind === 'delete') === (pathDeleted !== undefined)
+  }
+  if (operation.type === 'createAnchor' && receipt.type === 'createAnchor') {
+    return sameEditValue(operation.position, receipt.position)
+  }
+  if (operation.type === 'setAnchorParent' || operation.type === 'setCameraAim') return sameEditValue(operation, receipt)
+  if ('pathId' in operation && (!('pathId' in receipt) || receipt.pathId !== operation.pathId)) return false
   if (operation.type === 'duplicateObject') {
     return sameEditValue({ ...operation, createdId: 'model:' + operation.name }, receipt)
   }
@@ -745,6 +810,11 @@ export function parseCameraAgentResult(value: unknown, request?: CameraAgentComm
     }).strict().parse(value)
   }
   const parsed = result.parse(value)
+  if (request?.type === 'listResources' && request.kind === 'pathPoints') {
+    if (parsed.type !== 'listResources' || parsed.kind !== request.kind || parsed.sceneId !== request.sceneId ||
+        !parsed.path || parsed.path.pathId !== request.pathId || parsed.path.offset !== (request.offset ?? 0) ||
+        parsed.entries.some(entry => !entry.point)) throw new CameraAgentError('COMMAND_FAILED')
+  }
   if (request?.type === 'listResources' && request.kind === 'timelineKeys') {
     if (parsed.type !== 'listResources' || parsed.kind !== request.kind || parsed.sceneId !== request.sceneId ||
         !parsed.track || parsed.track.objectId !== request.objectId || parsed.track.property !== request.property ||

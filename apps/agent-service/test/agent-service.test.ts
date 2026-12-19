@@ -1405,8 +1405,10 @@ test('MCP modeling uses a scoped headless host only for active editors', async (
     expect(tools).toContainEqual(edit)
     expect(tools).toContainEqual(expect.objectContaining({ name: 'inspect_camera_studio_context', annotations: { readOnlyHint: true } }))
     expect(tools.map(({ name }: { name: string }) => name).filter((name: string) => name.includes('camera_studio')).sort())
-      .toEqual(['edit_camera_studio_stage', 'inspect_camera_studio', 'inspect_camera_studio_context',
-        'inspect_camera_studio_model', 'validate_camera_studio_pipe'])
+      .toEqual(['add_camera_studio_camera', 'edit_camera_studio_stage', 'get_camera_studio_action',
+        'get_camera_studio_camera_path', 'inspect_camera_studio', 'inspect_camera_studio_context',
+        'inspect_camera_studio_model', 'list_camera_studio_resources', 'measure_camera_studio_seat_contact',
+        'update_camera_studio_camera', 'validate_camera_studio_pipe'])
     const call = async (name: string, args: object) =>
       (await (await mcpRequest(path, 'tools/call', { name, arguments: args }, token)).json()).result
     expect(await call('inspect_camera_studio_context', { sceneId: 'stage' })).toMatchObject({ structuredContent: context })

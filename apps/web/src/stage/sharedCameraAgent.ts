@@ -19,6 +19,7 @@ import { validateStillExportArgs, validateVideoExportArgs } from '@camera-sdk/vi
 import { CameraAgentError, parseCameraAgentResult, type CameraAgentCommand } from '@dreamloom/script-core'
 import { assertCameraAgentActive } from './desktopCamera.js'
 import { characterPoseBones } from './cameraStagePose.js'
+import { editStageResource } from './cameraStageResources.js'
 import { pipeActionCommands, refineActionPlan, sharedActionCommands } from './sharedAgentActions.js'
 import type { WorkbenchApi } from '@dreamerbird/workbench'
 import { pipeError } from './pipeError.js'
@@ -1553,6 +1554,13 @@ export async function editSharedStage(
       break
     case 'deleteGroup': add('collection:' + op.groupId, 'collection', ['delete']); break
     case 'extendTimeline': add('scene:sequence', 'sequence_length', [op.durationSeconds]); break
+    case 'editPath':
+    case 'createAnchor':
+    case 'setAnchorParent':
+    case 'setCameraAim': {
+      const changes = await editStageResource(resources(shared, signal), op, base)
+      return parseCameraAgentResult({ type: command.type, sceneId: command.sceneId, ...changes }, command)
+    }
     case 'createPath':
     case 'createCustomPath':
     case 'bindCameraPath':

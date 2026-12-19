@@ -30,7 +30,7 @@ test.runIf(process.env.DREAMLOOM_TEST_WEB_DIST === '1')('MCP edits a bound scene
   try {
     const workerUrl = await worker.listen({ port: 0, host: '127.0.0.1' })
     system = await buildServer({
-      dbPath: ':memory:', assetStorage: createLocalObjectStorage(directory),
+      dbPath: join(directory, 'scene.db'), assetStorage: createLocalObjectStorage(join(directory, 'assets')),
       remoteAgent: { origin: new URL(workerUrl), privateKey: keys.privateKey, mcpOnly: true },
     })
     await system.register(fastifyStatic, { root: fileURLToPath(new URL('../../web/dist/', import.meta.url)) })
@@ -171,6 +171,78 @@ test.runIf(process.env.DREAMLOOM_TEST_WEB_DIST === '1')('MCP edits a bound scene
     expect(await inspectShared()).toMatchObject({
       inputHash: final.inputHash, topology: final.topology, stats: final.stats, modifiers: final.modifiers,
     })
+
+    const replayRig = async (protocol?: 4) => {
+      await camera!.close()
+      sceneId = await createScene('Camera motion', protocol)
+      camera = open()
+      const inspectScene = () => tool('inspect_camera_studio')
+      const change = async (operation: object) => tool(edit, {
+        operation, expectedRevision: (await inspectScene()).revision,
+      })
+      const origin = { x: 0, y: 0, z: 0 }
+      const end = { x: 4, y: 0, z: 0 }
+      const { pathId } = (await change({ type: 'createCustomPath', points: [origin, end], closed: false })).operation
+      const points = (offset = 0) => tool('list_camera_studio_resources', { kind: 'pathPoints', pathId, offset })
+      const modify = (edit: object) => change({ type: 'editPath', pathId, edit })
+      const start = await points()
+      expect(start.entries).toHaveLength(2)
+      expect(start.path.revision).toBe((await inspectScene()).revision)
+      const { createdPointKey: pointKey } = (await modify({ kind: 'insert', pointKey: start.entries[0].id })).operation
+      const position = { x: 2, y: 1, z: 0 }
+      const offset = { x: 0.5, y: 0, z: 0 }
+      await modify({ kind: 'update', pointKey, position, tilt: 0.25, handleType: 'free', handles: { side: 'right', offset } })
+      await modify({ kind: 'timing', pointKey, u: 0.4 })
+      const authored = await points(1)
+      expect(authored.entries[0]).toMatchObject({
+        id: pointKey, point: { position, tilt: 0.25, handleType: 'free', handles: { right: offset }, timing: 'explicit', u: 0.4 },
+      })
+      await modify({ kind: 'timing', pointKey, u: null })
+      const extra = await modify({ kind: 'add', position: { x: 5, y: 0, z: 1 } })
+      await modify({ kind: 'closed', closed: true })
+      expect((await points()).path.closed).toBe(true)
+      await modify({ kind: 'closed', closed: false })
+      expect((await modify({ kind: 'delete', pointKey: extra.operation.createdPointKey })).operation.pathDeleted).toBe(false)
+      const parent = (await change({ type: 'createAnchor', position: { x: 1, y: 0, z: 0 } })).operation.objectId
+      const child = (await change({ type: 'createAnchor', position })).operation.objectId
+      await change({ type: 'setAnchorParent', objectId: child, parent })
+      const create = {
+        expectedRevision: (await points()).path.revision,
+        transform: { position: { x: 0, y: 1, z: 5 }, rotation: origin },
+      }
+      const shot = await tool('add_camera_studio_camera', create)
+      await tool('add_camera_studio_camera', create, 'REVISION_CONFLICT')
+      const update = { objectId: shot.objectId, position: { x: 1, y: 2, z: 6 }, expectedRevision: shot.revision }
+      await tool('update_camera_studio_camera', update)
+      await tool('update_camera_studio_camera', update, 'REVISION_CONFLICT')
+      expect((await inspectScene()).cameras).toContainEqual(expect.objectContaining({
+        objectId: shot.objectId, position: update.position,
+      }))
+      await change({ type: 'setCameraAim', objectId: shot.objectId, target: child })
+      const verify = async () => {
+        const scene = await inspectScene()
+        expect(scene.objects).toContainEqual(expect.objectContaining({ objectId: child, anchorParent: parent }))
+        expect(scene.cameras).toContainEqual(expect.objectContaining({ objectId: shot.objectId, aimTarget: child }))
+        const { entries, path } = await points()
+        expect(path.closed).toBe(false)
+        expect(entries).toHaveLength(3)
+        expect(entries[1]).toMatchObject({ id: pointKey, point: { position, timing: 'auto' } })
+        return entries
+      }
+      const expected = await verify()
+      await camera.close()
+      camera = open()
+      expect(await verify()).toEqual(expected)
+      await tool('update_camera_studio_camera', update, 'REVISION_CONFLICT')
+      await change({ type: 'setCameraAim', objectId: shot.objectId, target: null })
+      await change({ type: 'setAnchorParent', objectId: child, parent: null })
+      const detached = await inspectScene()
+      expect(detached.objects.find((item: { objectId: string }) => item.objectId === child).anchorParent).toBeUndefined()
+      expect(detached.cameras.find((item: { objectId: string }) => item.objectId === shot.objectId).aimTarget).toBeUndefined()
+      return expected
+    }
+    const local = await replayRig()
+    expect(await replayRig(4)).toEqual(local)
   } finally {
     await camera?.close()
     await Promise.all([system?.close(), worker.close()])

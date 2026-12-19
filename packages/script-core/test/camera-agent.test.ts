@@ -2,6 +2,28 @@ import { describe, expect, it } from 'vitest'
 import { cameraCommandTimeoutMs, matchesStageEdit, parseCameraAgentCommand, parseCameraAgentResult } from '../src/camera-agent.js'
 
 describe('Camera Studio Agent contract', () => {
+  it('checks point edits, generated IDs, anchor parenting and aim targets at both boundaries', () => {
+    const command = { type: 'editStage', sceneId: 'stage', expectedRevision: 6 }
+    const receipt = { type: 'editStage', sceneId: 'stage', revision: 7 }
+    const pathId = 'path:Route'
+    const insert = { type: 'editPath', pathId, edit: { kind: 'insert', pointKey: 'P1' } }
+    const parent = { type: 'setAnchorParent', objectId: 'anchor:A', parent: 'model:Actor' }
+    const aim = { type: 'setCameraAim', objectId: 'camera:Shot', target: 'anchor:A' }
+    for (const [operation, correct, forged] of [
+      [insert, { ...insert, createdPointKey: 'P3' }, { ...insert, createdPointKey: 'P3', pathId: 'path:Other' }],
+      [parent, parent, { ...parent, parent: null }], [aim, aim, { ...aim, target: 'anchor:B' }],
+    ]) {
+      const request = parseCameraAgentCommand({ ...command, operation })
+      expect(parseCameraAgentResult({ ...receipt, operation: correct }, request).type).toBe('editStage')
+      expect(() => parseCameraAgentResult({ ...receipt, operation: forged }, request)).toThrow()
+    }
+    for (const operation of [
+      { ...insert, edit: { kind: 'update', pointKey: 'P1' } },
+      { ...insert, edit: { kind: 'timing', pointKey: 'P1', u: 1.1 } },
+      { ...parent, parent: parent.objectId }, { ...aim, target: 'path:Wrong' },
+    ]) expect(() => parseCameraAgentCommand({ ...command, operation })).toThrow()
+  })
+
   it('rejects invalid timeline queries and mismatched pages', () => {
     const input = { type: 'listResources', sceneId: 'abc', kind: 'timelineKeys',
       objectId: 'model:Actor', property: 'position.x', offset: 1 }

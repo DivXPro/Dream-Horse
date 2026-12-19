@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { chromium, type Browser, type Page } from 'playwright-core'
 import {
-  CameraAgentError, cameraAgentErrorCodes, parseCameraAgentCommand, parseCameraAgentResult,
+  CameraAgentError, cameraAgentErrorCodes, headlessCameraTools, parseCameraAgentCommand, parseCameraAgentResult,
   type CameraAgentCommand, type CameraAgentExecutor, type CameraAgentScope,
 } from '@dreamloom/script-core/camera-agent'
 
@@ -13,7 +13,9 @@ type Binding = CameraAgentScope & {
   chromiumSandbox?: boolean
 }
 type Dispatch = { id: number; turnId: string; dramaId: string; sceneId: string; command: CameraAgentCommand }
-type Reply = { error?: string; pipe?: unknown; result?: { revision?: number } }
+type Reply = { error?: string; pipe?: unknown; result?: {
+  revision?: number; path?: { revision: number }; track?: { revision: number }
+} }
 type Run = (request: Dispatch, signal: AbortSignal) => Promise<Reply>
 declare global {
   interface Window {
@@ -87,16 +89,19 @@ export function createHeadlessCamera(binding: Binding) {
           const base = (words[0]! & 0xfffff) * 2 ** 32 + words[1]!
           let last: number | undefined
           this.run = async (request, signal) => {
-            if (request.command.type === 'editStage') {
-              if (last === undefined || request.command.expectedRevision !== base + last) {
+            const { command } = request
+            const { type } = command
+            if (type === 'editStage' || type === 'createCamera' || type === 'updateCamera') {
+              if (last === undefined || command.expectedRevision !== base + last) {
                 return { error: 'REVISION_CONFLICT' }
               }
-              request.command.expectedRevision = last
+              command.expectedRevision = last
             }
             const reply = await run(request, signal)
-            if (reply.result?.revision !== undefined) {
-              last = reply.result.revision
-              reply.result.revision = base + last
+            const versioned = type === 'listResources' ? reply.result?.path ?? reply.result?.track : reply.result
+            if (versioned?.revision !== undefined) {
+              last = versioned.revision
+              versioned.revision = base + last
             }
             return reply
           }
@@ -112,6 +117,7 @@ export function createHeadlessCamera(binding: Binding) {
     if (closed || scope.dramaId !== dramaId || scope.sessionId !== sessionId || scope.userId !== userId) return
     return async (input, cancellation) => {
       const command = parseCameraAgentCommand(input)
+      if (!Object.hasOwn(headlessCameraTools, command.type)) throw new CameraAgentError('COMMAND_FAILED')
       if (command.sceneId !== undefined && command.sceneId !== sceneId) throw new CameraAgentError('SCENE_MISMATCH')
       const signal = cancellation ? AbortSignal.any([lifetime, cancellation]) : lifetime
       if (closed || signal.aborted) throw new CameraAgentError('ABORTED')
