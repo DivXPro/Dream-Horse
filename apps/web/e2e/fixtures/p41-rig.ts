@@ -42,22 +42,25 @@ function inspectRig(page: Page, mode: Mode) {
   }, { mode, arm, hand })
 }
 
+async function enterRig(client: Page, mode: Mode) {
+  await client.getByRole('region', { name: '场景对象', exact: true })
+    .getByRole('listitem').filter({ hasText: /^MannyMix$/ }).click()
+  const button = client.getByRole('button', { name: labels[mode], exact: true })
+  await expect(button).toBeEnabled({ timeout: 30_000 })
+  await button.click()
+  await expect.poll(() => inspectRig(client, mode), { timeout: 20_000 }).not.toBeNull()
+}
+
+const placement = {
+  type: 'placeModel', assetId: 'dreamhorse-mannequin-manny-mixamo',
+  position: { x: 0, y: 0, z: 0 }, name: 'MannyMix',
+}
+
 async function checkRig(mode: Mode, { page, observer, edit, send, finish, read, undo, redo, reopen, drag }: GestureHarness) {
   const pages = [page, observer]
-  const model = await edit({
-    type: 'placeModel', assetId: 'dreamhorse-mannequin-manny-mixamo',
-    position: { x: 0, y: 0, z: 0 }, name: 'MannyMix',
-  })
+  const model = await edit(placement)
   await finish()
-  async function enter(client: Page) {
-    await client.getByRole('region', { name: '场景对象', exact: true })
-      .getByRole('listitem').filter({ hasText: /^MannyMix$/ }).click()
-    const button = client.getByRole('button', { name: labels[mode], exact: true })
-    await expect(button).toBeEnabled({ timeout: 30_000 })
-    await button.click()
-    await expect.poll(() => inspectRig(client, mode), { timeout: 20_000 }).not.toBeNull()
-  }
-  for (const client of pages) await enter(client)
+  for (const client of pages) await enterRig(client, mode)
   const state = async () => {
     const { pose, ...props } = (await read()).sheetsById.Scene.staticOverrides.byObject.MannyMix
     return { props, pose: pose ? JSON.parse(pose) : undefined }
@@ -149,7 +152,7 @@ async function checkRig(mode: Mode, { page, observer, edit, send, finish, read, 
   await redo()
   await verify(moved, result)
   await reopen()
-  for (const client of pages) await enter(client)
+  for (const client of pages) await enterRig(client, mode)
   await verify(moved, result)
 }
 
@@ -163,4 +166,62 @@ export function checkLocalIK(harness: GestureHarness) {
 
 export function checkFullbodyIK(harness: GestureHarness) {
   return checkRig('fullbody', harness)
+}
+
+export async function checkTimedFK({ page, observer, edit, read, undo, redo, reopen, drag }: GestureHarness) {
+  await edit(placement)
+  const right = 'mixamorigRightArm'
+  const rightRotation = [0, 0, Math.sin(0.15), Math.cos(0.15)]
+  const setFrame = (rotation: number[]) => edit({
+    type: 'applyCustomPose', objectId: 'model:MannyMix', timeSeconds: 0,
+    bones: [{ name: arm, rotation }, { name: right, rotation: rightRotation }],
+  })
+  const frame = async () => {
+    const sheet = (await read()).sheetsById.Scene
+    const tracks = sheet.sequence.tracksByObject.MannyMix
+    const track = tracks.trackData[tracks.trackIdByPropPath['["pose"]']]
+    expect(Object.keys(track.keyframes.byId)).toHaveLength(1)
+    const [key] = Object.values(track.keyframes.byId) as { id: string, position: number, value: string }[]
+    const { value, ...metadata } = key!
+    expect(metadata.position).toBe(0)
+    return { metadata, bones: JSON.parse(value).bones, props: sheet.staticOverrides.byObject.MannyMix }
+  }
+  await setFrame([0, 0, 0, 1])
+  const initial = await frame()
+  for (const client of [page, observer]) await enterRig(client, 'fk')
+  const { x, y, height } = (await inspectRig(page, 'fk'))!
+  await page.mouse.click(x, y)
+  await expect.poll(async () => (await inspectRig(page, 'fk'))?.selected).toBe(true)
+  const radius = height * 0.126
+  await drag({ x: x + radius, y }, { x: x + radius * 0.86, y: y - radius * 0.5 })
+  const moved = await frame()
+  const rotation = moved.bones[arm].rotation
+  expect(angle(rotation, initial.bones[arm].rotation)).toBeGreaterThan(0.1)
+  expect(moved.bones[right]).toEqual(initial.bones[right])
+  async function verify(expected: typeof initial) {
+    const current = await frame()
+    const actual = current.bones[arm].rotation
+    const target = expected.bones[arm].rotation
+    expect(angle(actual, target)).toBeLessThan(1e-10)
+    expect(current).toEqual({ ...initial, bones: { ...initial.bones, [arm]: { rotation: actual } } })
+    for (const client of [page, observer]) {
+      await expect.poll(async () => angle((await inspectRig(client, 'fk'))!.rotation, target)).toBeLessThan(1e-5)
+    }
+  }
+  await verify(moved)
+  await undo()
+  await verify(initial)
+  await redo()
+  await verify(moved)
+  await undo()
+  await verify(initial)
+  await setFrame(rotation)
+  await verify(moved)
+  await undo()
+  await verify(initial)
+  await redo()
+  await verify(moved)
+  await reopen()
+  for (const client of [page, observer]) await enterRig(client, 'fk')
+  await verify(moved)
 }
