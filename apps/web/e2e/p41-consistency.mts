@@ -288,7 +288,9 @@ try {
 
   const largeGlb = makeLargeGlb()
   console.log('P41 step: dense model buffer generated', largeGlb.length)
-  const uploadedBlobId = await uploadModel(alice, 'LargeModel', largeGlb)
+  const uploadedBlobId = await uploadModel(alice, 'LargeModel', [
+    { name: 'LargeModel.glb', mimeType: 'model/gltf-binary', buffer: largeGlb },
+  ])
   console.log('P41 step: large model uploaded and placed')
   const afterUpload = await read()
   const assets = afterUpload.scene.state.libraryAssets as Array<{
@@ -309,6 +311,23 @@ try {
   for (const page of pages) await expect(sceneObject(page, 'LargeModel')).toBeVisible({ timeout: 30_000 })
   console.log('P41 step: large model visible in both users')
 
+  const linked = new Map<string, string>()
+  for (const [name, files] of linkedModels()) {
+    const blobId = await uploadModel(alice, name, files)
+    const response = await app.inject({ method: 'GET', url: `/api/dramas/${dramaId}/stage-library/blobs/${blobId}` })
+    expect(response.statusCode).toBe(200)
+    const bytes = response.rawPayload
+    expect(createHash('sha256').update(bytes).digest('hex')).toBe(blobId)
+    const model = JSON.parse(bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12)))
+    expect(model.meshes[0].primitives[0].attributes.POSITION).toBeDefined()
+    expect(model.materials[0].pbrMetallicRoughness.baseColorTexture.index).toBe(0)
+    expect(model.images[0].bufferView).toBeDefined()
+    expect(model.images[0].uri).toBeUndefined()
+    expect(model.buffers[0].uri).toBeUndefined()
+    linked.set(name, blobId)
+    console.log('P4 linked model', name, bytes.length)
+  }
+
   await runBatch()
   console.log('P41 step: 1000 edit transaction committed')
   const final = await read()
@@ -318,6 +337,7 @@ try {
     console.log('P41 step: page reloaded')
     await ready(page)
     console.log('P41 step: page ready after reload')
+    for (const name of linked.keys()) await expect(sceneObject(page, name)).toBeVisible()
     await sceneObject(page, 'Batch').click()
     await expect(xField(page)).toHaveValue('1000', { timeout: 30_000 })
   }
@@ -325,9 +345,15 @@ try {
   expect(await positionOf('box')).toEqual({ x: 2, y: 0, z: 0 })
   expect((await placements()).some(entry => entry.key === 'AgentBlock')).toBe(true)
   expect((await placements()).some(entry => entry.key === 'LargeModel')).toBe(true)
+  for (const [name, blobId] of linked) {
+    expect((await read()).scene.state.libraryAssets).toContainEqual(expect.objectContaining({
+      entry: expect.objectContaining({ name, blobId }), modelBytes: 'blob:' + blobId,
+    }))
+  }
   expect(errors).toEqual([])
 
-  async function uploadModel(page: Page, name: string, glb: Buffer) {
+  type ModelFile = { name: string; mimeType: string; buffer: Buffer }
+  async function uploadModel(page: Page, name: string, files: ModelFile[]) {
     const stage = page.getByRole('region', { name: '摄影棚画布', exact: true })
     await stage.getByRole('button', { name: '添加', exact: true }).click()
     await page.locator('[data-command="add.model"]').click()
@@ -344,9 +370,7 @@ try {
     const chooserPromise = page.waitForEvent('filechooser')
     await panel.getByRole('button', { name: '导入文件', exact: true }).click()
     const chooser = await chooserPromise
-    await chooser.setFiles({
-      name: `${name}.glb`, mimeType: 'model/gltf-binary', buffer: glb,
-    })
+    await chooser.setFiles(files)
     const session = await uploadSession
     console.log('P41 step: upload session created')
     expect(session.status()).toBe(201)
@@ -439,6 +463,67 @@ try {
 
   function digestOf(edits: { uid: string; source: string }[]) {
     return geometryId(new TextEncoder().encode(JSON.stringify(edits)))
+  }
+
+  function* linkedModels(): Generator<[string, ModelFile[]]> {
+    const glb = makeLargeGlb(1792)
+    const end = 20 + glb.readUInt32LE(12)
+    const document = JSON.parse(glb.toString('utf8', 20, end))
+    const image = document.bufferViews.pop()
+    document.buffers = [{ uri: 'data/mesh.bin', byteLength: image.byteOffset }]
+    document.images = [{ uri: 'textures/albedo.png' }]
+    yield ['LinkedGLTF', [
+      { name: 'LinkedGLTF.gltf', mimeType: 'model/gltf+json', buffer: Buffer.from(JSON.stringify(document)) },
+      { name: 'mesh.bin', mimeType: 'application/octet-stream', buffer: glb.subarray(end + 8, end + 8 + image.byteOffset) },
+      { name: 'albedo.png', mimeType: 'image/png', buffer: glb.subarray(end + 8 + image.byteOffset) },
+    ]]
+    const fbx = `; FBX 7.4.0 project file
+FBXHeaderExtension:  {
+\tFBXVersion: 7400
+}
+Objects:  {
+\tGeometry: 1, "Geometry::Triangle", "Mesh" {
+\t\tVertices: *9 {
+\t\t\ta: 0,0,0,100,0,0,0,100,0
+\t\t}
+\t\tPolygonVertexIndex: *3 {
+\t\t\ta: 0,1,-3
+\t\t}
+\t\tLayerElementUV: 0 {
+\t\t\tMappingInformationType: "ByPolygonVertex"
+\t\t\tReferenceInformationType: "Direct"
+\t\t\tUV: *6 {
+\t\t\t\ta: 0,0,1,0,0,1
+\t\t\t}
+\t\t}
+\t}
+\tModel: 2, "Model::Triangle", "Mesh" {
+\t\tVersion: 232
+\t}
+\tMaterial: 3, "Material::Surface", "" {
+\t\tShadingModel: "phong"
+\t}
+\tTexture: 4, "Texture::Color", "" {
+\t\tFileName: "color.png"
+\t\tRelativeFilename: "color.png"
+\t}
+\tVideo: 5, "Video::Color", "Clip" {
+\t\tFilename: "color.png"
+\t\tRelativeFilename: "textures/color.png"
+\t}
+}
+Connections:  {
+\tC: "OO",1,2
+\tC: "OO",2,0
+\tC: "OO",3,2
+\tC: "OP",4,3,"DiffuseColor"
+\tC: "OO",5,4
+}
+`
+    yield ['LinkedFBX', [
+      { name: 'LinkedFBX.fbx', mimeType: 'application/octet-stream', buffer: Buffer.from(fbx) },
+      { name: 'color.png', mimeType: 'image/png', buffer: randomPng(1600, 1024) },
+    ]]
   }
 
   function makeLargeGlb(width = 2048): Buffer {
