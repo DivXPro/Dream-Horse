@@ -972,3 +972,85 @@ test('inspectModel allows a 30 s cold start and shares the 35 s budget across mo
     vi.useRealTimers()
   }
 })
+
+test('single-player updateMaterial maps colors, scalars and texture clears to the first material slot', async () => {
+  const objectId = 'model:Chair'
+  const list = vi.fn().mockResolvedValue([{ slotId: 'slot-body', slotKey: 'body', meshName: 'Chair', materialName: 'Wood', values: {} }])
+  const update = vi.fn().mockResolvedValue({ revision: 8 })
+  const get = vi.fn().mockResolvedValue({ mounted: true })
+  const { execute } = setup({
+    objects: { get } as unknown as WorkbenchApi['objects'],
+    materials: { list, update } as unknown as WorkbenchApi['materials'],
+  })
+  const operation = {
+    type: 'updateMaterial', objectId, color: '#a1b2c3', metalness: 0.2, roughness: 0.8,
+    opacity: 0.9, transmission: 0.1, ior: 1.45, mapBlobId: 'texture-1', normalMapBlobId: null,
+    roughnessMapBlobId: '', metalnessMapBlobId: 'texture-2', emissiveMapBlobId: 'texture-3',
+  } as const
+  await expect(execute(parseCameraAgentCommand({
+    type: 'editStage', sceneId: scene.sceneId, expectedRevision: 7, operation,
+  }))).resolves.toEqual({ type: 'editStage', sceneId: scene.sceneId, revision: 8, operation })
+  expect(get).toHaveBeenCalledExactlyOnceWith({ objectId })
+  expect(list).toHaveBeenCalledExactlyOnceWith({ objectId })
+  expect(update).toHaveBeenCalledExactlyOnceWith({
+    objectId, slotId: 'slot-body', expectedRevision: 7,
+    values: {
+      color: '#a1b2c3', metalness: 0.2, roughness: 0.8, opacity: 0.9, transmission: 0.1, ior: 1.45,
+      mapBlobId: 'texture-1', normalMapBlobId: '', roughnessMapBlobId: '',
+      metalnessMapBlobId: 'texture-2', emissiveMapBlobId: 'texture-3',
+    },
+  })
+
+  const scalarOnly = { type: 'updateMaterial', objectId, roughness: 0.25 } as const
+  await expect(execute(parseCameraAgentCommand({
+    type: 'editStage', sceneId: scene.sceneId, expectedRevision: 8, operation: scalarOnly,
+  }))).resolves.toMatchObject({ revision: 8, operation: scalarOnly })
+  expect(update).toHaveBeenLastCalledWith({
+    objectId, slotId: 'slot-body', expectedRevision: 8, values: { roughness: 0.25 },
+  })
+})
+
+test('single-player updateMaterial rejects objects without a material slot before writing', async () => {
+  const objectId = 'model:Bare'
+  const list = vi.fn().mockResolvedValue([])
+  const update = vi.fn()
+  const { execute } = setup({
+    objects: { get: async () => ({ mounted: true }) } as unknown as WorkbenchApi['objects'],
+    materials: { list, update } as unknown as WorkbenchApi['materials'],
+  })
+  await expect(execute(parseCameraAgentCommand({
+    type: 'editStage', sceneId: scene.sceneId, expectedRevision: 3,
+    operation: { type: 'updateMaterial', objectId, color: '#ffffff' },
+  }))).rejects.toMatchObject({ code: 'INVALID_STAGE_EDIT' })
+  expect(list).toHaveBeenCalledWith({ objectId })
+  expect(update).not.toHaveBeenCalled()
+})
+
+test('single-player Agent applies 1000 sequential transform edits with monotonically increasing revisions', async () => {
+  const objectId = 'model:Film'
+  const revisions: number[] = []
+  const update = vi.fn(async ({ expectedRevision }: { expectedRevision: number }) => {
+    revisions.push(expectedRevision)
+    return { revision: expectedRevision + 1 }
+  })
+  const { execute, flushState } = setup({
+    objects: { get: async () => ({ mounted: true }), update } as unknown as WorkbenchApi['objects'],
+  })
+  const count = 1000
+  for (let index = 0; index < count; index++) {
+    const operation = {
+      type: 'transformModel', objectId,
+      transform: { position: { x: index, y: 0, z: 0 } },
+    } as const
+    const result = await execute(parseCameraAgentCommand({
+      type: 'editStage', sceneId: scene.sceneId, expectedRevision: index, operation,
+    }))
+    expect(result).toMatchObject({ revision: index + 1, operation })
+  }
+  expect(update).toHaveBeenCalledTimes(count)
+  expect(revisions).toEqual(Array.from({ length: count }, (_, index) => index))
+  expect(update).toHaveBeenLastCalledWith({
+    objectId, expectedRevision: count - 1, props: { position: { x: count - 1, y: 0, z: 0 } },
+  })
+  expect(flushState).not.toHaveBeenCalled()
+})

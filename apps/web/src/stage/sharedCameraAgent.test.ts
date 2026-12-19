@@ -1,20 +1,33 @@
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { readScene } from '@camera-sdk/collaboration/domainScene.js'
+import { maxBatch } from '@camera-sdk/modeling/edits.js'
 import { afterEach, expect, test, vi } from 'vitest'
 import {
   configureSharedIK, configureSharedModeling, createSharedAuthority, createSharedClient, type SharedActor,
 } from '@dreamerbird/workbench/collaboration'
 import { FullbodySolver } from '@dreamerbird/threeik/fullbody'
 import { runCameraAgentCommand } from './cameraAgent.js'
-import type { CameraAgentCommand } from '@dreamloom/script-core'
+import { parseCameraAgentCommand, type CameraAgentCommand } from '@dreamloom/script-core'
 
 afterEach(() => vi.unstubAllGlobals())
 
-async function setup(canEdit = true, objects: Record<string, unknown> = {}) {
+const adjustedPose = JSON.stringify({ kind: 'custom', bones: {
+  mixamorigHead: { position: [0, 0, 0], rotation: [0, 0, 0.8, 0.6] },
+} })
+vi.mock('./isolatedStageRenderer.js', () => ({
+  isolatedPose: async () => ({ value: adjustedPose }),
+}))
+
+async function setup(
+  canEdit = true,
+  objects: Record<string, unknown> = {},
+  domainContext?: Parameters<typeof createSharedAuthority>[0]['domainContext'],
+) {
   const scene = 'stage'
   const authority = createSharedAuthority({
     scene, now: Date.now, ttl: 6000,
+    ...(domainContext ? { domainContext } : {}),
     state: {
       definitionVersion: '0.4.0', revisionHistory: ['baseline'],
       sheetsById: { Scene: { staticOverrides: { byObject: { Placements: { list: '[]' }, ...objects } },
@@ -355,9 +368,10 @@ actor | ik("armL", [1, 1, 0], mode="local", rotation=[0, 0, 0.7071068, 0.7071068
     expect(authority.record().audit.every(entry => entry.actor.type === 'agent')).toBe(true)
 
     for (const bad of [
-      'actor = object("model:Actor")\nactor | ik("armL", [1, 1, 0], limits=true)',
       'actor = object("model:Actor")\nactor | ik("armL", [1, 1, 0], mode="local", targets=[["legL", [1, 0, 0]]])',
       'actor = object("model:Actor")\nactor | ik("armL", [1, 1, 0], rotation=[0, 0, 0, 0])',
+      'actor = object("model:Actor")\nactor | ik("armL", [1, 1, 0], limits=1)',
+      'actor = object("model:Actor")\nactor | fk("mixamorigHead", [0, 0, 0.5, 0.8660254], limits=1)',
       'actor = object("model:Actor")\nactor | mirror_pose("sideways")',
     ]) {
       await expect(execute({ type: 'validatePipe', sceneId: 'stage', script: bad }))
@@ -368,6 +382,68 @@ actor | ik("armL", [1, 1, 0], mode="local", rotation=[0, 0, 0.7071068, 0.7071068
       })).rejects.toMatchObject({ code: 'INVALID_STAGE_EDIT' })
     }
     expect(authority.record().revision).toBe(2)
+
+    const limited = `actor = object("model:Actor")
+actor | ik("armL", [1, 1, 0], limits=false)`
+    const grantsBefore = grants.length
+    await expect(execute({ type: 'validatePipe', sceneId: 'stage', script: limited }))
+      .resolves.toMatchObject({ steps: 2, revision: 2 })
+    expect(grants).toHaveLength(grantsBefore)
+    const beforeLimits = (JSON.parse(String(readScene(authority.record().state).objects.Actor!.pose)) as {
+      bones: Record<string, { rotation: number[] }>
+    }).bones
+    await expect(execute({
+      type: 'editStage', sceneId: 'stage', expectedRevision: 2,
+      operation: { type: 'executePipe', script: limited },
+    })).resolves.toMatchObject({ revision: 3 })
+    const limitedPose = (JSON.parse(String(readScene(authority.record().state).objects.Actor!.pose)) as {
+      bones: Record<string, { rotation: number[] }>
+    }).bones
+    expect(limitedPose['mixamorigLeftArm']!.rotation).not.toEqual(beforeLimits['mixamorigLeftArm']!.rotation)
+
+    const rotationAngle = (rotation: number[]) => 2 * Math.acos(Math.min(1, Math.abs(rotation[3]!)))
+    const unclamped = `actor = object("model:Actor")
+actor | fk("mixamorigHead", [0, 0, 1, 0], limits=false)`
+    await expect(execute({
+      type: 'editStage', sceneId: 'stage', expectedRevision: 3,
+      operation: { type: 'executePipe', script: unclamped },
+    })).resolves.toMatchObject({ revision: 4 })
+    const unclampedHead = (JSON.parse(String(readScene(authority.record().state).objects.Actor!.pose)) as {
+      bones: Record<string, { rotation: number[] }>
+    }).bones['mixamorigHead']!.rotation
+    expect(rotationAngle(unclampedHead)).toBeCloseTo(Math.PI, 4)
+
+    const clamped = `actor = object("model:Actor")
+actor | fk("mixamorigHead", [0, 0, 0.7071068, 0.7071068], limits=true)`
+    const grantsBeforeFk = grants.length
+    await expect(execute({ type: 'validatePipe', sceneId: 'stage', script: clamped }))
+      .resolves.toMatchObject({ steps: 2, revision: 4 })
+    expect(grants).toHaveLength(grantsBeforeFk)
+    await expect(execute({
+      type: 'editStage', sceneId: 'stage', expectedRevision: 4,
+      operation: { type: 'executePipe', script: clamped },
+    })).resolves.toMatchObject({ revision: 5 })
+    const clampedHead = (JSON.parse(String(readScene(authority.record().state).objects.Actor!.pose)) as {
+      bones: Record<string, { rotation: number[] }>
+    }).bones['mixamorigHead']!.rotation
+    expect(rotationAngle(clampedHead)).toBeLessThanOrEqual(50 * Math.PI / 180 + 1e-3)
+    expect(rotationAngle(clampedHead)).toBeGreaterThan(49 * Math.PI / 180)
+    expect(clampedHead).not.toEqual(unclampedHead)
+
+    const limitedIk = `actor = object("model:Actor")
+actor | ik("armL", [1, 1, 0], limits=true)`
+    const beforeLimitedIk = clampedHead
+    await expect(execute({ type: 'validatePipe', sceneId: 'stage', script: limitedIk }))
+      .resolves.toMatchObject({ steps: 2, revision: 5 })
+    await expect(execute({
+      type: 'editStage', sceneId: 'stage', expectedRevision: 5,
+      operation: { type: 'executePipe', script: limitedIk },
+    })).resolves.toMatchObject({ revision: 6 })
+    const limitedIkPose = (JSON.parse(String(readScene(authority.record().state).objects.Actor!.pose)) as {
+      bones: Record<string, { rotation: number[] }>
+    }).bones
+    expect(limitedIkPose['mixamorigLeftArm']!.rotation).not.toEqual(limitedPose['mixamorigLeftArm']!.rotation)
+    expect(limitedIkPose['mixamorigHead']!.rotation).toEqual(beforeLimitedIk)
     expect(editor.flushState).not.toHaveBeenCalled()
   } finally { await client.close() }
 })
@@ -811,5 +887,733 @@ actor | follow(route, duration=1)`
     }
     expect(path.pathKey).toBe('route')
     expect(clip.pathId).toBe(path.characterPathId)
+  } finally { await client.close() }
+})
+
+test('structured placeModel, placePrimitive and deleteObject commit through the shared authority', async () => {
+  const context = {
+    models: new Set(['figure']),
+    modelSlots: new Map([['figure', ['body']]]),
+  }
+  const { execute, client, authority, grants } = await setup(true, {}, context)
+  try {
+    const placed = await execute({ type: 'editStage', sceneId: 'stage', expectedRevision: 0, operation: {
+      type: 'placeModel', assetId: 'figure', position: { x: 1, y: 2, z: 3 }, name: 'Cast',
+    } })
+    expect(placed).toMatchObject({
+      revision: 1,
+      operation: { type: 'placeModel', assetId: 'figure', name: 'Cast', objectId: 'model:Cast' },
+    })
+    const sceneId = 'stage'
+    const placedItem = [...readScene(authority.record().state).items.values()].find(item => item.key === 'Cast')
+    expect(placedItem).toMatchObject({ position: [1, 2, 3], entry: { libraryEntryId: 'figure' } })
+    expect(grants.at(-1)).toMatchObject({ operations: ['place_model'], maxEdits: 1 })
+
+    const primitive = await execute({ type: 'editStage', sceneId, expectedRevision: 1, operation: {
+      type: 'placePrimitive', kind: 'box', position: { x: 0, y: 1, z: 0 }, name: 'Crate',
+    } })
+    expect(primitive).toMatchObject({
+      revision: 2,
+      operation: { type: 'placePrimitive', kind: 'box', name: 'Crate', objectId: 'model:Crate' },
+    })
+    const primitiveItem = [...readScene(authority.record().state).items.values()].find(item => item.key === 'Crate')
+    expect(primitiveItem).toMatchObject({ position: [0, 1, 0], entry: { primitive: 'box' } })
+    expect(primitiveItem!.entry.materialSlots).toEqual([expect.stringMatching(/^Primitive_box_/)])
+    expect(grants.at(-1)).toMatchObject({ operations: ['place_primitive'], maxEdits: 1 })
+
+    const deleted = await execute({ type: 'editStage', sceneId, expectedRevision: 2, operation: {
+      type: 'deleteObject', objectId: 'model:Crate',
+    } })
+    expect(deleted).toMatchObject({ revision: 3, operation: { type: 'deleteObject', objectId: 'model:Crate' } })
+    const remaining = [...readScene(authority.record().state).items.values()].map(item => item.key)
+    expect(remaining).toEqual(['Cast'])
+    expect(grants.at(-1)).toMatchObject({ operations: ['delete'], maxEdits: 1 })
+
+    await expect(execute({ type: 'editStage', sceneId, expectedRevision: 3, operation: {
+      type: 'deleteObject', objectId: 'model:Missing',
+    } })).rejects.toMatchObject({ code: 'STAGE_OBJECT_UNAVAILABLE' })
+    expect(authority.record().revision).toBe(3)
+    expect(authority.record().audit.every(entry => entry.actor.type === 'agent')).toBe(true)
+  } finally { await client.close() }
+})
+
+test('structured createGroup, updateGroup and deleteGroup persist outline collections with rejection guards', async () => {
+  const { execute, client, authority, grants } = await setup(true, {
+    Placements: { list: JSON.stringify([
+      { key: 'Chair A', uid: 'chair-a', position: { x: 0, y: 0, z: 0 }, primitive: 'box' },
+      { key: 'Chair B', uid: 'chair-b', position: { x: 1, y: 0, z: 0 }, primitive: 'box' },
+    ]) },
+  })
+  const outline = () => {
+    const raw = readScene(authority.record().state).objects['Workbench / Outline']?.data
+    return raw
+      ? JSON.parse(String(raw)) as { collections: Array<{ id: string; name: string; members: string[] }> }
+      : { collections: [] }
+  }
+  try {
+    const created = await execute({ type: 'editStage', sceneId: 'stage', expectedRevision: 0, operation: {
+      type: 'createGroup', name: 'Seats', objectIds: ['model:Chair A', 'model:Chair B'],
+    } })
+    if (created.type !== 'editStage' || created.operation.type !== 'createGroup') throw new Error('Missing group receipt')
+    const groupId = created.operation.groupId
+    expect(created.revision).toBe(1)
+    expect(outline().collections).toEqual([{ id: groupId, name: 'Seats', members: ['Chair A', 'Chair B'] }])
+    expect(grants.at(-1)).toMatchObject({ operations: ['collection'], maxEdits: 1 })
+
+    await expect(execute({ type: 'editStage', sceneId: 'stage', expectedRevision: 1, operation: {
+      type: 'updateGroup', groupId, name: 'Audience',
+    } })).resolves.toMatchObject({
+      revision: 2, operation: { type: 'updateGroup', groupId, name: 'Audience' },
+    })
+    expect(outline().collections).toEqual([{ id: groupId, name: 'Audience', members: ['Chair A', 'Chair B'] }])
+
+    await expect(execute({ type: 'editStage', sceneId: 'stage', expectedRevision: 2, operation: {
+      type: 'updateGroup', groupId, objectIds: ['model:Chair B'],
+    } })).resolves.toMatchObject({
+      revision: 3, operation: { type: 'updateGroup', groupId, objectIds: ['model:Chair B'] },
+    })
+    expect(outline().collections).toEqual([{ id: groupId, name: 'Audience', members: ['Chair B'] }])
+
+    await expect(execute({ type: 'editStage', sceneId: 'stage', expectedRevision: 3, operation: {
+      type: 'deleteGroup', groupId,
+    } })).resolves.toMatchObject({ revision: 4, operation: { type: 'deleteGroup', groupId } })
+    expect(outline().collections).toEqual([])
+    expect(readScene(authority.record().state).objects['Workbench / Outline']).toBeUndefined()
+
+    await expect(execute({ type: 'editStage', sceneId: 'stage', expectedRevision: 4, operation: {
+      type: 'updateGroup', groupId: 'missing-group', name: 'Ghost',
+    } })).rejects.toMatchObject({ code: 'INVALID_STAGE_EDIT' })
+    expect(authority.record().revision).toBe(4)
+  } finally { await client.close() }
+})
+
+test('structured applyPose, applyCustomPose and adjustPose write authoritative poses and pose keys', async () => {
+  const { rig, pose } = humanoidRig()
+  const { execute, client, authority, editor, grants } = await setup(true, {
+    Placements: { list: JSON.stringify([{
+      key: 'Actor', uid: 'actor', position: { x: 0, y: 0, z: 0 }, libraryEntryId: 'figure', rig,
+    }]) },
+    Actor: { pose },
+  })
+  const sit = {
+    kind: 'pose', id: 'sit', name: 'Sit', rig: 'humanoid',
+    bones: { mixamorigHead: { rotation: [0, 0, 1, 0] } },
+  }
+  Object.assign(editor.api, {
+    assets: { get: async ({ assetId }: { assetId: string }) => {
+      if (assetId === sit.id) return sit
+      throw new Error('Missing asset ' + assetId)
+    } },
+  })
+  const poseOf = () => {
+    const value = JSON.parse(String(readScene(authority.record().state).objects.Actor!.pose)) as {
+      kind: string
+      bones: Record<string, { rotation: number[] }>
+    }
+    return value
+  }
+  const poseFrames = () => {
+    const tracks = readScene(authority.record().state).tracks.Actor as unknown as {
+      trackIdByPropPath: Record<string, string>
+      trackData: Record<string, { keyframes: { byId: Record<string, { position: number; value: string }> } }>
+    }
+    const trackId = tracks.trackIdByPropPath['["pose"]']!
+    return Object.values(tracks.trackData[trackId]!.keyframes.byId)
+  }
+  try {
+    const applyPose = { type: 'applyPose', objectId: 'model:Actor', assetId: 'sit' } as const
+    await expect(execute({ type: 'editStage', sceneId: 'stage', expectedRevision: 0, operation: applyPose }))
+      .resolves.toMatchObject({ revision: 1, operation: applyPose })
+    expect(poseOf()).toMatchObject({ kind: 'custom', bones: { mixamorigHead: { rotation: [0, 0, 1, 0] } } })
+    expect(grants.at(-1)).toMatchObject({ operations: ['pose_preset'], maxEdits: 1 })
+
+    const applyCustomPose: Extract<CameraAgentCommand, { type: 'editStage' }>['operation'] = {
+      type: 'applyCustomPose', objectId: 'model:Actor',
+      bones: [{ name: 'mixamorigHead', rotation: [0, 0, 0.6, 0.8] }],
+    }
+    await expect(execute({ type: 'editStage', sceneId: 'stage', expectedRevision: 1, operation: applyCustomPose }))
+      .resolves.toMatchObject({ revision: 2, operation: applyCustomPose })
+    expect(poseOf().bones['mixamorigHead']!.rotation).toEqual([0, 0, 0.6, 0.8])
+
+    const adjustPose: Extract<CameraAgentCommand, { type: 'editStage' }>['operation'] = {
+      type: 'adjustPose', objectId: 'model:Actor', mode: 'local', timeSeconds: 0,
+      targets: [{ pointId: 'armL', position: { x: 1, y: 1, z: 0 } }],
+    }
+    const adjusted = await execute({ type: 'editStage', sceneId: 'stage', expectedRevision: 2, operation: adjustPose })
+    expect(adjusted).toMatchObject({ revision: 3, operation: adjustPose })
+    expect(poseFrames()).toMatchObject([{ position: 0, value: adjustedPose }])
+    expect(grants.at(-1)).toMatchObject({ operations: ['pose_key'], maxEdits: 1 })
+    expect(authority.record().audit.every(entry => entry.actor.type === 'agent')).toBe(true)
+  } finally { await client.close() }
+})
+
+test('structured animation track, clip, blend and root motion routes commit complete updates', async () => {
+  const context = {
+    models: new Set(['figure']),
+    modelSlots: new Map([['figure', ['body']]]),
+    animationCatalog: {
+      modelRigs: new Map([['figure', 'rig-human']]),
+      rigBones: new Map([['rig-human', new Set(['Hips', 'Head'])]]),
+      clips: new Map([
+        ['walk', { rig: 'rig-human', durationMs: 2000 }],
+        ['wave', { rig: 'rig-human', durationMs: 1000 }],
+      ]),
+    },
+  }
+  const { execute, client, authority, editor, grants } = await setup(true, {
+    Placements: { list: JSON.stringify([{
+      key: 'Actor', uid: 'actor', position: { x: 0, y: 0, z: 0 },
+      libraryEntryId: 'figure', materialSlots: ['body'],
+    }]) },
+  }, context)
+  Object.assign(editor.api, {
+    assets: { get: async ({ assetId }: { assetId: string }) => ({
+      kind: 'animation', id: assetId, name: assetId, duration: assetId === 'walk' ? 2 : 1,
+    }) },
+    sequence: { getState: async () => ({ length: 10, position: 0 }) },
+  })
+  const doc = () => {
+    const raw = readScene(authority.record().state).objects.Actor?.animationTracks
+    return raw === undefined || raw === '' ? undefined : JSON.parse(String(raw)) as {
+      tracks: Array<Record<string, unknown> & { id: string; strips: Array<Record<string, unknown>> }>
+    }
+  }
+  const edit = (expectedRevision: number, operation: unknown) => execute(parseCameraAgentCommand({
+    type: 'editStage', sceneId: 'stage', expectedRevision, operation,
+  }))
+  try {
+    const createdTrack = await edit(0, { type: 'createAnimationTrack', objectId: 'model:Actor' })
+    if (createdTrack.type !== 'editStage' || createdTrack.operation.type !== 'createAnimationTrack') {
+      throw new Error('Missing animation track receipt')
+    }
+    const trackA = createdTrack.operation.trackId
+    expect(createdTrack).toMatchObject({
+      revision: 1, operation: { type: 'createAnimationTrack', objectId: 'model:Actor', trackId: trackA },
+    })
+    expect(doc()!.tracks).toMatchObject([{ id: trackA, kind: 'bone', strips: [] }])
+    expect(grants.at(-1)).toMatchObject({ operations: ['add_bone_track'], maxEdits: 1 })
+
+    const inserted = await edit(1, {
+      type: 'insertAnimationClip', objectId: 'model:Actor', trackId: trackA, assetId: 'walk',
+      startMs: 0, sourceInMs: 0, sourceOutMs: 2000, repeat: 1,
+    })
+    if (inserted.type !== 'editStage' || inserted.operation.type !== 'insertAnimationClip') {
+      throw new Error('Missing animation clip receipt')
+    }
+    const clipA = inserted.operation.clipId
+    expect(inserted).toMatchObject({
+      revision: 2,
+      operation: {
+        type: 'insertAnimationClip', objectId: 'model:Actor', trackId: trackA, assetId: 'walk',
+        startMs: 0, sourceInMs: 0, sourceOutMs: 2000, repeat: 1, clipId: clipA,
+      },
+    })
+    expect(doc()!.tracks[0]!.strips).toMatchObject([{
+      id: clipA, assetId: 'walk', startMs: 0, sourceInMs: 0, sourceOutMs: 2000,
+    }])
+    expect(doc()!.tracks[0]!.strips[0]!.repeat).toBeUndefined()
+
+    await expect(edit(2, {
+      type: 'updateAnimationClip', objectId: 'model:Actor', clipId: clipA,
+      startMs: 1000, sourceInMs: 500, sourceOutMs: 2000, repeat: 2,
+    })).resolves.toMatchObject({
+      revision: 3,
+      operation: {
+        type: 'updateAnimationClip', objectId: 'model:Actor', clipId: clipA,
+        startMs: 1000, sourceInMs: 500, sourceOutMs: 2000, repeat: 2,
+      },
+    })
+    expect(doc()!.tracks[0]!.strips).toMatchObject([{
+      id: clipA, startMs: 1000, sourceInMs: 500, sourceOutMs: 2000, repeat: 2,
+    }])
+
+    const trackBlend = {
+      type: 'setTrackBlend', objectId: 'model:Actor', trackId: trackA,
+      blend: 'additive', influence: 0.5, mute: false, solo: true,
+    } as const
+    await expect(edit(3, trackBlend)).resolves.toMatchObject({ revision: 4, operation: trackBlend })
+    expect(doc()!.tracks[0]).toMatchObject({
+      id: trackA, blend: 'additive', influence: 0.5, mute: false, solo: true,
+    })
+
+    const clipBlend = {
+      type: 'setClipBlend', objectId: 'model:Actor', clipId: clipA,
+      influence: 0.25, mask: { weights: { Hips: 1, Head: 0.5 } },
+      blendInMs: 200, blendOutMs: 400, autoCrossfade: true,
+    } as const
+    await expect(edit(4, clipBlend)).resolves.toMatchObject({ revision: 5, operation: clipBlend })
+    expect(doc()!.tracks[0]!.strips[0]).toMatchObject({
+      id: clipA, influence: 0.25, mask: { weights: { Hips: 1, Head: 0.5 } },
+      blendInMs: 200, blendOutMs: 400, autoCrossfade: true,
+    })
+
+    const rootMotion = {
+      type: 'setRootMotion', objectId: 'model:Actor', clipId: clipA,
+      mode: 'inPlace', synchronization: 'speed',
+    } as const
+    await expect(edit(5, rootMotion)).resolves.toMatchObject({ revision: 6, operation: rootMotion })
+    expect(doc()!.tracks[0]!.strips[0]).toMatchObject({
+      id: clipA, rootMotion: { mode: 'inPlace', synchronization: 'speed' },
+    })
+
+    const createdSecond = await edit(6, { type: 'createAnimationTrack', objectId: 'model:Actor' })
+    if (createdSecond.type !== 'editStage' || createdSecond.operation.type !== 'createAnimationTrack') {
+      throw new Error('Missing second animation track receipt')
+    }
+    const trackB = createdSecond.operation.trackId
+    expect(createdSecond.revision).toBe(7)
+    expect(doc()!.tracks.map(track => track.id)).toEqual([trackA, trackB])
+
+    await expect(edit(7, {
+      type: 'moveAnimationClip', objectId: 'model:Actor', clipId: clipA, trackId: trackB,
+    })).resolves.toMatchObject({
+      revision: 8,
+      operation: { type: 'moveAnimationClip', objectId: 'model:Actor', clipId: clipA, trackId: trackB },
+    })
+    expect(doc()!.tracks.map(track => track.id)).toEqual([trackA, trackB])
+    expect(doc()!.tracks[0]!.strips).toEqual([])
+    expect(doc()!.tracks[1]!.strips).toMatchObject([{ id: clipA }])
+
+    await expect(edit(8, {
+      type: 'removeAnimationTrack', objectId: 'model:Actor', trackId: trackB,
+    })).resolves.toMatchObject({
+      revision: 9,
+      operation: { type: 'removeAnimationTrack', objectId: 'model:Actor', trackId: trackB },
+    })
+    expect(doc()!.tracks.map(track => track.id)).toEqual([trackA])
+    expect(doc()!.tracks[0]!.strips).toEqual([])
+
+    const insertedSecond = await edit(9, {
+      type: 'insertAnimationClip', objectId: 'model:Actor', trackId: trackA, assetId: 'wave',
+      startMs: 0, sourceInMs: 0, sourceOutMs: 1000, repeat: 1,
+    })
+    if (insertedSecond.type !== 'editStage' || insertedSecond.operation.type !== 'insertAnimationClip') {
+      throw new Error('Missing second animation clip receipt')
+    }
+    const clipC = insertedSecond.operation.clipId
+    expect(insertedSecond.revision).toBe(10)
+    expect(doc()!.tracks[0]!.strips).toMatchObject([{ id: clipC, assetId: 'wave', sourceOutMs: 1000 }])
+
+    await expect(edit(10, {
+      type: 'removeAnimationClip', objectId: 'model:Actor', clipId: clipC,
+    })).resolves.toMatchObject({
+      revision: 11,
+      operation: { type: 'removeAnimationClip', objectId: 'model:Actor', clipId: clipC },
+    })
+    expect(doc()).toBeUndefined()
+
+    const applied = {
+      type: 'applyAnimation', objectId: 'model:Actor', assetId: 'walk',
+    } as const
+    await expect(edit(11, applied)).resolves.toMatchObject({ revision: 12, operation: applied })
+    const appliedDoc = doc()!
+    expect(appliedDoc.tracks).toHaveLength(1)
+    expect(appliedDoc.tracks[0]).toMatchObject({
+      kind: 'bone', strips: [{ assetId: 'walk', startMs: 0, sourceOutMs: 2000 }],
+    })
+    expect(authority.record().audit.every(entry => entry.actor.type === 'agent')).toBe(true)
+
+    await expect(edit(12, {
+      type: 'removeAnimationTrack', objectId: 'model:Actor', trackId: 'missing-track',
+    })).rejects.toMatchObject({ code: 'INVALID_STAGE_EDIT' })
+    expect(authority.record().revision).toBe(12)
+  } finally { await client.close() }
+})
+
+test('structured updateMaterial commits color, scalars and textures with undo, redo and invalid texture guards', async () => {
+  const { execute, client, authority, grants, history } = await setup(true, {}, {
+    textures: new Set(['tex-a', 'tex-b', 'tex-c']),
+  })
+  const edit = (expectedRevision: number, operation: unknown) => execute(parseCameraAgentCommand({
+    type: 'editStage', sceneId: 'stage', expectedRevision, operation,
+  }))
+  try {
+    const placed = await edit(0, {
+      type: 'placePrimitive', kind: 'box', position: { x: 0, y: 0, z: 0 }, name: 'Crate',
+    })
+    expect(placed).toMatchObject({
+      revision: 1, operation: { type: 'placePrimitive', objectId: 'model:Crate' },
+    })
+    const slot = [...readScene(authority.record().state).items.values()]
+      .find(item => item.key === 'Crate')!.entry.materialSlots![0]!
+    const full = {
+      type: 'updateMaterial', objectId: 'model:Crate', color: '#a1b2c3', metalness: 0.2,
+      roughness: 0.8, opacity: 0.9, transmission: 0.1, ior: 1.45, mapBlobId: 'tex-a',
+      normalMapBlobId: 'tex-b', roughnessMapBlobId: null, metalnessMapBlobId: '',
+      emissiveMapBlobId: 'tex-c',
+    } as const
+    await expect(edit(1, full)).resolves.toMatchObject({ revision: 2, operation: full })
+    const overrides = () => readScene(authority.record().state).objects.Crate!.materialOverrides
+    const expected = {
+      [slot]: {
+        color: '#a1b2c3', metalness: 0.2, roughness: 0.8, opacity: 0.9, transmission: 0.1,
+        ior: 1.45, mapBlobId: 'tex-a', normalMapBlobId: 'tex-b', roughnessMapBlobId: '',
+        metalnessMapBlobId: '', emissiveMapBlobId: 'tex-c',
+      },
+    }
+    expect(overrides()).toEqual(expected)
+    expect(grants.at(-1)).toMatchObject({ operations: ['material', 'texture'], maxEdits: 6 })
+    expect(authority.record().audit.at(-1)?.actor.type).toBe('agent')
+
+    await expect(history('undo')).resolves.toMatchObject({ ok: true })
+    await client.refresh()
+    expect(overrides()).toBeUndefined()
+    await expect(history('redo')).resolves.toMatchObject({ ok: true })
+    await client.refresh()
+    expect(overrides()).toEqual(expected)
+
+    const revision = authority.record().revision
+    const cleared = {
+      type: 'updateMaterial', objectId: 'model:Crate', mapBlobId: null, normalMapBlobId: '',
+    } as const
+    await expect(edit(revision, cleared)).resolves.toMatchObject({
+      revision: revision + 1, operation: cleared,
+    })
+    expect(overrides()).toEqual({
+      [slot]: { ...expected[slot], mapBlobId: '', normalMapBlobId: '' },
+    })
+    expect(grants.at(-1)).toMatchObject({ operations: ['texture'], maxEdits: 2 })
+
+    const grantsBefore = grants.length
+    const afterClear = authority.record().revision
+    await expect(edit(afterClear, {
+      type: 'updateMaterial', objectId: 'model:Crate', mapBlobId: 'missing-texture',
+    })).rejects.toMatchObject({ code: 'INVALID_STAGE_EDIT' })
+    expect(authority.record().revision).toBe(afterClear)
+    expect(grants).toHaveLength(grantsBefore)
+    expect(overrides()).toEqual({
+      [slot]: { ...expected[slot], mapBlobId: '', normalMapBlobId: '' },
+    })
+  } finally { await client.close() }
+})
+
+test('structured updateMaterial rejects read-only actors, missing slots and malformed fields', async () => {
+  const seed = {
+    Placements: { list: JSON.stringify([{
+      key: 'Actor', uid: 'actor', position: { x: 0, y: 0, z: 0 },
+      libraryEntryId: 'figure', materialSlots: ['body'],
+    }]) },
+  }
+  const valid = {
+    type: 'updateMaterial', objectId: 'model:Actor', color: '#112233', roughness: 0.4,
+  } as const
+  const viewer = await setup(false, seed, { textures: new Set(['tex']) })
+  try {
+    await expect(viewer.execute({
+      type: 'editStage', sceneId: 'stage', expectedRevision: 0, operation: valid,
+    })).rejects.toMatchObject({ code: 'EDITOR_UNAVAILABLE' })
+    expect(viewer.request).not.toHaveBeenCalled()
+    expect(viewer.grants).toHaveLength(0)
+  } finally { await viewer.client.close() }
+
+  const bare = await setup(true, {
+    Placements: { list: JSON.stringify([{
+      key: 'Bare', uid: 'bare', position: { x: 0, y: 0, z: 0 }, libraryEntryId: 'figure',
+    }]) },
+  })
+  try {
+    await expect(bare.execute({
+      type: 'editStage', sceneId: 'stage', expectedRevision: 0,
+      operation: { type: 'updateMaterial', objectId: 'model:Bare', color: '#ffffff' },
+    })).rejects.toMatchObject({ code: 'INVALID_STAGE_EDIT' })
+    expect(bare.grants).toHaveLength(0)
+    expect(bare.authority.record().revision).toBe(0)
+  } finally { await bare.client.close() }
+
+  for (const operation of [
+    { type: 'updateMaterial', objectId: 'model:Actor' },
+    { type: 'updateMaterial', objectId: 'camera:Actor', color: '#ffffff' },
+    { type: 'updateMaterial', objectId: 'model:Actor', color: 'red' },
+    { type: 'updateMaterial', objectId: 'model:Actor', metalness: 1.5 },
+    { type: 'updateMaterial', objectId: 'model:Actor', ior: 0.5 },
+    { type: 'updateMaterial', objectId: 'model:Actor', mapBlobId: 'a:b' },
+    { type: 'updateMaterial', objectId: 'model:Actor', color: '#ffffff', unknown: true },
+  ]) {
+    expect(() => parseCameraAgentCommand({
+      type: 'editStage', sceneId: 'stage', expectedRevision: 0, operation,
+    })).toThrow()
+  }
+})
+
+test('Scene Pipe material commits complete overrides and rejects invalid colors, ranges and slots', async () => {
+  const { execute, client, authority, grants } = await setup(true, {}, { textures: new Set(['tex']) })
+  try {
+    await execute({
+      type: 'editStage', sceneId: 'stage', expectedRevision: 0,
+      operation: { type: 'executePipe', script: 'box = primitive("box", name="Block")' },
+    })
+    const slot = [...readScene(authority.record().state).items.values()]
+      .find(item => item.key === 'Block')!.entry.materialSlots![0]!
+    const script = `box = object("model:Block")
+box | material("#a1b2c3", metalness=0.2, roughness=0.8, opacity=0.9, transmission=0.1, ior=1.45)`
+    const grantsBefore = grants.length
+    await expect(execute({ type: 'validatePipe', sceneId: 'stage', script }))
+      .resolves.toMatchObject({ steps: 2, revision: 1 })
+    expect(grants).toHaveLength(grantsBefore)
+    expect(authority.record().revision).toBe(1)
+    await expect(execute({
+      type: 'editStage', sceneId: 'stage', expectedRevision: 1,
+      operation: { type: 'executePipe', script },
+    })).resolves.toMatchObject({ revision: 2 })
+    expect(readScene(authority.record().state).objects.Block!.materialOverrides).toEqual({
+      [slot]: {
+        color: '#a1b2c3', metalness: 0.2, roughness: 0.8, opacity: 0.9, transmission: 0.1,
+        ior: 1.45,
+      },
+    })
+    expect(grants.at(-1)).toMatchObject({ operations: ['material'], maxEdits: 1 })
+    for (const bad of [
+      'box = object("model:Block")\nbox | material("red")',
+      'box = object("model:Block")\nbox | material("#a1b2c3", metalness=1.2)',
+      'box = object("model:Block")\nbox | material("#a1b2c3", ior=3)',
+      'box = object("model:Block")\nbox | material("#a1b2c3", glow=true)',
+      'box = object("model:Block")\nbox | material("#a1b2c3", slot=2)',
+    ]) {
+      await expect(execute({ type: 'validatePipe', sceneId: 'stage', script: bad }))
+        .rejects.toMatchObject({ code: 'INVALID_STAGE_EDIT' })
+      await expect(execute({
+        type: 'editStage', sceneId: 'stage', expectedRevision: 2,
+        operation: { type: 'executePipe', script: bad },
+      })).rejects.toMatchObject({ code: 'INVALID_STAGE_EDIT' })
+      expect(authority.record().revision).toBe(2)
+    }
+  } finally { await client.close() }
+})
+
+test('Scene Pipe path and anchor transforms map axes, radians and rejection guards', async () => {
+  const { execute, client, authority, grants } = await setup(true, {
+    Anchors: { list: JSON.stringify(['Door']) },
+    Door: { position: { x: 0, y: 0, z: 0 }, parent: '' },
+  })
+  try {
+    await execute({
+      type: 'editStage', sceneId: 'stage', expectedRevision: 0,
+      operation: { type: 'executePipe', script: 'route = path([[0, 0, 0], [3, 0, 2]])' },
+    })
+    const pathScript = `route = object("path:route")
+route | position(1, 2, 3)
+ | rotate(0, 90, 0)
+ | scale(2, 3, 4)`
+    const grantsBefore = grants.length
+    await expect(execute({ type: 'validatePipe', sceneId: 'stage', script: pathScript }))
+      .resolves.toMatchObject({ steps: 4, revision: 1 })
+    expect(grants).toHaveLength(grantsBefore)
+    await expect(execute({
+      type: 'editStage', sceneId: 'stage', expectedRevision: 1,
+      operation: { type: 'executePipe', script: pathScript },
+    })).resolves.toMatchObject({ revision: 2 })
+    expect(readScene(authority.record().state).objects.route).toMatchObject({
+      position: { x: 1, y: 2, z: 3 }, rotation: { x: 0, y: Math.PI / 2, z: 0 },
+      scale: { x: 2, y: 3, z: 4 },
+    })
+    expect(grants.at(-1)).toMatchObject({ operations: ['path'] })
+
+    const anchorScript = `door = object("anchor:Door")
+door | position(4, 5, 6)`
+    await expect(execute({ type: 'validatePipe', sceneId: 'stage', script: anchorScript }))
+      .resolves.toMatchObject({ steps: 2, revision: 2 })
+    await expect(execute({
+      type: 'editStage', sceneId: 'stage', expectedRevision: 2,
+      operation: { type: 'executePipe', script: anchorScript },
+    })).resolves.toMatchObject({ revision: 3 })
+    expect(readScene(authority.record().state).objects.Door!.position).toEqual({ x: 4, y: 5, z: 6 })
+    expect(grants.at(-1)).toMatchObject({ operations: ['anchor'] })
+
+    for (const bad of [
+      'door = object("anchor:Door")\ndoor | rotate(0, 90, 0)',
+      'door = object("anchor:Door")\ndoor | scale(2, 2, 2)',
+    ]) {
+      await expect(execute({ type: 'validatePipe', sceneId: 'stage', script: bad }))
+        .rejects.toMatchObject({ code: 'INVALID_STAGE_EDIT' })
+      await expect(execute({
+        type: 'editStage', sceneId: 'stage', expectedRevision: 3,
+        operation: { type: 'executePipe', script: bad },
+      })).rejects.toMatchObject({ code: 'INVALID_STAGE_EDIT' })
+    }
+    expect(authority.record().revision).toBe(3)
+  } finally { await client.close() }
+})
+
+test('Scene Pipe root_motion forwards settings and requires a planned animation strip', async () => {
+  const context = {
+    models: new Set(['figure']),
+    modelSlots: new Map([['figure', ['body']]]),
+    animationCatalog: {
+      modelRigs: new Map([['figure', 'rig-human']]),
+      rigBones: new Map([['rig-human', new Set(['Hips', 'Head'])]]),
+      clips: new Map([['walk', { rig: 'rig-human', durationMs: 2000 }]]),
+    },
+  }
+  const { execute, client, authority, editor, grants } = await setup(true, {
+    Placements: { list: JSON.stringify([{
+      key: 'Actor', uid: 'actor', position: { x: 0, y: 0, z: 0 },
+      libraryEntryId: 'figure', materialSlots: ['body'],
+    }]) },
+  }, context)
+  Object.assign(editor.api, {
+    assets: { get: async ({ assetId }: { assetId: string }) => ({
+      kind: 'animation', id: assetId, name: assetId, duration: 2,
+    }) },
+  })
+  try {
+    const script = `actor = object("model:Actor")
+actor | animate("walk") | root_motion("inPlace")`
+    await expect(execute({ type: 'validatePipe', sceneId: 'stage', script }))
+      .resolves.toMatchObject({ steps: 3, revision: 0 })
+    expect(grants).toHaveLength(0)
+    await expect(execute({
+      type: 'editStage', sceneId: 'stage', expectedRevision: 0,
+      operation: { type: 'executePipe', script },
+    })).resolves.toMatchObject({ revision: 1 })
+    const doc = JSON.parse(String(readScene(authority.record().state).objects.Actor!.animationTracks))
+    expect(doc.tracks).toHaveLength(1)
+    expect(doc.tracks[0].strips[0]).toMatchObject({ assetId: 'walk', rootMotion: { mode: 'inPlace' } })
+    expect(grants.at(-1)?.operations).toEqual(expect.arrayContaining(['add_bone_track', 'insert_strip', 'root_motion']))
+    for (const bad of [
+      'actor = object("model:Actor")\nactor | root_motion("inPlace")',
+      'actor = object("model:Actor")\nactor | animate("walk") | root_motion("sideways")',
+    ]) {
+      await expect(execute({ type: 'validatePipe', sceneId: 'stage', script: bad }))
+        .rejects.toMatchObject({ code: 'INVALID_STAGE_EDIT' })
+    }
+    expect(authority.record().revision).toBe(1)
+  } finally { await client.close() }
+})
+
+test('Scene Pipe meshKnife appends knife modifiers and rejects invalid path batches', async () => {
+  configureSharedModeling(new WebAssembly.Instance(new WebAssembly.Module(
+    readFileSync(createRequire(import.meta.url).resolve('@dreamerbird/workbench/collaboration/kernel.wasm')),
+  )))
+  const { execute, client, authority, grants } = await setup()
+  try {
+    await execute({
+      type: 'editStage', sceneId: 'stage', expectedRevision: 0,
+      operation: { type: 'executePipe', script: 'part = solid("result = box(1, 1, 1)")' },
+    })
+    const script = `part = object("model:part")
+meshKnife(part, [[[-0.5, 0.25, 0.5], [0.1, 0.6, 0.5], [0.5, 0.65, 0.5]]])`
+    const grantsBefore = grants.length
+    await expect(execute({ type: 'validatePipe', sceneId: 'stage', script }))
+      .resolves.toMatchObject({ steps: 2, revision: 1 })
+    expect(grants).toHaveLength(grantsBefore)
+    await expect(execute({
+      type: 'editStage', sceneId: 'stage', expectedRevision: 1,
+      operation: { type: 'executePipe', script },
+    })).resolves.toMatchObject({ revision: 2 })
+    const item = [...readScene(authority.record().state).items.values()]
+      .find(candidate => candidate.key === 'part')!
+    expect(item.solid!.shape.effects).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        enabled: true, kind: 'meshEdit', op: 'knife', anchors: [-0.5, 0.25, 0.5, 0.1, 0.6, 0.5, 0.5, 0.65, 0.5],
+      }),
+    ]))
+    const tooMany = Array.from({ length: maxBatch + 1 }, () => '[[0, 0, 0], [1, 1, 0]]').join(', ')
+    for (const bad of [
+      'part = object("model:part")\nmeshKnife(part, [])',
+      'part = object("model:part")\nmeshKnife(part, [[[0, 0, 0]]])',
+      `part = object("model:part")\nmeshKnife(part, [${tooMany}])`,
+    ]) {
+      await expect(execute({ type: 'validatePipe', sceneId: 'stage', script: bad }))
+        .rejects.toMatchObject({ code: 'INVALID_STAGE_EDIT' })
+      await expect(execute({
+        type: 'editStage', sceneId: 'stage', expectedRevision: 2,
+        operation: { type: 'executePipe', script: bad },
+      })).rejects.toMatchObject({ code: 'INVALID_STAGE_EDIT' })
+      expect(authority.record().revision).toBe(2)
+    }
+  } finally { await client.close() }
+})
+
+test('structured bindPath, insertPathClip, updatePathClip and removePathClip persist with guards', async () => {
+  const { execute, client, authority, grants } = await setup(true, {
+    Placements: { list: JSON.stringify([{
+      key: 'Actor', uid: 'actor', position: { x: 0, y: 0, z: 0 }, libraryEntryId: 'figure',
+    }]) },
+  })
+  const edit = (expectedRevision: number, operation: unknown) => execute(parseCameraAgentCommand({
+    type: 'editStage', sceneId: 'stage', expectedRevision, operation,
+  }))
+  const clipsOf = () => {
+    const raw = readScene(authority.record().state).objects.Actor?.characterPathClips
+    return raw === undefined || raw === ''
+      ? { version: 2, clips: [] as Array<Record<string, unknown>> }
+      : JSON.parse(String(raw)) as { version: number; clips: Array<Record<string, unknown>> }
+  }
+  try {
+    await expect(edit(0, {
+      type: 'executePipe', script: 'route = path([[0, 0, 0], [3, 0, 2]])',
+    })).resolves.toMatchObject({ revision: 1 })
+    const path = (JSON.parse(String(readScene(authority.record().state).objects.Paths!.list)) as Array<{
+      pathKey: string
+      characterPathId: string
+    }>)[0]!
+    const bind = {
+      type: 'bindPath', objectId: 'model:Actor', pathId: 'path:route', orient: true,
+      influence: 0.75, tilt: true,
+    } as const
+    await expect(edit(1, bind)).resolves.toMatchObject({ revision: 2, operation: bind })
+    const bound = clipsOf()
+    expect(bound.clips).toHaveLength(1)
+    const first = bound.clips[0]!
+    expect(first).toMatchObject({
+      pathId: path.characterPathId, pathKey: 'route', startMs: 0, endMs: 10000, orient: null,
+    })
+    expect(grants.at(-1)?.operations).toEqual(['path_orientation', 'path_clip'])
+
+    const clipId = String(first.id)
+    const curve = [
+      { time: 0, value: 0, interpolation: 'linear' },
+      { time: 1, value: 100, interpolation: 'linear' },
+    ]
+    const updateClip = {
+      type: 'updatePathClip', objectId: 'model:Actor', clipId, startMs: 1000, durationMs: 1000,
+      orient: false, progressCurve: curve,
+    } as const
+    await expect(edit(2, updateClip)).resolves.toMatchObject({ revision: 3, operation: updateClip })
+    expect(clipsOf().clips).toMatchObject([{
+      id: clipId, pathId: path.characterPathId, startMs: 1000, endMs: 2000, orient: false,
+      progressCurve: curve,
+    }])
+    expect(grants.at(-1)).toMatchObject({ operations: ['path_clip'] })
+
+    await expect(edit(3, {
+      type: 'insertPathClip', objectId: 'model:Actor', pathId: 'path:route',
+      startMs: 1500, durationMs: 1000, orient: true,
+    })).rejects.toMatchObject({ code: 'INVALID_STAGE_EDIT' })
+    expect(authority.record().revision).toBe(3)
+
+    const inserted = await edit(3, {
+      type: 'insertPathClip', objectId: 'model:Actor', pathId: 'path:route',
+      startMs: 4000, durationMs: 2000, orient: true,
+    })
+    if (inserted.type !== 'editStage' || inserted.operation.type !== 'insertPathClip') {
+      throw new Error('Missing path clip receipt')
+    }
+    expect(inserted).toMatchObject({
+      revision: 4,
+      operation: {
+        type: 'insertPathClip', objectId: 'model:Actor', pathId: 'path:route',
+        startMs: 4000, durationMs: 2000, orient: true, clipId: inserted.operation.clipId,
+      },
+    })
+    const secondId = inserted.operation.clipId
+    expect(clipsOf().clips.map(clip => [clip.startMs, clip.endMs, clip.orient])).toEqual([
+      [1000, 2000, false],
+      [4000, 6000, true],
+    ])
+    expect(grants.at(-1)).toMatchObject({ operations: ['path_clip'] })
+
+    await expect(edit(4, {
+      type: 'removePathClip', objectId: 'model:Actor', clipId: secondId,
+    })).resolves.toMatchObject({
+      revision: 5, operation: { type: 'removePathClip', objectId: 'model:Actor', clipId: secondId },
+    })
+    expect(clipsOf().clips.map(clip => clip.id)).toEqual([clipId])
+    await expect(edit(5, {
+      type: 'removePathClip', objectId: 'model:Actor', clipId: 'missing-clip',
+    })).rejects.toMatchObject({ code: 'INVALID_STAGE_EDIT' })
+    expect(clipsOf().clips.map(clip => clip.id)).toEqual([clipId])
+    expect(authority.record().revision).toBe(5)
+    expect(authority.record().audit.every(entry => entry.actor.type === 'agent')).toBe(true)
   } finally { await client.close() }
 })

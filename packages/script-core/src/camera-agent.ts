@@ -71,6 +71,30 @@ const transformModel = z.object({
 }).strict()
 const deleteObject = z.object({ type: z.literal('deleteObject'), objectId }).strict()
 const renameObject = z.object({ type: z.literal('renameObject'), objectId, name: placementName }).strict()
+const materialColor = z.string().regex(/^#[0-9a-f]{6}$/i)
+const materialUnit = z.number().finite().min(0).max(1)
+const materialTextureId = z.string().max(256).refine((value) =>
+  value === '' || (value.trim() === value && !/[\u0000-\u001f\u007f]/.test(value) &&
+    !/[:/\\]/.test(value) && !(value in Object.prototype) && value !== 'prototype'),
+{
+  message: 'Provide a texture blob ID or an empty string',
+}).nullable()
+const materialUpdateFields = ['color', 'metalness', 'roughness', 'opacity', 'transmission', 'ior',
+  'mapBlobId', 'normalMapBlobId', 'roughnessMapBlobId', 'metalnessMapBlobId', 'emissiveMapBlobId'] as const
+const updateMaterial = z.object({
+  type: z.literal('updateMaterial'), objectId: modelId,
+  color: materialColor.optional(),
+  metalness: materialUnit.optional(),
+  roughness: materialUnit.optional(),
+  opacity: materialUnit.optional(),
+  transmission: materialUnit.optional(),
+  ior: z.number().finite().min(1).max(2.333).optional(),
+  mapBlobId: materialTextureId.optional(),
+  normalMapBlobId: materialTextureId.optional(),
+  roughnessMapBlobId: materialTextureId.optional(),
+  metalnessMapBlobId: materialTextureId.optional(),
+  emissiveMapBlobId: materialTextureId.optional(),
+}).strict()
 const groupId = resourceId.describe('ID of the native group returned by scene inspection or createGroup.')
 const groupName = placementName.describe('Name shown for the native group in the scene outline.')
 const groupMemberIds = z.array(objectId)
@@ -322,7 +346,7 @@ const editActionKeys = z.object({ type: z.literal('editActionKeys'), objectId: m
 const stageOperation = z.discriminatedUnion('type', [
   selectModels, bakeModel, editModifiers, createMesh, editTopology, editMeshes, setTrackBlend, setClipBlend, setActionCurve, editActionKeys,
   z.object({ type: z.literal('executePipe'), script: pipeScript }).strict(),
-  placeModel, placePrimitive, transformModel, deleteObject, renameObject, createGroup, updateGroup, deleteGroup, transformGroup,
+  placeModel, placePrimitive, updateMaterial, transformModel, deleteObject, renameObject, createGroup, updateGroup, deleteGroup, transformGroup,
   createPath, createCustomPath, bindPath, insertPathClip, updatePathClip, removePathClip, setRootMotion, applyAnimation, createAnimationTrack, removeAnimationTrack,
   insertAnimationClip, updateAnimationClip, moveAnimationClip, removeAnimationClip, applyPose, applyCustomPose, adjustPose,
   setActionKeyframe, moveActionKeyframe, deleteActionKeyframe, bindCameraPath, unbindCameraPath, setCameraPathKeyframe,
@@ -342,6 +366,9 @@ const stageOperation = z.discriminatedUnion('type', [
   return true
 }, { message: 'Provide at least one blend setting' }).refine((operation) => operation.type !== 'updateGroup' || operation.name !== undefined || operation.objectIds !== undefined, {
   message: 'Provide a new name, a replacement member list, or both',
+}).refine((operation) => operation.type !== 'updateMaterial' ||
+  materialUpdateFields.some(key => operation[key] !== undefined), {
+  message: 'Provide at least one material field',
 }).refine((operation) => operation.type !== 'transformGroup' || operation.translation !== undefined ||
   operation.rotation !== undefined || operation.scale !== undefined, {
   message: 'Provide a translation, rotation, or scale factor',
@@ -568,7 +595,7 @@ const result = z.union([
       z.object({ type: z.literal('executePipe'), ...pipePlan, objects: z.record(z.string(), objectId),
         motion: z.array(z.object({ tool: resourceId, data: z.record(z.string(), z.unknown()) }).strict()).optional(),
         stripIds: z.array(resourceId), clipIds: z.array(resourceId), jobIds: z.array(resourceId) }).strict(),
-      placeModel.extend({ objectId: modelId }), placePrimitive.extend({ objectId: modelId }),
+      placeModel.extend({ objectId: modelId }), placePrimitive.extend({ objectId: modelId }), updateMaterial,
       transformModel, deleteObject, renameObject, createGroup.extend({ groupId }), updateGroup, deleteGroup, transformGroup,
       createPath.extend({ pathId }), createCustomPath.extend({ pathId }), bindPath,
       insertPathClip.extend({ clipId: resourceId }), updatePathClip, removePathClip, setRootMotion, applyAnimation,
@@ -630,6 +657,10 @@ export function matchesStageEdit(
       receipt.objectId === operation.objectId && receipt.expectedInputHash === operation.expectedInputHash &&
       (operation.type !== 'editTopology' || (receipt.type === 'editTopology' && receipt.expectedGeneration === operation.expectedGeneration)) &&
       sameEditValue(operation.ops, receipt.ops)
+  }
+  if (operation.type === 'updateMaterial') {
+    return receipt.type === 'updateMaterial' && receipt.objectId === operation.objectId &&
+      sameEditValue(operation, receipt)
   }
   if ('objectId' in operation && (!('objectId' in receipt) || receipt.objectId !== operation.objectId)) return false
   if ('groupId' in operation && (!('groupId' in receipt) || receipt.groupId !== operation.groupId)) return false

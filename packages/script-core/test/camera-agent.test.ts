@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cameraCommandTimeoutMs, parseCameraAgentCommand, parseCameraAgentResult } from '../src/camera-agent.js'
+import { cameraCommandTimeoutMs, matchesStageEdit, parseCameraAgentCommand, parseCameraAgentResult } from '../src/camera-agent.js'
 
 describe('Camera Studio Agent contract', () => {
   it('validates native model baking and requires a saved asset in the result', () => {
@@ -306,5 +306,54 @@ describe('DreamBird 2.7 modeling protocol', () => {
       { ...bridge, cuts: -1 }, { ...grid, span: 0 }, { ...grid, offset: 2049 }, { ...region, distance: 1 }, { ...normal, distance: 0 }]) {
       expect(() => topology(bad)).toThrow()
     }
+  })
+
+  it('validates structured material updates, receipts and exact receipt matching', () => {
+    const base = { type: 'editStage', sceneId: 'stage_abc', expectedRevision: 2 } as const
+    const operation = {
+      type: 'updateMaterial', objectId: 'model:Chair', color: '#a1B2c3', metalness: 0.2, roughness: 1,
+      opacity: 0, transmission: 0.5, ior: 1.45, mapBlobId: 'texture-1', normalMapBlobId: null,
+      roughnessMapBlobId: '', metalnessMapBlobId: 'metal-2', emissiveMapBlobId: 'glow-3',
+    } as const
+    const command = { ...base, operation }
+    const receipt = { type: command.type, sceneId: command.sceneId, revision: 3, operation }
+    expect(parseCameraAgentCommand(command)).toEqual(command)
+    expect(parseCameraAgentResult(receipt, command)).toEqual(receipt)
+    expect(matchesStageEdit(operation, receipt.operation)).toBe(true)
+    for (const field of ['color', 'metalness', 'roughness', 'opacity', 'transmission', 'ior',
+      'mapBlobId', 'normalMapBlobId', 'roughnessMapBlobId', 'metalnessMapBlobId', 'emissiveMapBlobId'] as const) {
+      const changed = field === 'color' ? '#ffffff'
+        : field === 'ior' ? 2
+          : ['mapBlobId', 'normalMapBlobId', 'roughnessMapBlobId', 'metalnessMapBlobId', 'emissiveMapBlobId'].includes(field)
+            ? (operation[field] === 'metal-2' ? 'other-2' : 'metal-2')
+            : operation[field] === 0.5 ? 0.25 : 0.5
+      expect(matchesStageEdit(operation, { ...operation, [field]: changed })).toBe(false)
+      expect(matchesStageEdit({ ...operation, [field]: changed }, operation)).toBe(false)
+    }
+    expect(matchesStageEdit(operation, { ...operation, objectId: 'model:Table' })).toBe(false)
+    expect(matchesStageEdit(operation, { ...operation, type: 'transformModel' } as never)).toBe(false)
+
+    for (const minimal of [{ color: '#000000' }, { ior: 1 }, { ior: 2.333 },
+      { metalness: 0 }, { roughness: 1 }, { opacity: 1 }, { transmission: 0 },
+      { mapBlobId: '' }, { normalMapBlobId: null }, { emissiveMapBlobId: 'glow' }]) {
+      const candidate = { ...base, operation: { type: 'updateMaterial', objectId: 'model:Chair', ...minimal } }
+      expect(parseCameraAgentCommand(candidate)).toEqual(candidate)
+    }
+    for (const invalid of [
+      {}, { color: undefined }, { color: '#abc' }, { color: 'aabbcc' }, { color: '#aabbcc ' },
+      { color: 123 }, { metalness: -0.01 }, { metalness: 1.01 }, { roughness: Number.NaN },
+      { opacity: Number.POSITIVE_INFINITY }, { transmission: 2 }, { ior: 0.99 }, { ior: 2.334 },
+      { ior: Number.NaN }, { mapBlobId: ' spaced' }, { mapBlobId: 'a:b' }, { mapBlobId: 'a/b' },
+      { mapBlobId: 'a\\b' }, { mapBlobId: 'toString' }, { mapBlobId: 'prototype' },
+      { mapBlobId: 'bad\u0000id' }, { mapBlobId: 'a'.repeat(257) }, { normalMapBlobId: 1 },
+      { unknown: true }, { objectId: 'camera:Chair' }, { objectId: 'path:Chair' }, { objectId: 'anchor:Chair' },
+    ]) {
+      expect(() => parseCameraAgentCommand({
+        ...base, operation: { type: 'updateMaterial', objectId: 'model:Chair', ...invalid },
+      })).toThrow()
+    }
+    expect(() => parseCameraAgentResult({ ...receipt, operation: { ...operation, color: '#000000' } }, command)).toThrow('COMMAND_FAILED')
+    expect(() => parseCameraAgentResult({ ...receipt, operation: { ...operation, mapBlobId: 'other' } }, command)).toThrow('COMMAND_FAILED')
+    expect(() => parseCameraAgentResult({ ...receipt, operation: { ...operation, objectId: 'model:Table' } }, command)).toThrow()
   })
 })

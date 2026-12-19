@@ -182,6 +182,24 @@ async function runStageEdit(api: WorkbenchApi, project: IProject, { expectedRevi
       })
       return { revision, operation: { ...operation, objectId } }
     }
+    case 'updateMaterial': {
+      const values: Parameters<WorkbenchApi['materials']['update']>[0]['values'] = {}
+      if (operation.color !== undefined) values.color = operation.color
+      for (const field of ['metalness', 'roughness', 'opacity', 'transmission', 'ior'] as const) {
+        if (operation[field] !== undefined) values[field] = operation[field]
+      }
+      for (const field of ['mapBlobId', 'normalMapBlobId', 'roughnessMapBlobId', 'metalnessMapBlobId', 'emissiveMapBlobId'] as const) {
+        if (operation[field] !== undefined) values[field] = operation[field] ?? ''
+      }
+      const slots = await api.materials.list({ objectId: operation.objectId })
+      const slot = slots[0]
+      if (!slot) throw new CameraAgentError('INVALID_STAGE_EDIT')
+      assertCameraAgentActive(signal)
+      const { revision } = await api.materials.update({
+        objectId: operation.objectId, slotId: slot.slotId, values, expectedRevision,
+      })
+      return { revision, operation }
+    }
     case 'transformModel': {
       const { revision } = await api.objects.update({ objectId: operation.objectId, props: operation.transform, expectedRevision })
       return { revision, operation }

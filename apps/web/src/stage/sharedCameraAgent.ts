@@ -5,12 +5,14 @@ import {
 import { createRemoteStageSession, createRemoteStageTransport, type SharedClient } from '@dreamloom/stage-runtime'
 import { delegatedResources } from '@camera-sdk/agent/delegatedResources.js'
 import { delegatedTrack } from '@camera-sdk/agent/delegatedKeyframes.js'
+import { multiTopologyBatch } from '@camera-sdk/agent/commands/topology.js'
 import { readScene } from '@camera-sdk/collaboration/domainScene.js'
 import { animation, editAnimation } from '@camera-sdk/collaboration/domainAnimation.js'
 import { findAnimationStrip } from '@camera-sdk/animationStrips/model.js'
 import { parseScenePipe } from '@camera-sdk/agent/pipe/parser.js'
 import { getAutoKey, setAutoKey } from '@camera-sdk/animationTools/autoKeyState.js'
 import { serializePathPoints } from '@camera-sdk/pathModel.js'
+import { maxBatch } from '@camera-sdk/modeling/edits.js'
 import { validFeatureQuery, type FeatureQuery } from '@camera-sdk/modeling/featureQuery.js'
 import { validateStillExportArgs, validateVideoExportArgs } from '@camera-sdk/videoExport/previsTypes.js'
 import { CameraAgentError, parseCameraAgentResult, type CameraAgentCommand } from '@dreamloom/script-core'
@@ -515,6 +517,8 @@ export async function cameraPipePlan(state: unknown, script: string, api: Workbe
         return { uid, key: ref.ref }
       })
       if (new Set(entries.map(e => e.uid)).size !== entries.length) return invalid()
+      if ((text === 'meshJoin' || text === 'meshEdit') &&
+        (entries.length < 2 || entries.length > maxBatch)) return invalid()
       const uid = entries[0]!.uid
       if (text === 'meshJoin' && args.length === 1 && entries.length >= 2) {
         commands.push({ uid, operation: 'joinMeshes', args: [JSON.stringify(entries.slice(1).map(e => e.uid))] })
@@ -528,6 +532,10 @@ export async function cameraPipePlan(state: unknown, script: string, api: Workbe
         dirtyModels.add(uid)
       } else if (text === 'meshEdit' && args.length === 2 && Array.isArray(args[1]) && args[1].length === entries.length) {
         const batches = args[1]
+        if (!batches.every(batch => typeof batch === 'string')) return invalid()
+        for (const batch of batches) {
+          try { multiTopologyBatch(JSON.parse(batch)) } catch { return invalid() }
+        }
         entries.forEach((entry, i) => {
           const generation = readScene(state).items.get(entry.uid)?.solid?.shape.editable?.generation
           commands.push({
@@ -538,7 +546,8 @@ export async function cameraPipePlan(state: unknown, script: string, api: Workbe
           })
           dirtyModels.add(entry.uid)
         })
-      } else if (text === 'meshKnife' && args.length === 2 && Array.isArray(args[1]) && args[1].length) {
+      } else if (text === 'meshKnife' && args.length === 2 && Array.isArray(args[1]) &&
+        args[1].length > 0 && args[1].length <= maxBatch) {
         const used = new Set(readScene(state).items.get(uid)?.solid?.shape.effects?.map(e => e.id))
         let next = 1
         const ops = args[1].map(path => {
@@ -652,6 +661,18 @@ export async function cameraPipePlan(state: unknown, script: string, api: Workbe
             (text === 'rotate' ? 'rotation.' : 'position.') + 'xyz'[i],
             text === 'rotate' ? value * Math.PI / 180 : value,
           ] })
+        })
+      } else if (targetKind.startsWith('path:')) {
+        values.forEach((value, i) => {
+          commands.push({ uid, operation: 'path', args: [
+            (text === 'rotate' ? 'rotation.' : text + '.') + 'xyz'[i],
+            text === 'rotate' ? value * Math.PI / 180 : value,
+          ] })
+        })
+      } else if (targetKind.startsWith('anchor:')) {
+        if (text !== 'position') return invalid()
+        values.forEach((value, i) => {
+          commands.push({ uid, operation: 'anchor', args: ['position.' + 'xyz'[i], value] })
         })
       } else {
         commands.push({ uid, operation: text as EditCommand['operation'], args: values })
@@ -792,10 +813,15 @@ export async function cameraPipePlan(state: unknown, script: string, api: Workbe
       const quaternion = Array.isArray(value) && value.length === 4 && value.every(finiteNumber)
         ? value as [number, number, number, number]
         : undefined
-      if (!targetKind.startsWith('model:') || args.length !== 2 || options.size ||
+      if (!targetKind.startsWith('model:') || args.length !== 2 ||
+        [...options.keys()].some(key => key !== 'limits') ||
+        (options.has('limits') && typeof options.get('limits') !== 'boolean') ||
         typeof bone !== 'string' || !bone.trim() || !quaternion ||
         Math.hypot(...quaternion) < 1e-10) return invalid()
-      commands.push({ uid, operation: 'fk', args: [bone, quaternion] })
+      commands.push({
+        uid, operation: 'fk', args: [bone, quaternion],
+        ...(options.has('limits') && { options: { limits: options.get('limits') } }),
+      })
       continue
     }
     if (text === 'ik') {
@@ -803,7 +829,7 @@ export async function cameraPipePlan(state: unknown, script: string, api: Workbe
       if (!targetKind.startsWith('model:') || args.length !== 2 ||
         !nonEmptyString(control)) return invalid()
       if ([...options.keys()].some(key => !['mode', 'limits', 'rotation', 'targets'].includes(key))) return invalid()
-      if (options.has('limits') && options.get('limits') !== false) return invalid()
+      if (options.has('limits') && typeof options.get('limits') !== 'boolean') return invalid()
       const modeValue = options.get('mode') ?? 'local'
       if (modeValue !== 'local' && modeValue !== 'fullbody') return invalid()
       const rotation = options.has('rotation') ? vec4(options.get('rotation')) : undefined
@@ -829,7 +855,7 @@ export async function cameraPipePlan(state: unknown, script: string, api: Workbe
         uid, operation: 'ik', args: [control, position],
         options: {
           mode: modeValue,
-          ...(options.has('limits') && { limits: false }),
+          ...(options.has('limits') && { limits: options.get('limits') }),
           ...(rotation && { rotation }),
           ...(targets && { targets: JSON.stringify(targets) }),
         },
@@ -1134,7 +1160,10 @@ export async function cameraPipePlan(state: unknown, script: string, api: Workbe
       if (!['auto', 'inPlace', 'apply', 'original'].includes(mode)) return invalid()
       const strip = animatedStrips.get(uid)
       if (!strip) return invalid()
-      commands.push({ uid, operation: 'root_motion', args: [mode], options: { strip: strip.stripId } })
+      commands.push({
+        uid, operation: 'root_motion', args: [mode],
+        options: { strip: strip.stripId, settings: JSON.stringify({ mode }) },
+      })
       continue
     }
     if (text === 'follow') {
@@ -1336,6 +1365,13 @@ export async function cameraPipePlan(state: unknown, script: string, api: Workbe
     if (!['modeling', 'bevel', 'resize', 'blend_track', 'move_strip', 'blend_strip'].includes(text) ||
       !Object.hasOwn(sharedCapabilities, text)) return invalid()
     if (sharedModelingOperations.has(text)) dirtyModels.add(uid)
+    if (text === 'modeling') {
+      if (args.length !== 1 || typeof args[0] !== 'string' || options.size) return invalid()
+      try {
+        const parsed: unknown = JSON.parse(args[0])
+        if (!Array.isArray(parsed) || !parsed.length || parsed.length > maxBatch) return invalid()
+      } catch { return invalid() }
+    }
     if (text === 'move_strip') {
       if (args.length !== 2 || !args.every(value => typeof value === 'string') ||
         [...options.keys()].some(key => key !== 'start') ||
@@ -1385,6 +1421,26 @@ export async function editSharedStage(
       if (op.type === 'placeModel') add(uid, 'place_model', [op.assetId, tuple(op.position)], { name })
       else add(uid, 'place_primitive', [op.kind, tuple(op.position)], { name })
       result = { ...op, objectId: 'model:' + name }
+      break
+    }
+    case 'updateMaterial': {
+      const uid = resolve(op.objectId)
+      const item = readScene(state).items.get(uid)
+      const slot = item?.solid ? 'body_tbs0x9' : item?.entry.materialSlots?.[0]
+      if (typeof slot !== 'string' || !slot) return invalid()
+      const scalars = ['metalness', 'roughness', 'opacity', 'transmission', 'ior'] as const
+      const textures = ['mapBlobId', 'normalMapBlobId', 'roughnessMapBlobId',
+        'metalnessMapBlobId', 'emissiveMapBlobId'] as const
+      if (op.color !== undefined || scalars.some(field => op[field] !== undefined)) {
+        const options: Record<string, unknown> = { slot }
+        const args: unknown[] = op.color === undefined ? [] : [op.color]
+        for (const field of scalars) if (op[field] !== undefined) options[field] = op[field]
+        commands.push({ uid, operation: 'material', args, options })
+      }
+      for (const field of textures) {
+        if (op[field] === undefined) continue
+        commands.push({ uid, operation: 'texture', args: [field, op[field] ?? ''], options: { slot } })
+      }
       break
     }
     case 'transformModel': commands.push(...patchCommands(resolve(op.objectId), op.transform)); break
@@ -1529,7 +1585,8 @@ export async function editSharedStage(
     case 'removeAnimationClip': add(resolve(op.objectId), 'remove_strip', [op.clipId]); break
     case 'moveAnimationClip': add(resolve(op.objectId), 'move_strip', [op.clipId, op.trackId]); break
     case 'setRootMotion': add(resolve(op.objectId), 'root_motion', [op.mode], {
-      strip: op.clipId, settings: op.synchronization && JSON.stringify({ mode: op.mode, synchronization: op.synchronization }),
+      strip: op.clipId,
+      settings: JSON.stringify({ mode: op.mode, ...(op.synchronization && { synchronization: op.synchronization }) }),
     }); break
     case 'setTrackBlend': add(resolve(op.objectId), 'blend_track', [op.trackId], {
       mode: op.blend, weight: op.influence, mute: op.mute, solo: op.solo,
