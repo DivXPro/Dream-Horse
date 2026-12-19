@@ -8,6 +8,8 @@ export function ImageReferenceChip({
   typeLabel,
   removeLabel,
   glass,
+  invalid = false,
+  reason,
   onRemove,
 }: {
   imageUrl: string
@@ -15,6 +17,8 @@ export function ImageReferenceChip({
   typeLabel: string
   removeLabel: string
   glass: boolean
+  invalid?: boolean
+  reason?: string | undefined
   onRemove(): void
 }) {
   return (
@@ -24,8 +28,11 @@ export function ImageReferenceChip({
         glass
           ? 'border-white/15 bg-white/8 text-white group-hover/ref:bg-white/14'
           : 'border-border/70 bg-background/75 text-foreground group-hover/ref:bg-muted',
+        invalid && (glass
+          ? 'border-red-300/60 bg-red-950/35 text-red-50 group-hover/ref:bg-red-950/45'
+          : 'border-destructive/45 bg-destructive/10 text-destructive group-hover/ref:bg-destructive/15'),
       )}
-      title={name}
+      title={invalid && reason ? reason : name}
     >
       <span className="flex size-7 shrink-0 items-center justify-center">
         <img
@@ -59,6 +66,15 @@ export function ImageReferenceChip({
       >
         <X className="size-2.5" />
       </Button>
+      {invalid && (
+        <span
+          aria-hidden="true"
+          title={reason}
+          className="absolute -top-1.5 -right-1.5 z-[4] grid size-[15px] place-items-center rounded-full border border-white/90 bg-[#b42318] text-[9px] leading-none font-bold text-white shadow-sm"
+        >
+          !
+        </span>
+      )}
     </div>
   )
 }
@@ -69,6 +85,8 @@ export function SimpleReferenceChip({
   Icon,
   removeLabel,
   glass = false,
+  invalid = false,
+  reason,
   onRemove,
 }: {
   name: string
@@ -76,6 +94,8 @@ export function SimpleReferenceChip({
   Icon: typeof ImageIcon
   removeLabel: string
   glass?: boolean
+  invalid?: boolean
+  reason?: string | undefined
   onRemove(): void
 }) {
   return (
@@ -85,8 +105,11 @@ export function SimpleReferenceChip({
         glass
           ? 'border-white/15 bg-white/8 text-white group-hover/ref:bg-white/14'
           : 'border-border/70 bg-background/75 text-foreground group-hover/ref:bg-muted',
+        invalid && (glass
+          ? 'border-red-300/60 bg-red-950/35 text-red-50 group-hover/ref:bg-red-950/45'
+          : 'border-destructive/45 bg-destructive/10 text-destructive group-hover/ref:bg-destructive/15'),
       )}
-      title={name}
+      title={invalid && reason ? reason : name}
     >
       <Icon className={cn('size-3.5 shrink-0', glass ? 'text-white/75' : 'text-muted-foreground')} />
       <span className="max-w-28 truncate text-[11px] font-medium">{name}</span>
@@ -110,6 +133,15 @@ export function SimpleReferenceChip({
       >
         <X className="size-2.5" />
       </Button>
+      {invalid && (
+        <span
+          aria-hidden="true"
+          title={reason}
+          className="absolute -top-1.5 -right-1.5 z-[4] grid size-[15px] place-items-center rounded-full border border-white/90 bg-[#b42318] text-[9px] leading-none font-bold text-white shadow-sm"
+        >
+          !
+        </span>
+      )}
     </div>
   )
 }

@@ -1026,6 +1026,7 @@ export const CanvasCardSchema = z.object({
   inputs: z.array(z.string()),
   imageModel: ImageModelSelectionSchema.optional(),
   videoModel: z.string().optional(),
+  videoMode: z.enum(['reference', 'frames', 'extend']).optional(),
   aspectRatio: z.string().optional(),
   durationSec: z.number().optional(),
   resolution: z.string().optional(),

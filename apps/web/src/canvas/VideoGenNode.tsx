@@ -54,13 +54,25 @@ import { VideoModelControl } from '../production/VideoModelControl'
 import { useAppRuntime } from '../runtime'
 import { createVideoJob } from '../videogen/api'
 import { cardAsset, outputKind, patchCard, removeCards, type Cards } from './cards'
-import { generationInputs, videoRequest } from './generation'
+import {
+  availableVideoModes,
+  generationInputs,
+  videoRequest,
+  type VideoIssue,
+  type VideoMode,
+} from './generation'
 import { useCanvasJob, type CanvasModels } from './useCanvasGeneration'
 import { CanvasWrites } from './writes'
 
 function referenceKindOf(card: CanvasCard): ReferenceInputKind | null {
   const kind = outputKind(card.kind)
   return kind === 'text' || kind === 'image' || kind === 'video' || kind === 'audio' ? kind : null
+}
+
+function videoModeLabelKey(mode: VideoMode) {
+  if (mode === 'reference') return 'canvas.videoMode.reference'
+  if (mode === 'frames') return 'canvas.videoMode.frames'
+  return 'canvas.videoMode.extend'
 }
 
 const VIDEO_NODE_SHORT_EDGE = 320
@@ -199,6 +211,10 @@ function SettingPicker({
   testId,
   className,
   formatValue,
+  valueTitle,
+  invalid,
+  title,
+  commitSame,
 }: {
   label: string
   value: string
@@ -209,6 +225,10 @@ function SettingPicker({
   testId: string
   className?: string
   formatValue?: (value: string) => React.ReactNode
+  valueTitle?: string
+  invalid?: boolean
+  title?: string
+  commitSame?: boolean
 }) {
   return (
     <DropdownMenu>
@@ -219,10 +239,14 @@ function SettingPicker({
           size="sm"
           disabled={disabled}
           aria-label={label}
-          title={`${label}: ${value}`}
+          aria-invalid={invalid || undefined}
+          title={title ?? `${label}: ${valueTitle ?? value}`}
           data-testid={testId}
           className={cn(
-            'h-7 min-w-0 gap-1.5 rounded-full px-2.5 text-[13px] font-medium tabular-nums text-muted-foreground hover:bg-muted! hover:text-foreground!',
+            'h-7 min-w-0 gap-1.5 rounded-full px-2.5 text-[13px] font-medium tabular-nums',
+            invalid
+              ? 'text-destructive hover:bg-destructive/10! hover:text-destructive!'
+              : 'text-muted-foreground hover:bg-muted! hover:text-foreground!',
             className,
           )}
         />
@@ -241,7 +265,7 @@ function SettingPicker({
         <DropdownMenuRadioGroup
           value={value}
           onValueChange={(next) => {
-            if (next && next !== value) onChange(next)
+            if (next && (commitSame || next !== value)) onChange(next)
           }}
         >
           {options.map((option) => (
@@ -306,38 +330,80 @@ export function CanvasVideoGen({
     ? options.find((option) => option.value === card.videoModel)
     : defaultVideoDialogModel(models.videos.providers, models.videos.defaultProvider, options)
   const caps = selectedModel?.capabilities
+  const modelName = selectedModel?.provider.label ?? selectedModel?.provider.id ?? selectedModel?.label ?? ''
   const inputs = generationInputs(card, cards)
   const request = caps && videoRequest(card, inputs, caps)
+  const mode: VideoMode = request?.mode ?? card.videoMode ?? 'reference'
+  const modeOptions = caps ? availableVideoModes(caps) : []
+  const modeLabel = t(videoModeLabelKey(mode))
   const durations = caps && (caps.durationOptions?.length ? caps.durationOptions
     : Array.from(
       { length: caps.durationRange[1] - caps.durationRange[0] + 1 },
       (_, index) => index + caps.durationRange[0],
     ))
+  const kindLabel = (kind: 'image' | 'video' | 'audio') =>
+    t(kind === 'image' ? 'production.nodes.imageInput' : kind === 'video' ? 'production.nodes.videoInput' : 'production.nodes.audioInput')
+  const formatIssue = (item: VideoIssue) => {
+    const issueMode = 'mode' in item ? t(videoModeLabelKey(item.mode)) : ''
+    switch (item.code) {
+      case 'modeUnavailable':
+        return t('canvas.videoMode.issue.modeUnavailable', { model: modelName, mode: issueMode })
+      case 'textUnsupported':
+        return t('canvas.videoMode.issue.textUnsupported', { model: modelName })
+      case 'mediaUnsupported':
+        return t('canvas.videoMode.issue.mediaUnsupported', { model: modelName })
+      case 'firstFrameRequired':
+        return t('canvas.videoMode.issue.firstFrameRequired')
+      case 'sourceVideoRequired':
+        return t('canvas.videoMode.issue.sourceVideoRequired')
+      case 'lastFrameUnsupported':
+        return t('canvas.videoMode.issue.lastFrameUnsupported', { model: modelName })
+      case 'inputNotAccepted':
+        return t('canvas.videoMode.issue.inputNotAccepted', {
+          model: modelName, mode: issueMode, kind: kindLabel(item.kind),
+        })
+      case 'limit':
+        if (item.mode === 'extend' && item.kind === 'video') {
+          return t('canvas.videoMode.issue.extendVideoLimit', {
+            model: modelName, max: item.max, count: item.count,
+          })
+        }
+        return t('canvas.videoMode.issue.limit', {
+          model: modelName, mode: issueMode, kind: kindLabel(item.kind), max: item.max, count: item.count,
+        })
+      case 'minimum':
+        return t('canvas.videoMode.issue.minimum', {
+          model: modelName, mode: issueMode, kind: kindLabel(item.kind), min: item.min, count: item.count,
+        })
+      case 'totalReference':
+        return t('canvas.videoMode.issue.totalReference', {
+          model: modelName, mode: issueMode, max: item.max, count: item.count,
+        })
+    }
+  }
+  const requestIssues = request?.issues ?? []
+  const modeIssue = requestIssues.find((item) => item.code === 'modeUnavailable')
   const issue = !selectedModel
     ? t('canvas.noModel')
     : inputs.missing
       ? t('canvas.missingInput')
-      : !request?.supported
-        ? t('canvas.unsupported')
-        : ''
+      : requestIssues.length > 0
+        ? requestIssues.map(formatIssue).join(t('canvas.videoMode.issueSeparator'))
+        : request && !request.supported
+          ? t('canvas.unsupported')
+          : ''
   const failureMessage = submissionError ?? card.error ?? pollError
   const url = card.assetId ? assetStore.url(card.assetId) : undefined
   const displayName = nameDraft.trim() || defaultName
-  const selectedAspectRatio = aspectRatioCss(request?.aspectRatio ?? card.aspectRatio)
+  const selectedAspectRatio = aspectRatioCss(mode === 'extend' ? undefined : request?.aspectRatio ?? card.aspectRatio)
   const resultAspectRatio = videoRatio ?? selectedAspectRatio
   const nodeWidth = nodeWidthForAspectRatio(url ? resultAspectRatio : selectedAspectRatio)
 
   const sources = card.inputs.flatMap((sourceId) => cards[sourceId] ? [cards[sourceId]] : [])
-  const imageSources = sources.filter((source) => outputKind(source.kind) === 'image')
-  const frameAssetIds = request?.frames ?? []
-  const frameSources = frameAssetIds.length > 0
-    ? imageSources.filter((source) => {
-      const assetId = cardAsset(source, cards)
-      return assetId !== undefined && frameAssetIds.includes(assetId)
-    })
-    : []
-  const frameIndexOf = (source: CanvasCard) =>
-    frameAssetIds.length > 0 ? frameSources.indexOf(source) : -1
+  const frameSources = sources.filter((source) => {
+    const role = request?.inputStates[source.id]?.role
+    return role === 'firstFrame' || role === 'lastFrame'
+  })
 
   const references = sources.flatMap((source) => {
     const kind = referenceKindOf(source)
@@ -345,16 +411,30 @@ export function CanvasVideoGen({
     const sourceAssetId = kind === 'image' || kind === 'video' || kind === 'audio'
       ? cardAsset(source, cards)
       : undefined
-    const frameIndex = frameIndexOf(source)
-    const name = frameIndex >= 0
-      ? t(frameIndex === 0 ? 'canvas.firstFrame' : 'canvas.lastFrame')
-      : source.name?.trim() || (kind === 'text' ? source.text?.trim() : undefined) || t(referenceInputTypes[kind].labelKey)
+    const state = request?.inputStates[source.id]
+    const invalid = state?.role === 'invalid'
+    const typeLabel = kind === 'text'
+      ? t(referenceInputTypes[kind].labelKey)
+      : invalid
+        ? t('canvas.videoMode.invalidForMode', { mode: modeLabel })
+        : state?.role === 'firstFrame'
+          ? t('canvas.firstFrame')
+          : state?.role === 'lastFrame'
+            ? t('canvas.lastFrame')
+            : state?.role === 'originalVideo'
+              ? t('canvas.videoMode.originalVideo')
+              : t(referenceInputTypes[kind].labelKey)
+    const name = source.name?.trim() ||
+      (kind === 'text' ? source.text?.trim() : undefined) ||
+      t(referenceInputTypes[kind].labelKey)
     return [{
       sourceId: source.id,
       name,
-      typeLabel: t(referenceInputTypes[kind].labelKey),
+      typeLabel,
       Icon: referenceInputTypes[kind].Icon,
       imageUrl: kind === 'image' && sourceAssetId ? assetStore.url(sourceAssetId) : undefined,
+      invalid,
+      reason: state?.issue ? formatIssue(state.issue) : undefined,
     }]
   })
 
@@ -385,7 +465,7 @@ export function CanvasVideoGen({
   }
 
   async function generate() {
-    if (busy || issue || !inputs.prompt || !videoGen || !selectedModel || !request) return
+    if (busy || issue || !inputs.prompt || !videoGen || !selectedModel || !request?.supported) return
     setSubmitting(true)
     setSubmissionError(null)
     try {
@@ -449,6 +529,8 @@ export function CanvasVideoGen({
             typeLabel={reference.typeLabel}
             removeLabel={removeLabel}
             glass={glass}
+            invalid={reference.invalid}
+            reason={reference.reason}
             onRemove={() => removeReference(reference.sourceId)}
           />
         ) : (
@@ -459,6 +541,8 @@ export function CanvasVideoGen({
             Icon={reference.Icon}
             removeLabel={removeLabel}
             glass={glass}
+            invalid={reference.invalid}
+            reason={reference.reason}
             onRemove={() => removeReference(reference.sourceId)}
           />
         )
@@ -490,7 +574,7 @@ export function CanvasVideoGen({
     : t('production.nodes.generateVideo')
   const renderGenerateControls = (glass: boolean) => (
     <div className="mt-0.5 flex min-h-9 min-w-0 items-center justify-end gap-1 px-0.5">
-      {issue && <span role="status" className="min-w-0 px-1 text-xs opacity-80">{issue}</span>}
+      {issue && <span role="status" className="line-clamp-2 min-w-0 px-1 text-right text-xs opacity-80">{issue}</span>}
       <GenerateNodeButton
         label={generateLabel}
         title={issue || generateLabel}
@@ -509,7 +593,11 @@ export function CanvasVideoGen({
       value={card.text ?? ''}
       disabled={busy}
       aria-label={t('production.nodes.videoPrompt')}
-      placeholder={t('production.nodes.videoPromptPlaceholder')}
+      placeholder={t(mode === 'reference'
+        ? 'canvas.videoMode.placeholder.reference'
+        : mode === 'frames'
+          ? 'canvas.videoMode.placeholder.frames'
+          : 'canvas.videoMode.placeholder.extend')}
       rows={variant === 'empty' ? 3 : 1}
       className={cn(
         'nodrag nowheel resize-none border-0 bg-transparent! shadow-none focus-visible:ring-0 disabled:opacity-70',
@@ -538,7 +626,27 @@ export function CanvasVideoGen({
         testId={`video-model-${id}`}
         className="min-w-0"
       />
-      {request?.aspectRatio && caps?.aspectRatios.length ? (
+      {caps ? (
+        <SettingPicker
+          label={t('canvas.videoMode.label')}
+          value={mode}
+          valueTitle={modeLabel}
+          title={modeIssue ? formatIssue(modeIssue) : `${t('canvas.videoMode.label')}: ${modeLabel}`}
+          invalid={!modeOptions.includes(mode)}
+          options={modeOptions.map((option) => ({
+            value: option,
+            label: t(videoModeLabelKey(option)),
+          }))}
+          formatValue={() => modeLabel}
+          commitSame
+          onChange={(next) => patch({ videoMode: next as VideoMode })}
+          disabled={busy}
+          collisionBoundary={canvasElement}
+          testId={`video-mode-${id}`}
+          className="min-w-16"
+        />
+      ) : null}
+      {mode !== 'extend' && request?.aspectRatio && caps?.aspectRatios.length ? (
         <SettingPicker
           label={t('media.videoGen.aspectRatio')}
           value={request.aspectRatio}
@@ -577,13 +685,14 @@ export function CanvasVideoGen({
       ) : null}
       {request && durations?.length ? (
         <SettingPicker
-          label={t('media.videoGen.duration')}
+          label={mode === 'extend' ? t('canvas.videoMode.extendDuration') : t('media.videoGen.duration')}
           value={String(request.durationSec)}
+          valueTitle={mode === 'extend' ? `+${request.durationSec}s` : `${request.durationSec}s`}
           options={durations.map((duration) => ({
             value: String(duration),
-            label: `${duration}s`,
+            label: mode === 'extend' ? `+${duration}s` : `${duration}s`,
           }))}
-          formatValue={(duration) => `${duration}s`}
+          formatValue={(duration) => mode === 'extend' ? `+${duration}s` : `${duration}s`}
           onChange={(duration) => patch({ durationSec: Number(duration) })}
           disabled={busy}
           collisionBoundary={canvasElement}

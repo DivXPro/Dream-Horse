@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import { createDramaSession, DramaSnapshotSchema, type CanvasCard } from '@dreamloom/script-core'
 import { createSeedanceVideoProvider } from '../../../server/src/videogen/providers/seedance.js'
 import { addStageExport, canConnect, canvasNodes, cardAsset, patchCard, patchImage, removeCards } from './cards.js'
-import { generationInputs, videoRequest } from './generation.js'
+import { availableVideoModes, generationInputs, videoRequest } from './generation.js'
 
 function card(id: string, kind: CanvasCard['kind'], inputs: string[]): CanvasCard {
   return { id, kind, inputs, position: { x: 0, y: 0 } }
@@ -110,4 +110,161 @@ test('视频生成只提交手动输入，按图片连线顺序使用首尾帧�
   expect(canConnect(emptyOutput, 'clip', 'output', 'video')).toBe(true)
   expect(canConnect(emptyOutput, 'opening', 'output', 'video')).toBe(false)
   expect(canConnect(emptyOutput, 'audio', 'output', 'text')).toBe(false)
+})
+
+test('视频模式独立持久化，切换模式不修改输入连线', () => {
+  const session = createDramaSession()
+  session.addCanvasCard({ ...card('source', 'image', []), assetId: 'frame' })
+  session.addCanvasCard({ ...card('output', 'videoGen', ['source']), videoModel: 'seedance' })
+  patchCard(session, 'output', { videoMode: 'extend' })
+  const restored = createDramaSession(DramaSnapshotSchema.parse(session.exportSnapshot()))
+  expect(restored.getCanvasCards().output).toMatchObject({ videoMode: 'extend', inputs: ['source'] })
+})
+
+test('参考生成模式将混合媒体全部作为参考素材提交', () => {
+  const caps = createSeedanceVideoProvider({ apiKey: 'local' }).capabilities
+  const target = {
+    ...card('output', 'videoGen', ['opening', 'ending', 'audio', 'clip']),
+    text: '推进',
+    videoMode: 'reference' as const,
+  }
+  const cards = {
+    opening: { ...card('opening', 'image', []), assetId: 'sun' },
+    ending: { ...card('ending', 'imageGen', []), assetId: 'moon' },
+    audio: { ...card('audio', 'audio', []), assetId: 'music' },
+    clip: { ...card('clip', 'video', []), assetId: 'clip-asset' },
+    output: target,
+  }
+  const request = videoRequest(target, generationInputs(target, cards), caps)
+  expect(request.mode).toBe('reference')
+  expect(request.supported).toBe(true)
+  expect(request.frames).toEqual([])
+  expect(request.issues).toEqual([])
+  expect(request.body).toMatchObject({
+    mode: 'image_to_video',
+    referenceImageAssetIds: ['sun', 'moon'],
+    referenceVideoAssetIds: ['clip-asset'],
+    referenceAudioAssetIds: ['music'],
+  })
+  expect(request.body.firstFrameAssetId).toBeUndefined()
+  expect(request.body.lastFrameAssetId).toBeUndefined()
+  expect(request.inputStates.opening).toEqual({ role: 'reference' })
+})
+
+test('首尾帧模式保留已有输入，图片超额或混入音视频时标记不匹配并阻止生成', () => {
+  const caps = createSeedanceVideoProvider({ apiKey: 'local' }).capabilities
+  const target = {
+    ...card('output', 'videoGen', ['opening', 'ending', 'extra', 'audio']),
+    text: '推进',
+    videoMode: 'frames' as const,
+  }
+  const cards = {
+    opening: { ...card('opening', 'image', []), assetId: 'sun' },
+    ending: { ...card('ending', 'image', []), assetId: 'moon' },
+    extra: { ...card('extra', 'image', []), assetId: 'star' },
+    audio: { ...card('audio', 'audio', []), assetId: 'music' },
+    output: target,
+  }
+  const request = videoRequest(target, generationInputs(target, cards), caps)
+  expect(request.mode).toBe('frames')
+  expect(request.supported).toBe(false)
+  expect(request.frames).toEqual(['sun', 'moon'])
+  expect(request.body).toMatchObject({
+    mode: 'image_to_video',
+    firstFrameAssetId: 'sun',
+    lastFrameAssetId: 'moon',
+  })
+  expect(request.body.referenceImageAssetIds).toBeUndefined()
+  expect(request.body.referenceAudioAssetIds).toBeUndefined()
+  expect(request.issues).toEqual(expect.arrayContaining([
+    { code: 'limit', mode: 'frames', kind: 'image', max: 2, count: 3 },
+    { code: 'inputNotAccepted', mode: 'frames', kind: 'audio' },
+  ]))
+  expect(request.inputStates.opening).toEqual({ role: 'firstFrame' })
+  expect(request.inputStates.ending).toEqual({ role: 'lastFrame' })
+  expect(request.inputStates.extra).toMatchObject({ role: 'invalid' })
+  expect(request.inputStates.audio).toMatchObject({ role: 'invalid' })
+
+  const fixed = { ...target, inputs: ['opening', 'ending'] }
+  const fixedRequest = videoRequest(fixed, generationInputs(fixed, cards), caps)
+  expect(fixedRequest.supported).toBe(true)
+  expect(fixedRequest.issues).toEqual([])
+  const empty = { ...target, inputs: [] }
+  expect(videoRequest(empty, generationInputs(empty, cards), caps).issues).toContainEqual({ code: 'firstFrameRequired' })
+  const noLastFrame = { ...caps, supports: { ...caps.supports, lastFrame: false } }
+  const noLastRequest = videoRequest(fixed, generationInputs(fixed, cards), noLastFrame)
+  expect(noLastRequest.supported).toBe(false)
+  expect(noLastRequest.issues).toContainEqual({ code: 'lastFrameUnsupported' })
+})
+
+test('视频延长模式仅接受一段原视频，其余输入保留并标记为不匹配', () => {
+  const caps = createSeedanceVideoProvider({ apiKey: 'local' }).capabilities
+  const target = {
+    ...card('output', 'videoGen', ['clip', 'otherClip', 'image', 'audio']),
+    text: '继续推进',
+    videoMode: 'extend' as const,
+  }
+  const cards = {
+    clip: { ...card('clip', 'video', []), assetId: 'clip-asset' },
+    otherClip: { ...card('otherClip', 'video', []), assetId: 'other-asset' },
+    image: { ...card('image', 'image', []), assetId: 'still' },
+    audio: { ...card('audio', 'audio', []), assetId: 'music' },
+    output: target,
+  }
+  const request = videoRequest(target, generationInputs(target, cards), caps)
+  expect(request.mode).toBe('extend')
+  expect(request.supported).toBe(false)
+  expect(request.frames).toEqual([])
+  expect(request.body).toMatchObject({
+    mode: 'image_to_video',
+    videoOperation: 'extend',
+    referenceVideoAssetIds: ['clip-asset'],
+  })
+  expect(request.body.referenceImageAssetIds).toBeUndefined()
+  expect(request.body.referenceAudioAssetIds).toBeUndefined()
+  expect(request.body.firstFrameAssetId).toBeUndefined()
+  expect(request.inputStates.clip).toEqual({ role: 'originalVideo' })
+  expect(request.inputStates.otherClip).toMatchObject({ role: 'invalid' })
+  expect(request.inputStates.image).toMatchObject({ role: 'invalid' })
+  expect(request.inputStates.audio).toMatchObject({ role: 'invalid' })
+  expect(request.issues).toEqual(expect.arrayContaining([
+    { code: 'limit', mode: 'extend', kind: 'video', max: 1, count: 2 },
+    { code: 'inputNotAccepted', mode: 'extend', kind: 'image' },
+    { code: 'inputNotAccepted', mode: 'extend', kind: 'audio' },
+  ]))
+
+  const clean = { ...target, inputs: ['clip'] }
+  const cleanRequest = videoRequest(clean, generationInputs(clean, cards), caps)
+  expect(cleanRequest.supported).toBe(true)
+  expect(cleanRequest.body).toMatchObject({ videoOperation: 'extend', referenceVideoAssetIds: ['clip-asset'] })
+  const empty = { ...target, inputs: [] }
+  expect(videoRequest(empty, generationInputs(empty, cards), caps).issues).toContainEqual({ code: 'sourceVideoRequired' })
+})
+
+test('模式入口按模型能力提供，已选但当前模型不支持的模式保留并阻止生成', () => {
+  const caps = createSeedanceVideoProvider({ apiKey: 'local' }).capabilities
+  expect(availableVideoModes(caps)).toEqual(['reference', 'frames', 'extend'])
+  const limited = {
+    ...caps,
+    maxFrames: 1 as const,
+    supports: { ...caps.supports, lastFrame: false, videoExtend: false },
+  }
+  expect(availableVideoModes(limited)).toEqual(['reference', 'frames'])
+  const target = {
+    ...card('output', 'videoGen', ['clip']),
+    text: '继续',
+    videoMode: 'extend' as const,
+  }
+  const cards = {
+    clip: { ...card('clip', 'video', []), assetId: 'clip-asset' },
+    output: target,
+  }
+  const request = videoRequest(target, generationInputs(target, cards), limited)
+  expect(request.mode).toBe('extend')
+  expect(request.supported).toBe(false)
+  expect(request.issues).toEqual([{ code: 'modeUnavailable', mode: 'extend' }])
+  expect(request.inputStates.clip).toMatchObject({
+    role: 'invalid',
+    issue: { code: 'modeUnavailable', mode: 'extend' },
+  })
 })
