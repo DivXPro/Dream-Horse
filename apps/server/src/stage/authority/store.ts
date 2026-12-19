@@ -1,8 +1,10 @@
-import type { AuthorityRecord } from '@dreamerbird/workbench/collaboration'
+import { createSharedAuthority, type AuthorityRecord } from '@dreamerbird/workbench/collaboration'
+import { prepareStageMigration } from '@dreamloom/stage-runtime'
 import { createId } from '@dreamloom/script-core'
 import { and, desc, eq, exists, lt, notExists, type SQL } from 'drizzle-orm'
 import { writeDbBatch, type Db } from '../../db/index.js'
 import {
+  dramas,
   scene3dAuthorities as authorities,
   scene3dArchivedVersions as archived,
   scene3dAuthorityArchives as archives,
@@ -92,6 +94,34 @@ function writable(db: Db, scene: SceneRow, write: AuthorityWrite, previous?: Aut
 }
 
 type Statements = Parameters<typeof writeDbBatch>[2]
+
+export async function createAuthorityScene(
+  db: Db,
+  input: Pick<SceneRow, 'id' | 'name' | 'dramaId' | 'userId' | 'stateVersion' | 'createdAt'>,
+  canWrite: SQL,
+) {
+  const { id, dramaId, userId, stateVersion, createdAt } = input
+  const owner = { dramaId, userId, createdAt }
+  const record = createSharedAuthority({
+    scene: id, state: prepareStageMigration(null), now: Date.now, ttl: 15_000,
+  }).record()
+  const revision = 1
+  const guard = db.select({ id: dramas.id }).from(dramas).where(and(eq(dramas.id, dramaId), canWrite))
+  return writeDbBatch(db, guard, [
+    db.insert(scenes).values({
+      ...input, scope: 'drama', stateJson: record.state, collaboration: true,
+      libraryEntryIdsJson: [], revision, updatedAt: createdAt,
+    }),
+    db.insert(authorities).values({
+      ...owner, sceneId: id,
+      backupJson: { stateJson: null, stateVersion, blobRefsJson: [], libraryEntryIdsJson: [], revision: 0 },
+    }),
+    db.insert(versions).values({
+      ...owner, sceneId: id, revision, incarnation: record.incarnation,
+      authorityRevision: record.revision, reservedFence: record.reservedFence, recordJson: record,
+    }),
+  ])
+}
 
 function pinReferences(
   db: Db, scene: SceneRow, owner: { dramaId: string; userId: string; createdAt: number },

@@ -59,9 +59,12 @@ describe('reproducible build', () => {
       expect(source).not.toContain('vendor/dreamerbird/')
       return
     }
+    const root = JSON.parse(readFileSync(join(webRoot, '../../package.json'), 'utf8'))
     for (const name of ['core', 'r3f', 'dataverse', 'react', 'workbench']) {
       const file = 'vendor/dreamerbird/dreamerbird-' + name + '-' + version +
-        (name === 'workbench' ? '-async' : '') + '.tgz'
+        (name === 'workbench' ? '-studio.2' : '') + '.tgz'
+      const selector = name === 'core' ? '@dreamloom/web>@dreamerbird/core' : '@dreamerbird/' + name
+      expect(root.pnpm.overrides[selector]).toBe('file:' + file)
       const digest = createHash('sha512').update(readFileSync(join(webRoot, '../..', file))).digest('base64')
       expect(source).toContain('integrity: sha512-' + digest + ', tarball: file:' + file)
     }

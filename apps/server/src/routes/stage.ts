@@ -29,7 +29,7 @@ import {
   stageCloneVisible,
 } from '../stage/blobs.js'
 import { importStageScene, publishStageScene } from '../stage/publishing.js'
-import { isLegacyScene } from '../stage/authority/store.js'
+import { createAuthorityScene, isLegacyScene } from '../stage/authority/store.js'
 import { stageProtocolRoutes } from './stageProtocol.js'
 import { dramaRoleFor, requirePrincipal, requireTenant, stageSceneRoute as scenePath } from '../tenancy.js'
 import type { StageSceneChangedEvent } from '../realtime/event-bus.js'
@@ -360,19 +360,27 @@ export function stageRoutes(app: FastifyInstance, options: {
       return reply.code(403).send({ error: { code: 'AGENT_SCOPE_FORBIDDEN', message: 'Camera Studio turn is no longer active' } })
     }
     const now = Date.now()
+    const protocol = (request.body as { protocol?: unknown }).protocol
+    const input = {
+      id: createId('stage'), dramaId, userId: requirePrincipal(request).userId, name,
+      stateVersion: STAGE_STATE_VERSION, createdAt: now,
+    }
+    if (protocol === 4) {
+      const saved = await createAuthorityScene(db, input, canWrite(dramaId, input.userId))
+      if (!saved) return reply.code(403).send({ error: { code: 'FORBIDDEN', message: 'Editor access required' } })
+      const scene = await readScene(dramaId, input.id)
+      if (!scene) return notFound(reply, 'scene not found')
+      return reply.code(201).send(sceneResponse(scene, false, true))
+    }
+    if (protocol !== undefined && protocol !== 3) return badRequest(reply, 'unsupported scene protocol')
     const rows = await db
       .insert(scene3dScenes)
       .values({
-        id: createId('stage'),
-        dramaId,
-        userId: requirePrincipal(request).userId,
-        name,
+        ...input,
         scope: 'drama',
         stateJson: null,
-        stateVersion: STAGE_STATE_VERSION,
         libraryEntryIdsJson: [],
         revision: 1,
-        createdAt: now,
         updatedAt: now,
       })
       .returning()

@@ -48,7 +48,7 @@ export function SetStageBinding({ setId, sceneId, onReference }: {
   async function create(name: string) {
     let created = createdScene.current
     if (!created || created.name !== name) {
-      const scene = await createStageScene({ baseUrl: appConfig.apiBase.replace(/\/api\/?$/, ''), dramaId }, name)
+      const scene = await createStageScene({ baseUrl: appConfig.apiBase.replace(/\/api\/?$/, ''), dramaId, protocol: 4 }, name)
       created = { name, id: scene.id }
       createdScene.current = created
       options.retry()

@@ -122,7 +122,7 @@ export function DramaStageView({ dramaId, entityStore, assetStore, fetchFn }: Dr
   }, [loadScenes])
 
   const create = async (name: string) => {
-    const created = await createStageScene(apiOptions(dramaId, fetchFn), name)
+    const created = await createStageScene({ ...apiOptions(dramaId, fetchFn), protocol: 4 }, name)
     setScenes((current) => [...current, created])
     toast.success(t('stage.views.drama.created', { name: created.name }))
   }

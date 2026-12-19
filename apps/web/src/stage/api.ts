@@ -84,7 +84,7 @@ export async function listStageScenes(options: StageApiOptions): Promise<StageSc
 }
 
 export async function createStageScene(
-  options: StageApiOptions,
+  options: StageApiOptions & { protocol?: 3 | 4 },
   name: string,
 ): Promise<StageSceneDocument> {
   const body = await stageFetch<{ scene: StageSceneDocument }>(
@@ -93,7 +93,7 @@ export async function createStageScene(
     {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({ name, protocol: options.protocol }),
     },
   )
   return body.scene

@@ -282,6 +282,41 @@ test('a scoped commit records the delegated actor and its issuer without exposin
   expect((await post('sessions', { resume: sessionId })).statusCode).toBe(403)
 })
 
+test('new Studio scenes start on protocol 4 and retain issuer undo after restart', async () => {
+  const created = await app.inject({ method: 'POST', url: collection, payload: { name, protocol: 4 } })
+  expect(created.statusCode, created.body).toBe(201)
+  expect(created.json()).toMatchObject({ protocol: 4, collaboration: true, scene: { revision: 1 } })
+  url = `${collection}/${created.json().scene.id}`
+  const stale = await app.inject({ method: 'PUT', url, payload: { name, state, expectedRevision: 1 } })
+  expect(stale.statusCode).toBe(409)
+  const grant = await post('delegations', {
+    operations: ['place_primitive'], resources: ['*'], maxEdits: 1, ttlMs: 60_000, history: 'issuer',
+  })
+  expect(grant.statusCode, grant.body).toBe(200)
+  const { sessionId, incarnation } = grant.json()
+  const { lease } = await run(sessionId, {
+    kind: 'acquire', incarnation, base: 0,
+    intent: { kind: 'edit', edits: [{ uid: 'cube', source: 'target | place_primitive("box", [0,0,0], name="Cube")' }] },
+  })
+  if (!lease) throw new Error('missing lease')
+  const { receipt } = await run(sessionId, { kind: 'commit', requestId: 'create', id: lease.id, fence: lease.fence })
+  expect(receipt).toMatchObject({ actor: { type: 'agent' }, issuerHistory: true, from: LOCAL_USER_ID })
+  expect((await send(sessionId, { kind: 'acquire', incarnation, base: 1, intent: { kind: 'undo' } })).json())
+    .toMatchObject({ ok: false, code: 'DENIED' })
+  await app.close()
+  app = await openServer()
+  const human = await session()
+  for (const kind of ['undo', 'redo'] as const) {
+    const base = kind === 'undo' ? 1 : 2
+    const { lease } = await run(human, { kind: 'acquire', incarnation, base, intent: { kind } })
+    if (!lease) throw new Error('missing history lease')
+    const result = await run(human, { kind: 'commit', requestId: kind, id: lease.id, fence: lease.fence })
+    expect(result.receipt).toMatchObject({ linkedRevision: 1, actor: { type: 'human' } })
+    const targets = sharedTargets((await read()).scene.state)
+    expect(targets.some(target => target.uid === 'cube')).toBe(kind === 'redo')
+  }
+})
+
 test('remote runtime joins, edits over HTTP and leaves a durable revision', async () => {
   await activate()
   const sessionId = await session()

@@ -166,7 +166,7 @@ export function createAgentApi(dramaId: string, fetchRoute: (path: string, init?
     postScriptHistory: (batches) => call('POST', '/history/batches', { batches }),
     listStageScenes: async () => mapOk(await call<{ scenes: StageSceneSummary[] }>('GET', '/scenes3d'), (v) => v.scenes),
     createStageScene: async (name, signal) => mapOk(
-      await call<{ scene: StageSceneSummary }>('POST', '/scenes3d', { name }, signal),
+      await call<{ scene: StageSceneSummary }>('POST', '/scenes3d', { name, protocol: 4 }, signal),
       ({ scene }) => scene,
     ),
     duplicateStageScene: async (sourceSceneId, name, signal) => mapOk(

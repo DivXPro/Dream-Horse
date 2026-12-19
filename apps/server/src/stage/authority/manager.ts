@@ -69,7 +69,7 @@ function ready() {
 
 const stale = () => new StageError(409, 'Scene changed. Reload before retrying.')
 const invalid = () => new StageError(422, 'Scene or asset references require repair before migration.')
-type Grant = { operations: string[]; resources: string[]; maxEdits: number; ttlMs: number }
+type Grant = { operations: string[]; resources: string[]; maxEdits: number; ttlMs: number; history?: 'issuer' | undefined }
 type Binding = {
   grant?: SharedActor['delegation']
   userId: string
@@ -630,6 +630,7 @@ export function createStageManager(
         expires,
         grant: {
           from: userId,
+          ...(options.history === 'issuer' && { issuerHistory: true as const }),
           operations: [...operations],
           resources: [...resources],
           maxEdits,

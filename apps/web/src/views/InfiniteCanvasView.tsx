@@ -313,7 +313,7 @@ function CanvasWorkspace() {
         statusFor={(id) => Object.values(cards).some((card) => card.stageId === id) ? t('production.media.locateStage') : undefined} />}
       {picker === 'newStage' && <SceneNameDialog title={t('stage.views.drama.newScene')} description={t('canvas.stage')}
         submitLabel={t('stage.views.drama.createSubmit')} onClose={() => setPicker(null)}
-        onSubmit={(name) => track(createStageScene({ dramaId, baseUrl: appConfig.apiBase.replace(/\/api\/?$/, '') }, name).then(selectStage))} />}
+        onSubmit={(name) => track(createStageScene({ dramaId, baseUrl: appConfig.apiBase.replace(/\/api\/?$/, ''), protocol: 4 }, name).then(selectStage))} />}
       {editor && <CanvasImageEditor saveRef={saveEditor} source={editorImage(editor, cards)} assetStore={assetStore}
         images={shared.images}
         onSave={(assetId, document) => {

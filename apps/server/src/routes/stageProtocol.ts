@@ -18,6 +18,7 @@ const emptyBody = z.object({}).strict().optional()
 const session = z.string().min(1).max(128)
 const sessionBody = z.object({ resume: session.optional() }).strict().optional()
 const delegationBody = z.object({
+  history: z.literal('issuer').optional(),
   operations: z.array(z.string().refine(name => Object.hasOwn(sharedCapabilities, name))).min(1).max(1024),
   resources: z.array(z.string().regex(/\S/).max(256)).min(1).max(256),
   maxEdits: z.number().int().min(1).max(maxTransactionEdits),
