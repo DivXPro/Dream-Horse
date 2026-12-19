@@ -2,17 +2,17 @@
 
 本目录收录 `@dreamerbird/core`、`@dreamerbird/react`、`@dreamerbird/r3f`、`@dreamerbird/dataverse` 与 `@dreamerbird/workbench` 的 2.10.0-rc.1 候选 tarball。根 `package.json` 通过 `pnpm.overrides` 引用这些归档，`pnpm-lock.yaml` 保存摘要，不依赖本地软链接。
 
-当前 Workbench 归档为 `dreamerbird-workbench-2.10.0-rc.1-async.tgz`，大小 45,179,862 bytes，SHA-256 `e99aa2d6b82b31cf312ab0f50792c68c3396874a03434a864d83028750d4096d`，SHA-512 base64 `FAk93hS90tYz2QiEVdfHz8HtJulDhEQr2fnK3G7Dqcr6eaB6G4L6sghx0T1qHVlvzmWmifUrnYTdPLMloNR/DQ==`。根 `package.json` 不含 `pnpm.patchedDependencies`，宿主不通过 pnpm 补丁修改 Workbench 包内容。
+当前 Workbench 归档为 `dreamerbird-workbench-2.10.0-rc.1-async.tgz`，大小 45,185,357 bytes，SHA-256 `2059936929790c88c7108ad4f7dd55d1f612d6fdd6b2d058582d5187139154c1`，SHA-512 base64 `RBHVbzmT4OnJfI2hWqbbMO5ElzKGJRvCvjKqdJqyrZKSIdU9v+KkowIyWLUKPaw3MqhpwmxcU150LL3haA9BMQ==`。根 `package.json` 不含 `pnpm.patchedDependencies`，宿主不通过 pnpm 补丁修改 Workbench 包内容。
 
-Workbench 归档由 DreamBird `packages/workbench` 的 2.10.0-rc.1 候选构建生成，包内已包含异步权威端 `createAsyncSharedAuthority`、关键帧分量曲线 `componentCurves` 和无骨骼外置模型的 rig 推导缓存等修复。归档内 `dist/collaboration.mjs` 的 SHA-256 为 `6cf176fc987607324ead2c52b3188bea772e03e1e96a74d821540ca168695d5d`，`dist/scene/modeling/kernel.wasm` 的 SHA-256 为 `fc022e10fd895f3308e63cdd8e1bb61162e626d56b36d82e4c756764f8b2bd11`；安装后的文件与 DreamBird 构建产物一致。
+Workbench 归档由 DreamBird `packages/workbench` 的 2.10.0-rc.1 候选构建生成，包内已包含异步权威端 `createAsyncSharedAuthority`、关键帧分量曲线 `componentCurves`、无骨骼外置模型的 rig 推导缓存、空或稀疏姿势按骨架静止姿态补齐、共享 FK/IK 布尔 `limits` 与旋转目标、对象与路径片段的跨重开可逆历史等修复。归档内 `dist/collaboration.mjs` 的 SHA-256 为 `b7954c6a563b6ade20b38d5faf61b7f00a3e4e1ce961769c17f3b42e286102b6`，`dist/scene/modeling/kernel.wasm` 的 SHA-256 为 `fc022e10fd895f3308e63cdd8e1bb61162e626d56b36d82e4c756764f8b2bd11`，`dist/scene/modeling/modeling.worker.js` 的 SHA-256 为 `d67e4e0fdb1c89b349b186ae73ab3ac6ba8e0c55c44340231331e03591e7960e`；安装后的文件与 DreamBird 构建产物一致。
 
 当前 2.10.0-rc.1 要求 ABI 25 的 `kernel.wasm` 与 Worker 协议 26 配套加载，不能与 ABI 24 混用。桌面端将服务端依赖中的 `kernel.wasm` 复制为 `server-resources/stage-kernel.wasm`，并通过 `DREAMLOOM_STAGE_KERNEL_PATH` 指定；服务端也优先读取该变量，未设置时解析 `@dreamerbird/workbench/collaboration/kernel.wasm`。Web 与桌面编辑器保留单例配置，Vite 保留模块去重和静态资源路径。
 
 ## 升级验证
 
-1. 在 DreamBird 运行 `pnpm --filter @dreamerbird/workbench build:scene`。比较 `packages/workbench/dist/collaboration.mjs` 与 `dist/scene/modeling/kernel.wasm` 的 SHA-256，确认与 Workbench tarball 及安装后的 `@dreamerbird/workbench` 一致。同步更新 `vendor/dreamerbird/` 下五个 tarball，保持所有消费者使用同一版本。
-2. 在 DreamLoom 根目录运行 `pnpm install --frozen-lockfile`，确认 `pnpm-lock.yaml` 的 SHA-512 integrity 与 tarball 一致。将五个 tarball 放入仅声明这些依赖的隔离临时目录，执行 `pnpm install --offline --frozen-lockfile --ignore-workspace --ignore-scripts` 验证离线安装，并核对安装后的 `collaboration.mjs` 与 `kernel.wasm` 哈希。
-3. 按[集成说明](../../docs/dreambird-integration.md#候选迁移与回滚)检查迁移、ABI 25 与 Worker 26 配套及回滚步骤，按[协作编辑与验收](../../docs/stage-collaboration.md)运行协议 3 的 `stage-sharing.mts` 与协议 4 的 `stage-protocol4.mts`、`p41-consistency.mts`，要求进程退出码为 0。
+1. 在 DreamBird 运行 `pnpm --filter @dreamerbird/workbench build:scene`。比较 `packages/workbench/dist/collaboration.mjs`、`dist/scene/modeling/kernel.wasm` 与 `dist/scene/modeling/modeling.worker.js` 的 SHA-256，确认与 Workbench tarball 及安装后的 `@dreamerbird/workbench` 一致。同步更新 `vendor/dreamerbird/` 下五个 tarball，保持所有消费者使用同一版本。
+2. 在 DreamLoom 根目录运行 `pnpm install --frozen-lockfile`，确认 `pnpm-lock.yaml` 的 SHA-512 integrity 与 tarball 一致。将五个 tarball 放入仅声明这些依赖的隔离临时目录，显式声明匹配的 peer 依赖版本，使用已填充的 pnpm store 执行 `pnpm install --offline --frozen-lockfile --ignore-workspace --ignore-scripts` 验证离线安装，并核对安装后的 `collaboration.mjs`、`kernel.wasm` 与 Worker 哈希；空 store 环境需先联网填充一次依赖。
+3. 按[集成说明](../../docs/dreambird-integration.md#候选迁移与回滚)检查迁移、ABI 25 与 Worker 26 配套及回滚步骤，按[协作编辑与验收](../../docs/stage-collaboration.md)运行协议 3 的 `stage-sharing.mts` 与协议 4 的 `stage-protocol4.mts`、`p41-consistency.mts`、`p41-capabilities.mts`，要求进程退出码为 0。
 
 ## Assets
 

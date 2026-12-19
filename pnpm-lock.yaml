@@ -1115,7 +1115,7 @@ packages:
       three: '>=0.160.0'
 
   '@dreamerbird/workbench@file:vendor/dreamerbird/dreamerbird-workbench-2.10.0-rc.1-async.tgz':
-    resolution: {integrity: sha512-FAk93hS90tYz2QiEVdfHz8HtJulDhEQr2fnK3G7Dqcr6eaB6G4L6sghx0T1qHVlvzmWmifUrnYTdPLMloNR/DQ==, tarball: file:vendor/dreamerbird/dreamerbird-workbench-2.10.0-rc.1-async.tgz}
+    resolution: {integrity: sha512-RBHVbzmT4OnJfI2hWqbbMO5ElzKGJRvCvjKqdJqyrZKSIdU9v+KkowIyWLUKPaw3MqhpwmxcU150LL3haA9BMQ==, tarball: file:vendor/dreamerbird/dreamerbird-workbench-2.10.0-rc.1-async.tgz}
     version: 2.10.0-rc.1
     peerDependencies:
       '@dreamerbird/core': 2.10.0-rc.1

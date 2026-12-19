@@ -2,13 +2,13 @@
 
 ## 当前 SDK
 
-本仓库通过根 `package.json` 的 `pnpm.overrides` 安装 `vendor/dreamerbird/` 下的五个 2.10.0-rc.1 包：`@dreamerbird/core`、`@dreamerbird/react`、`@dreamerbird/r3f`、`@dreamerbird/dataverse`、`@dreamerbird/workbench`。Workbench 归档为 `vendor/dreamerbird/dreamerbird-workbench-2.10.0-rc.1-async.tgz`，大小 45,179,862 bytes，SHA-256 `e99aa2d6b82b31cf312ab0f50792c68c3396874a03434a864d83028750d4096d`，SHA-512 base64 `FAk93hS90tYz2QiEVdfHz8HtJulDhEQr2fnK3G7Dqcr6eaB6G4L6sghx0T1qHVlvzmWmifUrnYTdPLMloNR/DQ==`；`pnpm-lock.yaml` 中的 integrity 与该 SHA-512 一致。根 `package.json` 不含 `pnpm.patchedDependencies`，旧 Workbench 宿主补丁已从工作区移除。
+本仓库通过根 `package.json` 的 `pnpm.overrides` 安装 `vendor/dreamerbird/` 下的五个 2.10.0-rc.1 包：`@dreamerbird/core`、`@dreamerbird/react`、`@dreamerbird/r3f`、`@dreamerbird/dataverse`、`@dreamerbird/workbench`。Workbench 归档为 `vendor/dreamerbird/dreamerbird-workbench-2.10.0-rc.1-async.tgz`，大小 45,185,357 bytes，SHA-256 `2059936929790c88c7108ad4f7dd55d1f612d6fdd6b2d058582d5187139154c1`，SHA-512 base64 `RBHVbzmT4OnJfI2hWqbbMO5ElzKGJRvCvjKqdJqyrZKSIdU9v+KkowIyWLUKPaw3MqhpwmxcU150LL3haA9BMQ==`；`pnpm-lock.yaml` 中的 integrity 与该 SHA-512 一致。根 `package.json` 不含 `pnpm.patchedDependencies`，旧 Workbench 宿主补丁已从工作区移除。
 
-Workbench 归档已包含异步权威端 `createAsyncSharedAuthority`、关键帧分量曲线 `componentCurves` 和无骨骼外置模型的 rig 推导缓存等修复，宿主直接安装 tarball 中的完整构建产物，不应用 pnpm 补丁。归档内 `dist/collaboration.mjs` 的 SHA-256 为 `6cf176fc987607324ead2c52b3188bea772e03e1e96a74d821540ca168695d5d`，`dist/scene/modeling/kernel.wasm` 的 SHA-256 为 `fc022e10fd895f3308e63cdd8e1bb61162e626d56b36d82e4c756764f8b2bd11`；安装后的文件与 DreamBird 构建产物一致。
+Workbench 归档已包含异步权威端 `createAsyncSharedAuthority`、关键帧分量曲线 `componentCurves`、无骨骼外置模型的 rig 推导缓存、空或稀疏姿势补齐、共享 FK/IK 布尔 `limits` 与旋转目标、对象与路径片段可逆历史等修复，宿主直接安装 tarball 中的完整构建产物，不应用 pnpm 补丁。归档内 `dist/collaboration.mjs` 的 SHA-256 为 `b7954c6a563b6ade20b38d5faf61b7f00a3e4e1ce961769c17f3b42e286102b6`，`dist/scene/modeling/kernel.wasm` 的 SHA-256 为 `fc022e10fd895f3308e63cdd8e1bb61162e626d56b36d82e4c756764f8b2bd11`，`dist/scene/modeling/modeling.worker.js` 的 SHA-256 为 `d67e4e0fdb1c89b349b186ae73ab3ac6ba8e0c55c44340231331e03591e7960e`；安装后的文件与 DreamBird 构建产物一致。
 
 当前 2.10.0-rc.1 要求 ABI 25 的 `kernel.wasm` 与 Worker 协议 26 配套加载，不能与 ABI 24 混用。桌面端将服务端依赖中的 `kernel.wasm` 复制为 `server-resources/stage-kernel.wasm`，并通过 `DREAMLOOM_STAGE_KERNEL_PATH` 指定；服务端也优先读取该变量，未设置时解析 `@dreamerbird/workbench/collaboration/kernel.wasm`。
 
-独立离线安装验证在仅声明五个 vendor tarball 的隔离目录（如 `/private/tmp/p41-isolated`）执行 `pnpm install --offline --frozen-lockfile --ignore-workspace --ignore-scripts`。仓库根目录使用 `pnpm install --frozen-lockfile` 复现相同 tarball 摘要与依赖树。生产发布前仍需完成实际平台安装包验证。
+独立离线安装验证在仅声明五个 vendor tarball 的隔离目录执行 `pnpm install --offline --frozen-lockfile --ignore-workspace --ignore-scripts`，需显式声明匹配的 peer 依赖版本（`react 19.2.8`、`react-dom 19.2.8`、`three 0.187.0`、`@react-three/fiber 9.8.2`、`@types/react 19.2.18`、`@types/react-dom 19.2.4`）并使用已填充的 pnpm store；空 store 环境需先联网填充一次依赖。本轮在本地已填充 store 下安装成功，安装后的 `collaboration.mjs` 与 `kernel.wasm` 哈希与归档一致。仓库根目录使用 `pnpm install --frozen-lockfile` 复现相同 tarball 摘要与依赖树。生产发布前仍需完成实际平台安装包验证。
 
 ## 候选迁移与回滚
 
@@ -19,7 +19,7 @@ Workbench 归档已包含异步权威端 `createAsyncSharedAuthority`、关键�
 所有操作位于 `/api/dramas/:dramaId/scenes3d/:sceneId`。每次请求重新验证成员。权限来自宿主身份，客户端不提交 actor。
 
 1. `GET` 场景，确认保存完毕并关闭旧共享，记录响应 ETag。`POST /preflight` 预检资产和 UID，不写数据库。失败先处理资产和旧格式。
-2. `POST /activate`，携带带引号的 `If-Match`。事务保留激活前场景备份，生成新 incarnation，SDK 修订从 0 开始，宿主 revision 继续递增。激活后旧 PATCH、移动、删除和协作切换被拒绝。缺少 `If-Match` 返回 428，版本过期返回 412。
+2. `POST /activate`，携带带引号的 `If-Match`。事务保留激活前场景备份，生成新 incarnation，SDK 修订从 0 开始，宿主 revision 继续递增。激活后旧 PATCH、移动、删除和协作切换被拒绝，封面写入带 `canWrite` 角色条件，引用该场景的素材库条目禁止 PUT 覆盖并返回 409 `ASSET_IN_USE`。缺少 `If-Match` 返回 428，版本过期返回 412。
 3. `POST /sessions` 创建或恢复会话，将 `sessionId` 放入 `X-Scene-Client` 请求头；会话有效期 30 分钟，有提交历史的重启后用户使用原 `sessionId` 作为 `resume` 重新加入。`POST /protocol` 提交协议 4 信封，请求体上限 8 MiB；使用 SDK 的 incarnation、revision 和租约预检、获取与提交。保留 `requestId`，未知结果或丢失响应先查询回执；已完成回执按 `requestId` 持久化并可在服务重启后重放，未完成暂存事务与内存租约不跨重启恢复。大型编辑通过 `POST /transactions`、`PUT /transactions/:id/chunks/:index`、`GET /transactions/:id`、`DELETE /transactions/:id` 分片暂存，单事务上限 1024 条命令、源文本 8 MiB、内联上传 128 MiB，每片最多 128 条且 1 MiB、最多 32 片，暂存有效期 2 分钟、每会话 4 个、每场景 32 个。通知通过 `/events` 发送宿主版本，SDK 传输使用轮询补偿。
 4. `GET /capabilities` 和 `GET /assets/health` 查询可用操作与健康问题。`POST /delegations` 传 operations、resources、maxEdits 和 ttlMs，取得绑定签发用户的独立会话，有效期 1–300 秒；`DELETE /delegations/:id` 撤销。委托限制编辑，不代替宿主读权限，不把原始快照、会话密钥传给模型；重启须重新授权。摄影棚内的 Camera Agent 按指令申请短期委托，独立 Agent Service 与 MCP 无头宿主复用同一工具注册、委托校验和协议 4 路由，配置见后文。
 5. `GET /versions` 查询已保存的宿主与权威版本列表。`POST /restore` 传最新 `If-Match` 和目标宿主版本 `{"revision":3}`，恢复的内容获得新世代，旧会话失效。`POST /rollback` 携最新 `If-Match` 恢复激活前场景并将 collaboration 置为 false，协议 4 版本及引用保留在归档表，供受信维护代码调用 `loadArchivedVersion`。回退前先停止写入并核对备份，不要直接删除迁移表或替换原始 SQL。
@@ -33,7 +33,7 @@ Workbench 归档已包含异步权威端 `createAsyncSharedAuthority`、关键�
 
 1. 在 DreamBird 运行 `pnpm --filter @dreamerbird/workbench build:scene`，比较其 `packages/workbench/dist/collaboration.mjs` 与 `dist/scene/modeling/kernel.wasm` 的 SHA-256 是否与归档及安装包一致。
 2. 在 DreamLoom 运行 `pnpm install --frozen-lockfile` 复现依赖树；在仅声明五个 vendor tarball 的隔离目录运行 `pnpm install --offline --frozen-lockfile --ignore-workspace --ignore-scripts` 验证离线安装。
-3. 确认 ABI 25 的 kernel 与 Worker 协议 26 配套，桌面资源包含 `server-resources/stage-kernel.wasm` 并由 `DREAMLOOM_STAGE_KERNEL_PATH` 指定。按[协作编辑与验收](stage-collaboration.md)运行协议 3 与协议 4 浏览器回归。
+3. 确认 ABI 25 的 kernel 与 Worker 协议 26 配套，桌面资源包含 `server-resources/stage-kernel.wasm` 并由 `DREAMLOOM_STAGE_KERNEL_PATH` 指定。按[协作编辑与验收](stage-collaboration.md)运行协议 3 与协议 4 浏览器回归，包括 `stage-sharing.mts`、`stage-protocol4.mts`、`p41-consistency.mts` 与 `p41-capabilities.mts`。
 4. 恢复正式 npm 发行版时同时更新所有消费者、移除候选包覆盖并重新生成锁文件。
 
 ## 建模命令
