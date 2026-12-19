@@ -158,7 +158,7 @@ test.each([
   const fetchRoute = vi.fn(async (path: string, init?: RequestInit) => {
     if (path === root && init?.method === 'GET') return Response.json({ scenes })
     if (path === `${root}/${source.id}/duplicate` && init?.method === 'POST') {
-      expect(JSON.parse(String(init.body))).toEqual({ name: copy.name })
+      expect(JSON.parse(String(init.body))).toEqual({ name: copy.name, inheritProtocol: true })
       scenes.push(copy)
       return Response.json({ scene: copy }, { status: 201 })
     }
