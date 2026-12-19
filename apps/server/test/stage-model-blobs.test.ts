@@ -10,6 +10,7 @@ import { LOCAL_USER_ID } from '../src/identity.js'
 import { buildServer } from '../src/server.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import { registerTestDramas } from './fixtures/register-dramas.js'
+import { largeGlb } from './fixtures/large-glb.js'
 
 const collection = '/api/dramas/w1/scenes3d'
 const baseState = {
@@ -99,49 +100,6 @@ function sha256(data: Buffer) {
   return createHash('sha256').update(data).digest('hex')
 }
 
-function largeGlb(totalBytes: number) {
-  let binaryLength = totalBytes - 256
-  let json = ''
-  for (let attempt = 0; attempt < 8; attempt++) {
-    const document = {
-      asset: { version: '2.0' },
-      buffers: [{ byteLength: binaryLength }],
-      bufferViews: [{ buffer: 0, byteLength: 36 }],
-      accessors: [{
-        bufferView: 0,
-        componentType: 5126,
-        count: 3,
-        type: 'VEC3',
-        min: [0, 0, 0],
-        max: [1, 1, 0],
-      }],
-      meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
-      scenes: [{ nodes: [0] }],
-      nodes: [{ mesh: 0 }],
-    }
-    json = JSON.stringify(document)
-    json = json.padEnd(4 * Math.ceil(Buffer.byteLength(json) / 4))
-    const next = totalBytes - 20 - Buffer.byteLength(json) - 8
-    if (next === binaryLength) break
-    binaryLength = next
-  }
-  const jsonBytes = Buffer.from(json)
-  const glb = Buffer.alloc(totalBytes)
-  glb.writeUInt32LE(0x46546c67, 0)
-  glb.writeUInt32LE(2, 4)
-  glb.writeUInt32LE(totalBytes, 8)
-  glb.writeUInt32LE(jsonBytes.length, 12)
-  glb.writeUInt32LE(0x4e4f534a, 16)
-  jsonBytes.copy(glb, 20)
-  const binaryHeader = 20 + jsonBytes.length
-  glb.writeUInt32LE(binaryLength, binaryHeader)
-  glb.writeUInt32LE(0x004e4942, binaryHeader + 4)
-  const positions = binaryHeader + 8
-  for (const [index, value] of [0, 0, 0, 1, 0, 0, 0, 1, 0].entries())
-    glb.writeFloatLE(value, positions + index * 4)
-  return glb
-}
-
 async function uploadChunked(dramaId: string, data: Buffer) {
   const root = `/api/dramas/${dramaId}/stage-library`
   const created = await app.inject({
@@ -178,13 +136,13 @@ async function uploadChunked(dramaId: string, data: Buffer) {
 }
 
 test('protocol 4 imports a 5 MiB model by stable blob reference and keeps it through restart, undo and redo', async () => {
-  const data = largeGlb(5 * 1024 * 1024)
+  const { glb: data, vertexCount } = largeGlb(5 * 1024 * 1024)
   const blobId = await uploadChunked('w1', data)
   expect(blobId).toBe(sha256(data))
   const sessionId = await openSession(url)
   const edit = {
     uid: `model-${blobId}`,
-    source: 'target | import_asset("Large 5", "static", 0, 3, 123)',
+    source: `target | import_asset("Large 5", "static", 0, ${vertexCount}, 123)`,
     blobId,
   }
   const acquiredResponse = await protocol(url, sessionId, {
@@ -290,13 +248,13 @@ test('protocol 4 imports a 5 MiB model by stable blob reference and keeps it thr
 })
 
 test.each([20, 50])('protocol 4 accepts a valid %i MiB model without inline bytes', async (mib) => {
-  const data = largeGlb(mib * 1024 * 1024)
+  const { glb: data, vertexCount } = largeGlb(mib * 1024 * 1024)
   const blobId = await uploadChunked('w1', data)
   expect(blobId).toBe(sha256(data))
   const sessionId = await openSession(url)
   const edit = {
     uid: `model-${blobId}`,
-    source: `target | import_asset("Large ${mib}", "static", 0, 3, 123)`,
+    source: `target | import_asset("Large ${mib}", "static", 0, ${vertexCount}, 123)`,
     blobId,
   }
   const acquired = (await protocol(url, sessionId, {
@@ -326,7 +284,7 @@ test.each([20, 50])('protocol 4 accepts a valid %i MiB model without inline byte
 })
 
 test('protocol 4 rejects external assets from another drama or without a server grant', async () => {
-  const data = largeGlb(256 * 1024)
+  const { glb: data } = largeGlb(256 * 1024)
   const blobId = await uploadChunked('w1', data)
   const created = await app.inject({
     method: 'POST',

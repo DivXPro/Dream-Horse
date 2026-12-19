@@ -35,6 +35,28 @@ async function withRetry<T>(task: () => Promise<T>, signal: AbortSignal, attempt
   }
 }
 
+type UploadSession = {
+  uploadId: string
+  chunkCount: number
+  chunkSize: number
+  sizeBytes: number
+  chunks?: (string | null)[]
+  sha256?: string
+  mimeType?: string
+  blobId?: string
+}
+
+function savedUpload(key: string) {
+  try { return globalThis.sessionStorage?.getItem(key) } catch { return null }
+}
+
+function rememberUpload(key: string, id: string, clear: boolean) {
+  try {
+    if (!clear) globalThis.sessionStorage?.setItem(key, id)
+    else if (savedUpload(key) === id) globalThis.sessionStorage.removeItem(key)
+  } catch {}
+}
+
 export async function uploadStageBlobChunked(
   root: string,
   fetchFn: typeof fetch,
@@ -45,29 +67,51 @@ export async function uploadStageBlobChunked(
   const bytes = await data.arrayBuffer()
   const digest = await sha256(bytes)
   const chunkSize = Math.min(stageBlobChunkSize, Math.max(256 * 1024, bytes.byteLength))
-  const session = await stageFetch<{ uploadId: string; chunkCount: number }>(fetchFn, `${root}/uploads`, {
+  const mimeType = data.type || 'application/octet-stream'
+  const key = `stage-upload:${root}:${mimeType}:${digest}`
+  const previous = savedUpload(key)
+  const cancel = (id: string) => fetchFn(`${root}/uploads/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    signal: AbortSignal.timeout(5000),
+  }).catch(() => undefined)
+  let resumed: UploadSession | undefined
+  if (previous && /^[a-f0-9-]{36}$/.test(previous)) {
+    try {
+      const status = await stageFetch<UploadSession>(fetchFn, `${root}/uploads/${previous}?verifyChunks=1`, { signal })
+      if (status.sha256 === digest && status.sizeBytes === bytes.byteLength && status.mimeType === mimeType &&
+          status.chunkSize === chunkSize && status.uploadId === previous && status.chunkCount === Math.ceil(bytes.byteLength / chunkSize)) {
+        resumed = status
+      }
+    } catch (error) {
+      if (signal.aborted) {
+        rememberUpload(key, previous, true)
+        await cancel(previous)
+        throw abortError(signal)
+      }
+      const status = error instanceof LibraryError && (error.cause as { status?: number })?.status
+      if (status !== 404 && status !== 410) throw error
+    }
+  }
+  const session = resumed ?? await stageFetch<UploadSession>(fetchFn, `${root}/uploads`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
       sizeBytes: bytes.byteLength,
       sha256: digest,
-      mimeType: data.type || 'application/octet-stream',
+      mimeType,
       chunkSize,
     }),
     signal,
   })
-  const cancel = () => fetchFn(`${root}/uploads/${encodeURIComponent(session.uploadId)}`, {
-    method: 'DELETE',
-    signal: AbortSignal.timeout(5000),
-  }).catch(() => undefined)
+  rememberUpload(key, session.uploadId, false)
   try {
-    for (let index = 0; index < session.chunkCount; index++) {
+    for (let index = 0; !session.blobId && index < session.chunkCount; index++) {
       if (signal.aborted) throw abortError(signal)
       const start = index * chunkSize
       const end = Math.min(bytes.byteLength, start + chunkSize)
       const chunk = bytes.slice(start, end)
       const chunkDigest = await sha256(chunk)
-      await withRetry(() => stageFetch(fetchFn, `${root}/uploads/${encodeURIComponent(session.uploadId)}/chunks/${index}`, {
+      if (session.chunks?.[index] !== chunkDigest) await withRetry(() => stageFetch(fetchFn, `${root}/uploads/${encodeURIComponent(session.uploadId)}/chunks/${index}`, {
         method: 'PUT',
         headers: { 'content-type': 'application/octet-stream', 'x-chunk-sha256': chunkDigest },
         body: chunk,
@@ -80,10 +124,15 @@ export async function uploadStageBlobChunked(
       `${root}/uploads/${encodeURIComponent(session.uploadId)}/complete`,
       { method: 'POST', signal },
     ), signal)
+    if (completed.blobId !== digest) throw new LibraryError('unknown', 'Stage upload digest mismatch', { status: 422 })
+    rememberUpload(key, session.uploadId, true)
     opts?.onProgress?.(1)
     return completed.blobId
   } catch (error) {
-    await cancel()
+    if (signal.aborted || !retryable(error)) {
+      rememberUpload(key, session.uploadId, true)
+      await cancel(session.uploadId)
+    }
     throw error
   }
 }

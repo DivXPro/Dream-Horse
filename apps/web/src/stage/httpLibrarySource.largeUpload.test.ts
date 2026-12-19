@@ -7,6 +7,7 @@ import { expect, test } from 'vitest'
 import { buildServer } from '../../../server/src/server.js'
 import { createLocalObjectStorage } from '../../../server/src/storage/local.js'
 import { registerDrama } from '../../../server/src/tenancy.js'
+import { largeGlb } from '../../../server/test/fixtures/large-glb.js'
 import { createHttpLibrarySource } from './httpLibrarySource.js'
 
 type FastifyInstance = Awaited<ReturnType<typeof buildServer>>
@@ -36,16 +37,6 @@ function createStageTestFetch(app: FastifyInstance): typeof fetch {
   }
 }
 
-function deterministicBytes(size: number, seed: number): Buffer {
-  const bytes = Buffer.allocUnsafe(size)
-  let state = seed >>> 0
-  for (let offset = 0; offset < size; offset += 4) {
-    state = (Math.imul(1664525, state) + 1013904223) >>> 0
-    bytes.writeUInt32LE(state, offset)
-  }
-  return bytes
-}
-
 test('single Studio library uploads 5, 20 and 50 MiB models through chunked storage', async () => {
   const assetsDir = mkdtempSync(join(tmpdir(), 'dreamloom-http-library-large-'))
   const app = await buildServer({
@@ -62,9 +53,9 @@ test('single Studio library uploads 5, 20 and 50 MiB models through chunked stor
     includeBuiltinMannequins: false,
   })
   try {
-    for (const [index, mebibytes] of [5, 20, 50].entries()) {
+    for (const mebibytes of [5, 20, 50]) {
       const size = mebibytes * 1024 * 1024
-      const bytes = deterministicBytes(size, index + 1)
+      const { glb: bytes, vertexCount } = largeGlb(size)
       const digest = createHash('sha256').update(bytes).digest('hex')
       const progress: number[] = []
       const blobId = await source.putBlob(new Blob([new Uint8Array(bytes)], { type: 'model/gltf-binary' }), {
@@ -82,7 +73,7 @@ test('single Studio library uploads 5, 20 and 50 MiB models through chunked stor
         blobId,
         contentHash: blobId,
         boneCount: 0,
-        vertexCount: 0,
+        vertexCount,
         createdAt: 1,
       })
       const stored = await app.inject({

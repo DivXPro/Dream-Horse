@@ -208,6 +208,13 @@ test('isolates uploads by drama, user and edit role', async () => {
   expect((await putChunk('w1', uploadId, 0, chunk)).statusCode).toBe(200)
 
   expect((await app.inject({ method: 'GET', url: `${root('w2')}/uploads/${uploadId}` })).statusCode).toBe(404)
+  const url = `${root('w1')}/uploads/${uploadId}?verifyChunks=1`
+  const verified = await app.inject({ method: 'GET', url })
+  expect(verified.headers['cache-control']).toBe('no-store')
+  expect(verified.json()).toMatchObject({
+    sha256: sha256(data), mimeType: 'model/gltf-binary', chunks: [sha256(chunk), null],
+  })
+  expect((await app.inject({ method: 'GET', url: `${root('w2')}/uploads/${uploadId}?verifyChunks=1` })).statusCode).toBe(404)
   expect((await putChunk('w2', uploadId, 1, data.subarray(256 * 1024))).statusCode).toBe(404)
   expect((await app.inject({ method: 'POST', url: `${root('w2')}/uploads/${uploadId}/complete` })).statusCode).toBe(404)
 
@@ -221,6 +228,7 @@ test('isolates uploads by drama, user and edit role', async () => {
     headers: { 'x-test-user': 'editor' },
   })).statusCode).toBe(404)
   expect((await begin('w1', data, { chunkSize: 256 * 1024, user: 'viewer' })).statusCode).toBe(403)
+  expect((await app.inject({ method: 'GET', url, headers: { 'x-test-user': 'editor' } })).statusCode).toBe(404)
   expect((await app.inject({
     method: 'DELETE',
     url: `${root('w1')}/uploads/${uploadId}`,

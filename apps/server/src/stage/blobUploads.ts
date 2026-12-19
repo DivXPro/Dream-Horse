@@ -153,11 +153,19 @@ export async function createStageUpload(
 
 export async function stageUploadStatus(
   { storage }: { storage: ObjectStorage },
-  owner: Owner & { uploadId: string },
+  owner: Owner & { uploadId: string; verifyChunks?: boolean },
   now = Date.now(),
 ) {
   const manifest = await readManifest(storage, owner.uploadId, owner, now)
-  return publicStatus(manifest)
+  if (!owner.verifyChunks) return publicStatus(manifest)
+  const chunks: (string | null)[] = []
+  if (!manifest.blobId) {
+    for (let index = 0; index < manifest.chunkCount; index++) {
+      const bytes = await storage.get(chunkKey(manifest.id, index))
+      chunks.push(bytes ? createHash('sha256').update(bytes).digest('hex') : null)
+    }
+  }
+  return { ...publicStatus(manifest), chunks, sha256: manifest.sha256, mimeType: manifest.mimeType }
 }
 
 export async function putStageUploadChunk(

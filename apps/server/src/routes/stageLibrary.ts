@@ -149,7 +149,9 @@ export function stageLibraryRoutes(app: FastifyInstance, { registry }: { registr
   app.get('/api/dramas/:dramaId/stage-library/uploads/:uploadId', async (request, reply) => {
     const { uploadId } = request.params as { uploadId: string }
     try {
-      return await stageUploadStatus({ storage }, {...uploadOwner(request), uploadId})
+      reply.header('Cache-Control', 'no-store')
+      const verifyChunks = (request.query as { verifyChunks?: string }).verifyChunks === '1'
+      return await stageUploadStatus({ storage }, { ...uploadOwner(request), uploadId, verifyChunks })
     } catch (error) {
       return uploadError(reply, error)
     }
