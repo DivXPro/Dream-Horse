@@ -12,6 +12,8 @@ Web 和桌面 Studio、Camera Agent 新建剧目场景时都发送 `protocol: 4`
 
 ## Agent 编辑与查询
 
+浏览器 Agent 可连接协议 4 场景。服务端对每次命令检查场景协议与页面绑定，旧协议共享期间继续拒绝接管。以剧目编辑成员进入场景，保持页面在线。可在仓库根目录执行 `node scripts/with-temp-dir.mjs node apps/server/node_modules/tsx/dist/cli.mjs --conditions=development apps/web/e2e/p41-gestures.mts`，在两个独立 Chromium 上下文中验证鼠标编辑、Agent 重放、个人历史和重开。
+
 - 查询路径时用 `listResources` 指定 `kind: "pathPoints"`、`pathId` 和从零开始的 `offset`，每页最多 32 个点。使用返回的 `path.revision` 和点 ID 调用 `editPath`。点坐标和切线偏移使用路径局部坐标。定时参数 `u: null` 恢复自动分配。
 - 用 `createAnchor` 创建锚点，`setAnchorParent` 和 `setCameraAim` 接收目标 ID 或用于解绑的 `null`。通过 `inspect` 的 `anchorParent` 和 `aimTarget` 验证结果。后台 MCP 创建及更新相机必须带当前绑定页面返回的修订号，重开后重新查询。
 - 协议 4 下先用 `inspectModel` 读取 `geometryActions`、`inputHash` 与修订号。`editGeometry` 的 `action` 从返回列表选取，`expectedInputHash` 填输入摘要。共享实例可先执行 `makeIndependent`，再单独编辑。`convertTopology` 保留可恢复来源，`restoreTopology` 会回到该来源。`applyModifiers` 生成可编辑网格并消耗修改器栈，回退使用个人撤销。

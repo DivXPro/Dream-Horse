@@ -1,8 +1,112 @@
 # P4 单人 Studio 与 Agent 协作验收报告
 
-## studio.5 最终制品
+## studio.6.1 当前结果
 
-最终交付使用 DreamBird `3917ae754`、`16784cded` 和 DreamLoom `269264bc` 锁定的 Workbench `2.10.0-rc.1-studio.5`。以下记录区分最终制品复测与此前执行的全量回归，重复覆盖不累计计数。
+本轮起点为 DreamLoom `fb726f1d` 和 DreamBird `16784cded`。环境为 macOS arm64、Node 24.15.0、pnpm 10.33.2。最终制品为 Core `2.10.0-rc.1-studio.6` 和 Workbench `2.10.0-rc.1-studio.6.1`。以下区分开发中回归、制品复测和专项，重叠用例不累加。
+
+### 单人 Studio 与 Agent
+
+`apps/web/e2e/p41-gestures.mts` 七项合并执行全部通过。每项新建协议 4 场景，两个独立 Chromium 上下文分别作为编辑者和观察者。服务端使用 Fastify、临时 SQLite 和本地对象存储。测试用本地 HTTP 服务按固定序列返回模型工具请求，实际调用聊天、编辑器 WebSocket、Agent 委托和协议 4 权威。未调用外部生成式模型。
+
+每项先执行真实鼠标操作，撤销、重做，再撤销到相同业务基线，调用 Agent 等价操作，复核个人撤销、重做和两端重开。每次写入只增加一个修订，两端需显示相同版本。比较范围为下表指定业务对象，不比较会话、时间戳、请求 ID、历史记录编号、视口及本地选区。对象、点和键的 ID 保留。读取投影用于鼠标定位，不直接修改场景。
+
+| 操作 | 核验结果 | 最终修订 |
+| --- | --- | --- |
+| 初始 FK | Escape 放弃预览后原修订仍有效。左臂旋转使手腕移动 0.28531 m | 8 |
+| 时间键 FK | 在第 0 秒已有姿势键上修改左臂。键元数据、右臂和静态属性不变，Agent 用 `applyCustomPose` 重放 | 9 |
+| 局部 IK | Y 轴拖动，手腕位移 0.28217 m，目标残差 0.10150 m | 8 |
+| 全身 IK | Y 轴拖动，手腕位移 0.34079 m，目标残差 0.00381 m | 8 |
+| 路径 | 拖动首点后用 `editPath` 按原点 ID 重放。路径属性和点数组精确相等，双端坐标按界面显示取三位小数 | 8 |
+| 单键 | `position.x` 第 2 秒键移至第 3 秒，第 1、4 秒键不变 | 9 |
+| Shift 框选 | 两个键从第 1、2 秒一起移至第 2、3 秒，保留第 4 秒键。两种时间轴测试均以 `editTimelineKeys` 重放，整轨精确相等，双端屏幕标记相对位置按两位小数核对 | 9 |
+
+骨架使用内置 Manny Mixamo。静态 FK 和两种 IK 从用户租约请求读取目标参数，由 Agent 先验证再执行 Pipe，核对全部 65 骨的持久化值。显示四元数按正负等价计算欧氏距离，双端旋转及腕部坐标误差小于 `1e-5`，已有姿势键的持久化旋转误差小于 `1e-10`。IK 检查目标轴、实际移动和残差降至初始距离的一半以下。局部 IK 在该目标仍有约 10 厘米残差。
+
+### 回归与问题处理
+
+| 范围 | 执行结果 |
+| --- | --- |
+| DreamBird | 场景、Core、utils、Saaz 四进程回归 337 套件、2975 项、8 个快照全通过，42.237 秒，无 Worker 退出警告。Workbench 场景外 53 套件中 235/237 首次通过，两个用例并行时超过默认 5 秒。原超时配置串行复测两个文件和两项架构检查，4 套件 39 项通过，12.232 秒。 |
+| SDK 构建和浏览器 | utils、Saaz、Core、Workbench 构建，Workbench 和 browser-tests 类型检查，Core 和 Workbench 打包通过。macOS 默认 Chromium 10/10 通过，19.9 秒。ESLint 显式指定规则目录，0 错误，3 项类型导入警告。 |
+| 宿主全量 | studio.6 阶段 stage-runtime 4、script-core 442、agent-runtime 119、agent-service 30、桌面 205、Web 211 文件 2105 项通过，Web 用时 195.35 秒。服务端初跑 50 MiB 用例超时，更新浏览器 Agent 回归和 SDK 后全量 122 文件 1390 项通过，39.87 秒。模型分片 4 项单独通过，5、20、50 MiB 分别用时 1616、3234、8027 毫秒。 |
+| 制品与类型 | 离线冻结安装、五包独立安装、锁文件和摘要验证、WASM 编译、Worker 及关键模块与构建产物比对通过。宿主七包类型检查和 Web E2E 专项类型检查通过。Web、桌面生产构建成功。保留 Three CJS 弃用、API Extractor、Web 分块、桌面 import.meta 警告。 |
+| studio.6.1 复测 | Web 摄影棚、可复现构建与生产 Worker 27 文件 221 项通过，31.10 秒。桌面建模资产和独立 Agent 无头 Chromium MCP 测试通过。Web Playwright 四个文件 12 项通过，2.9 分钟。macOS Electron 摄影棚与 Agent 27 项通过，4.2 分钟。已有 `camera-agent.spec.ts:750` 的双会话断流用例在 desktop 通过，在 camera-subprocess 按原条件跳过 1 项。 |
+| 协议与一致性 | studio.6 阶段 `stage-sharing`、`stage-protocol4`、`p41-consistency` 和 `p41-capabilities` 均成功。旧协议三次同步 133、166、4875 毫秒，末次含断线恢复。studio.6.1 上 `p41-capabilities` 一次失败只保留了截断输出，原因未确定。单独原命令重跑 14 个检查点全部通过。手势开发期间一次切换上下文时 Vite 打印 ECONNRESET，七项合并复测正常。 |
+
+Worker 排查先用 `--detectOpenHandles --runInBand`，306 套件 2700 项未报泄漏。并行退出跟踪找到在线状态订阅清理的 15 秒计时器和对象属性缓存的 5 秒计时器。修复后用原四进程配置验证，未加强制退出参数。SDK 浏览器曾遇到强制 SwiftShader 后 WebGL 不可用或 R3F 截图差 345 像素。macOS 使用系统图形后端并等待场景加载后，沿用原始基准图和 10 像素阈值通过。
+
+### 桌面外壳与本机打包
+
+首次外壳和退出测试 6/8 通过。旧场景的升级按钮在画布前占用 16 像素。宿主 `6fb34a3d` 把按钮移入工具栏，保留画布顶边断言，增加按钮位置、点击激活协议 4、状态和画布检查。更新后 Web 和桌面类型检查、Web 构建（24.97 秒）通过。复测窗口拖动区域和快照恢复、导出、关闭失败重试两个用例，2/2 通过，1.1 分钟。重新打包的 macOS arm64 应用通过中文路径重启持久化、令牌隔离、单实例和 Stage 路由 4/4，20.7 秒。
+
+另一个失败见 `quit-shortcut.spec.ts:133`。长按 Command-Q 后第 1.6 秒提示消失。开发版诊断记录到按住期间焦点转到已安装的 DreamHorse，原生逻辑在失焦后取消退出。打包版退出套件 2/3 通过，长按用例也曾失败。打包版记录焦点时，第 1.6 秒保持前台的运行通过。移除诊断后，原用例分别在开发版（5.9 秒）和打包版（4.9 秒）独立复测通过。未改退出逻辑、计时、断言或测试跳过条件。桌面焦点竞争仍可能导致该项波动。
+
+本轮在 macOS arm64 构建并运行临时签名的 .app，未验证发行签名、安装器、其他平台及真实外部模型对话。测试覆盖边界见[能力矩阵](p4-1-capability-matrix.md)。
+
+### 本轮执行命令
+
+下方保留主要参数，临时输出路径统一写作 `$WORK`。在 DreamLoom 根目录准备项目临时目录，设为绝对路径。独立安装需本机 pnpm 缓存。浏览器可通过 `CHROMIUM_PATH` 指定本机 Chrome。打包验收使用临时输出目录和原测试文件副本，避免改写现有 release。
+
+```sh
+WORK="$(mktemp -d "$PWD/.tmp/p4-XXXXX")"
+export WORK
+# DreamBird
+cd ../theatre
+ignore='/(\.worktrees|\.claude)/'
+node node_modules/jest/bin/jest.js packages/workbench/src/scene packages/core/src packages/utils/src packages/saaz/src --maxWorkers=4 --modulePathIgnorePatterns="$ignore" --silent
+git ls-files 'packages/workbench/src/*.test.ts' 'packages/workbench/src/*.test.tsx' | grep -v '/scene/' | xargs node node_modules/jest/bin/jest.js --maxWorkers=4 --modulePathIgnorePatterns="$ignore" --silent --runTestsByPath
+node node_modules/jest/bin/jest.js packages/workbench/src/panels/OutlinePanel/sharedOutline.test.tsx packages/workbench/src/integration-tests/projectUserEditing.test.tsx devEnv/crossModeAnchors.test.ts devEnv/domainAnchor.test.ts --runInBand --modulePathIgnorePatterns="$ignore" --silent
+for name in utils saaz core workbench; do pnpm --filter @dreamerbird/$name build; done
+pnpm --filter @dreamerbird/workbench typecheck
+for name in core workbench; do pnpm --dir packages/$name pack --pack-destination "$WORK"; done
+pnpm --filter workbench-browser-tests exec tsc -p tsconfig.json --noEmit
+pnpm --filter workbench-browser-tests exec playwright test --output="$WORK/sdk-final" --reporter=line
+git diff --name-only 16784cded..ef93517a4 -- packages | xargs pnpm exec eslint --rulesdir ./devEnv/eslint/rules
+
+# DreamLoom
+cd ../DreamLoom
+pnpm install --offline --lockfile-only
+pnpm install --offline --frozen-lockfile
+node scripts/with-temp-dir.mjs node scripts/verify-stage-sdk.mjs
+pnpm --filter @dreamloom/web build
+pnpm --filter @dreamloom/desktop build
+export DREAMLOOM_TEST_WEB_DIST=1
+export CHROMIUM_PATH='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+for name in stage-runtime script-core agent-runtime web server desktop agent-service; do
+  pnpm --filter @dreamloom/$name exec tsc --noEmit
+done
+pnpm --filter @dreamloom/web exec tsc -p tsconfig.stage-e2e.json --noEmit
+for pkg in packages/stage-runtime packages/script-core packages/agent-runtime apps/server apps/agent-service apps/desktop apps/web; do
+  (cd "$pkg" && node ../../scripts/with-temp-dir.mjs vitest run)
+done
+(cd apps/server && node ../../scripts/with-temp-dir.mjs vitest run test/stage-model-blobs.test.ts)
+(cd apps/web && node ../../scripts/with-temp-dir.mjs vitest run src/stage test/reproducible-build.test.ts test/workbench-worker.test.ts)
+(cd apps/desktop && node ../../scripts/with-temp-dir.mjs vitest run test/modeling-assets.test.ts)
+(cd apps/agent-service && node ../../scripts/with-temp-dir.mjs vitest run test/headless-camera.test.ts)
+for name in stage-sharing stage-protocol4 p41-consistency p41-capabilities p41-gestures; do
+  node scripts/with-temp-dir.mjs node apps/server/node_modules/tsx/dist/cli.mjs --conditions=development apps/web/e2e/$name.mts
+done
+node scripts/with-temp-dir.mjs @playwright/test test -c playwright.app.config.ts stage-modeling.spec.ts agent-stage-copy.spec.ts stage-editor.spec.ts set-stage-create.spec.ts --output="$WORK/app" --reporter=line
+cd apps/desktop
+node ../../scripts/with-temp-dir.mjs @playwright/test test camera-studio.spec.ts camera-agent.spec.ts --output="$WORK/studio" --reporter=line
+node ../../scripts/with-temp-dir.mjs @playwright/test test smoke.spec.ts quit-shortcut.spec.ts --output="$WORK/smoke" --reporter=line
+mkdir -p "$WORK/packaged/e2e"
+cp e2e/packaged.spec.ts e2e/executable.ts "$WORK/packaged/e2e/"
+cp playwright.packaged.config.ts package.json "$WORK/packaged/"
+ln -s "$PWD/node_modules" "$WORK/packaged/node_modules"
+CSC_IDENTITY_AUTO_DISCOVERY=false node ../../scripts/with-temp-dir.mjs electron-builder --mac --dir --publish never --config.directories.output="$WORK/packaged/release"
+node ../../scripts/with-temp-dir.mjs @playwright/test test -c "$WORK/packaged/playwright.packaged.config.ts" --output="$WORK/pkg-results" --reporter=line
+app="$WORK/packaged/release/mac-arm64/DreamHorse.app"
+codesign --force --deep --sign - "$app"
+DREAMLOOM_TEST_DESKTOP_EXECUTABLE="$app/Contents/MacOS/DreamHorse" node ../../scripts/with-temp-dir.mjs @playwright/test test quit-shortcut.spec.ts --output="$WORK/app-quit" --reporter=line
+node ../../scripts/with-temp-dir.mjs @playwright/test test camera-studio.spec.ts smoke.spec.ts --grep 'window drag regions|restores snapshots' --output="$WORK/legacy" --reporter=line
+node ../../scripts/with-temp-dir.mjs @playwright/test test quit-shortcut.spec.ts --grep 'continuous Command-Q' --output="$WORK/quit-dev" --reporter=line
+DREAMLOOM_TEST_DESKTOP_EXECUTABLE="$app/Contents/MacOS/DreamHorse" node ../../scripts/with-temp-dir.mjs @playwright/test test quit-shortcut.spec.ts --grep 'continuous Command-Q' --output="$WORK/quit-pkg" --reporter=line
+```
+
+## studio.5 历史记录
+
+studio.5 交付使用 DreamBird `3917ae754`、`16784cded` 和 DreamLoom `269264bc` 锁定的 Workbench `2.10.0-rc.1-studio.5`。以下记录区分最终制品复测与此前执行的全量回归，重复覆盖不累计计数。
 
 | 检查 | 最终制品实测 |
 | --- | --- |
@@ -378,7 +482,7 @@ node ../../scripts/with-temp-dir.mjs @playwright/test test camera-agent.spec.ts 
 | P4.1-D 大型模型 | 5/20/50 MiB 网格、外部关联文件、上传恢复与摘要、权限隔离、重启、Agent 引用和双用户刷新 | 实测通过，文件选择由宿主负责 |
 | P4.1-E 批量事务 | 服务端 65/256/1000 条、委托 256 条、浏览器 65 项结构化及 65 步 Pipe、1000 条 HTTP 分片和重开 | 单修订和用户整体撤销重做通过 |
 | P4.1-F 混合元素选区拆分 | `p41BatchGeometry.test.ts` 覆盖七种元素组合、多对象、不连续与重叠、无效与过期拒绝、拓扑记录与变换保留、撤销重做与继续编辑；`p41-consistency.mts` 覆盖混合选区拆分 | 已完成；单机 UI 混合选区无独立浏览器 E2E |
-| P4.1-G 真实人物与动画 IK | `stage-real-rig.integration.test.ts` 使用内置真实 Manny、Quinn、Mixamo 骨骼 rig，覆盖 FK、局部/全身 IK、位置与旋转目标、镜像、指定时间姿势键、预设与自定义姿势、注册片段、混合层、分量曲线、多选关键帧事务、人机交替、并发与重启恢复；`p41RigAndIk.test.ts` 覆盖 rig 推导、缓存、空/稀疏姿势补齐、布尔 `limits` 与镜像历史；`p41-capabilities.mts` 覆盖真实浏览器内置 Manny Mixamo rig 稀疏自定义姿势后 Agent Pipe FK/IK 、实际步行动画混合并刷新持久化 | 协议 4 真实 rig 集成与浏览器稀疏姿势 FK/IK 已完成；未覆盖交互式骨骼操控器浏览器 E2E |
+| P4.1-G 真实人物与动画 IK | `stage-real-rig.integration.test.ts` 使用内置真实 Manny、Quinn、Mixamo 骨骼 rig，覆盖 FK、局部/全身 IK、位置与旋转目标、镜像、指定时间姿势键、预设与自定义姿势、注册片段、混合层、分量曲线、多选关键帧事务、人机交替、并发与重启恢复；`p41RigAndIk.test.ts` 覆盖 rig 推导、缓存、空/稀疏姿势补齐、布尔 `limits` 与镜像历史；`p41-capabilities.mts` 覆盖真实浏览器内置 Manny Mixamo rig 稀疏自定义姿势后 Agent Pipe FK/IK 、实际步行动画混合并刷新持久化 | 协议 4 真实 rig 集成与浏览器稀疏姿势 FK/IK 已完成；studio.6.1 新增交互式骨骼操控器浏览器 E2E |
 | P4.1-H 权限并发与异常恢复 | `stage-protocol.integration.test.ts`、`stage-batch-transactions.test.ts`、`stage-blob-uploads.test.ts`、`stage-model-blobs.test.ts`、`stage-legacy-write-closure.test.ts`、`stage-library-routes.test.ts`、`stage-sharing.mts` 覆盖多人同/异对象、用户与 Agent、只读成员、授权过期与撤销、断线重连、丢失确认、服务端重启、重复请求、旧版本冲突、版本恢复回滚与旧协议写路径关闭 | 已完成；默认单机身份不能区分多个真实用户；真实模型对话与打包桌面 OS 验收未执行 |
 
 ## 未验收项与已知剩余问题
@@ -387,7 +491,7 @@ node ../../scripts/with-temp-dir.mjs @playwright/test test camera-agent.spec.ts 
 - 同一脚本未显式指定名称时，本地与协议 4 可能生成不同对象名。消费方应读取回执绑定。动态骨骼、动画绑定和不可逆世界变换下的重挂受领域校验限制。
 - 文件选择与转换由宿主完成。Agent 用授权摘要导入模型，无本地任意路径读取接口。如果宿主未提供目录信息，同名资源无法区分，导入会拒绝歧义项。浏览器验证了同标签页刷新、重选、补传，未做公网长时间丢包压测。
 - 环境为固定 RoomEnvironment。灯光支持内置 Key Light 与宿主注册属性。运动烘焙和匹配需要已有可采样轨道。
-- 真实浏览器覆盖关键工作流。路径点鼠标拖动、骨骼操控器、时间轴全部手势及烘焙、精修、匹配的组合尚未逐项从同一基线重放。
+- 真实浏览器已对照 Manny Mixamo 骨骼操控、路径点拖动、单键与双键平移。其他骨架逐一拖动、路径切线、曲线手柄、跨轨道选择和烘焙、精修、匹配的组合仍待按同一基线重放。
 - 已验收 macOS 本地构建的 Electron、后台 Chromium 和 MCP 工具。真实大模型对话、签名安装包及 Windows、Linux 的平台验收未执行。
 - 任意合法 Geometry recipe 的最坏运行时间上界未以断言固定；当前通过受控语法、8192 字符、32 条语句、64 个组合 token、事务预算与 1000 条编辑 5 秒内测试限制资源使用。
 - SDK 隔离离线安装依赖已填充的 pnpm store 或一次联网补齐 peer 依赖，并在隔离目录显式声明匹配的 peer 版本；生产发布前需完成实际平台安装包与真实部署环境复核。

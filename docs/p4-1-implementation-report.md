@@ -4,7 +4,20 @@
 
 本轮优先交付一名用户与受委托 Agent 在同一场景交替编辑、撤销重做、保存和恢复的工作流。保留多人加入、租约、修订、独立身份和角色校验。下文表格以旧协议 3 单人模式作兼容对照，新建单人 Studio 使用协议 4。
 
-两个仓库的基线分别为 DreamLoom `c0c9128a`、DreamBird `284347f5`。DreamBird 的修改已重新构建并打包为 `vendor/dreamerbird/dreamerbird-workbench-2.10.0-rc.1-studio.5.tgz`，同时更新 `pnpm-lock.yaml` 完整性；宿主不再使用 `pnpm.patchedDependencies` 修改 Workbench 包内容。
+两个仓库的基线分别为 DreamLoom `c0c9128a`、DreamBird `284347f5`。DreamBird 的修改已重新构建并打包为 `vendor/dreamerbird/dreamerbird-workbench-2.10.0-rc.1-studio.6.1.tgz`，同时更新 `pnpm-lock.yaml` 完整性；宿主不再使用 `pnpm.patchedDependencies` 修改 Workbench 包内容。
+
+## studio.6.1 增量
+
+- DreamLoom `bed35b91` 修复浏览器 Agent 拒绝协议 4 的问题。原先 `apps/server/src/agent/browser-camera.ts` 只看共享标志，旧测试直接连接编辑器时没有经过这项检查。现在 `stage.ts` 从数据库查询协议归属，每次调用检查已绑定场景，继续拒绝旧共享模式。协议 4 沿用操作者、委托、租约、修订和回执检查。`stage-protocol.integration.test.ts` 覆盖共享限制及升级后的聊天调用。
+- DreamBird `67e2b1c57` 修正 `domainIK.ts` 的根骨定位。原逻辑向上走到临时 Object3D，求解位移随容器丢失，两个独立骨架也可能被判为同根。现在只沿 Bone 父链移动。领域测试覆盖超出原链长的目标、写回和跨根拒绝。
+- DreamBird `b223968e7` 在共享视图提供骨架。静态姿势通过 `composePose` 从静止姿势补齐，已有姿势键优先保留原始数据。工具栏使用姿势编辑权限。原操控器命中后还启动平面拖动，第二次移动会改变旋转中心。现在区分轴向操控和控制点自由拖动，比较前归一化四元数。
+- DreamBird `31beb03e1` 修复 Node 退出时仍存活的在线状态清理和属性缓存计时器。SaazFront 释放订阅时取消待执行任务，Node 后台计时器调用 `unref()`，浏览器保留原有延时。三个资产库测试恢复原始 Object URL 方法，避免污染同进程的资源读取。DreamBird `ef93517a4` 在 macOS 使用原生图形后端，R3F 用例等待场景控件就绪。
+- DreamLoom `514d92be` 锁定 Core `2.10.0-rc.1-studio.6` 与 Workbench `2.10.0-rc.1-studio.6.1`。同名 tarball 曾命中本地旧缓存，全身 IK 修复后递增版本并核对安装文件与构建结果。手势验收从 `a1f7e5dc` 起使用真实聊天路由、浏览器连接和临时 SQLite。测试代码只读取投影和姿势，鼠标操作与 Agent 工具分别触发写入。
+- 桌面旧协议场景的“开启完整协作”按钮原来直接放在画布前，参与列布局，使画布向下移动 16 像素。`DesktopStageEditor.tsx` 通过 React Portal 将按钮放入 SDK 提供的 `headerActions` 插槽，沿用宿主的禁用条件与激活回调。`smoke.spec.ts` 保留画布和工具栏位置断言，增加点击升级、连接状态及画布可见性验证。
+
+### 升级与回退
+
+部署时一起检出宿主、制品和锁文件，执行 `pnpm install --frozen-lockfile` 和 `node scripts/with-temp-dir.mjs node scripts/verify-stage-sdk.mjs`，重新构建 Web 和桌面，更新服务端并刷新客户端。本轮不改数据库、协议 4、WASM ABI 或 Worker 协议。回退时将宿主及制品恢复到 `fb726f1d`，对应 SDK 源码为 `16784cded`，按同样步骤构建部署。回退会恢复原有的 Agent 访问限制和 IK 问题，不会自动改写已保存姿势。
 
 ## studio.5 增量
 
@@ -109,10 +122,10 @@ Agent / Pipe ─┘             │
 | 几何建模与拓扑编辑 | 支持 | 支持 | 支持结构化 `createMesh/editMeshes/editTopology/editModifiers/bakeModel` 与建模 Pipe | `domainModeling.ts`、`domainPipe.ts`、`domain.ts` | `p41BatchGeometry.test.ts`、`sharedAgentModeling.test.ts`、`p41-consistency.mts`、`p41-capabilities.mts` | 无 |
 | 修改器及 Geometry Pipe | 支持 | 支持（受控配方、多来源布尔、烘焙重编辑） | 支持结构化修改器/拓扑与 Pipe `modeling/bevel/resize`；共享无单独 `applyMulti` 命令 | `modeling/recipes.ts`、`domainModeling.ts`、`sharedCameraAgent.ts` | `p41BatchGeometry.test.ts`、`sharedCameraAgent.test.ts`、`p41-consistency.mts` | 配方语法限制为受控内核表达式，不执行任意 JavaScript；共享批量经单事务多个 `meshEdit`/`separateMesh` 等价实现 |
 | 材质、纹理、灯光及环境 | 支持材质标量、五贴图槽与 `property`（含内置 `Key Light`） | 支持（材质/贴图/属性 `exclusive`；环境无持久化场景参数） | `updateMaterial` 修改材质与五个贴图槽，`updateProperty` 修改已注册属性。Pipe 支持 `texture` 与 `property`。 | `domainTexture.ts`、`domainProperty.ts`、`domainPipe.ts`、`sharedCameraAgent.ts`、`cameraStageAgent.ts` | `domainTexture.test.ts`、`domainProperty.test.ts`、`sharedCameraAgent.test.ts`、`cameraAgent.test.ts`、`p41-capabilities.mts`（材质覆盖与贴图绑定） | 浏览器验证 Key Light 强度与贴图引用。RoomEnvironment 为固定视口渲染配置。 |
-| 摄像机及路径 | 支持（含路径片段与 `path_orientation default` 可逆历史） | 支持（路径片段跨重开撤销/重做） | 支持相机、预设/自定义路径、路径绑定与片段结构化命令及 Pipe | `domainCamera.ts`、`domainPathClip.ts`、`sharedCameraAgent.ts` | `sharedCameraAgent.test.ts`、`sharedPathClip.test.ts`、`cameraAgent.test.ts`、`stage-protocol4.mts` | 已验证自定义路径、相机独立进度、时间键与重开。路径控制点的鼠标拖动待测。 |
-| 骨骼、姿势、FK、IK | 支持（真实 rig、空/稀疏姿势补齐、位置与旋转目标、镜像、布尔 `limits`） | 支持（共享 `fk/ik limits`、稀疏姿势补齐与撤销恢复原快照） | 支持结构化 `applyPose/applyCustomPose/adjustPose` 与 Pipe `pose/fk/ik/mirror_pose/...`；Pipe 原样转发布尔 `limits`，非布尔拒绝 | `domainIK.ts`、`domainPosePreset.ts`、`rigCatalog.ts`、`builtinRigs.ts`、`sharedCameraAgent.ts`、`poseMode/jointEditing.ts` | `p41RigAndIk.test.ts`、`stage-real-rig.integration.test.ts`、`sharedCameraAgent.test.ts`、`p41-capabilities.mts`（内置 Manny Mixamo 稀疏自定义姿势后 FK/IK） | 尚无交互式骨骼操控器的浏览器 E2E；完整骨骼/IK 链路由真实 rig 集成与领域测试覆盖 |
+| 摄像机及路径 | 支持（含路径片段与 `path_orientation default` 可逆历史） | 支持（路径片段跨重开撤销/重做） | 支持相机、预设/自定义路径、路径绑定与片段结构化命令及 Pipe | `domainCamera.ts`、`domainPathClip.ts`、`sharedCameraAgent.ts` | `sharedCameraAgent.test.ts`、`sharedPathClip.test.ts`、`cameraAgent.test.ts`、`stage-protocol4.mts` | 已验证自定义路径、相机独立进度、时间键与重开。`p41-gestures.mts` 已核对路径控制点拖动与 `editPath` 的持久化结果。切线手柄待测。 |
+| 骨骼、姿势、FK、IK | 支持（真实 rig、空/稀疏姿势补齐、位置与旋转目标、镜像、布尔 `limits`） | 支持（共享 `fk/ik limits`、稀疏姿势补齐与撤销恢复原快照） | 支持结构化 `applyPose/applyCustomPose/adjustPose` 与 Pipe `pose/fk/ik/mirror_pose/...`；Pipe 原样转发布尔 `limits`，非布尔拒绝 | `domainIK.ts`、`domainPosePreset.ts`、`rigCatalog.ts`、`builtinRigs.ts`、`sharedCameraAgent.ts`、`poseMode/jointEditing.ts` | `p41RigAndIk.test.ts`、`stage-real-rig.integration.test.ts`、`sharedCameraAgent.test.ts`、`p41-capabilities.mts`（内置 Manny Mixamo 稀疏自定义姿势后 FK/IK） | `p41-gestures.mts` 覆盖交互式骨骼操控器；完整骨骼/IK 链路由真实 rig 集成与领域测试覆盖 |
 | 动画、混合器及时间轴 | 支持 | 支持（全部结构化轨道、片段、混合与根运动路由） | 支持结构化动画路由与 Pipe 动画/运动工具 | `domainAnimation.ts`、`domainSequence.ts`、`sharedCameraAgent.ts` | `sharedCameraAgent.test.ts`、`stage-real-rig.integration.test.ts`、`p41-capabilities.mts`（动作条与分量关键帧） | 真实 Manny Mixamo 验证 Walk In Place 轨道和片段权重。烘焙、精修和匹配的完整 UI 流程待测。 |
-| 关键帧及曲线 | 支持 | 支持（分量曲线、多键事务、动作分叉、跨重开历史） | `timelineKeys` 分页查询姿势与变换轨。`editTimelineKeys` 按秒批量移动、复制、删除和调整曲线。 支持 `setActionKeyframe/moveActionKeyframe/deleteActionKeyframe/setActionCurve/editActionKeys`、定时姿势键与路径键 | `domainAnimation.ts`、`domainSequence.ts`、`sharedAgentActions.ts` | `p41ActionHistory.test.ts`、`sharedCameraAgent.test.ts`、`stage-real-rig.integration.test.ts`、`p41-capabilities.mts`  `p41-capabilities.mts` 实测姿势轨和旋转分量的批量操作、冲突回滚、用户撤销重做与重开。 | 单次原生键操作限定一个模型的一条轨道。时间轴拖拽和手势未逐一录制。 |
+| 关键帧及曲线 | 支持 | 支持（分量曲线、多键事务、动作分叉、跨重开历史） | `timelineKeys` 分页查询姿势与变换轨。`editTimelineKeys` 按秒批量移动、复制、删除和调整曲线。 支持 `setActionKeyframe/moveActionKeyframe/deleteActionKeyframe/setActionCurve/editActionKeys`、定时姿势键与路径键 | `domainAnimation.ts`、`domainSequence.ts`、`sharedAgentActions.ts` | `p41ActionHistory.test.ts`、`sharedCameraAgent.test.ts`、`stage-real-rig.integration.test.ts`、`p41-capabilities.mts`  `p41-capabilities.mts` 实测姿势轨和旋转分量的批量操作、冲突回滚、用户撤销重做与重开。 | 单次原生键操作限定一个模型的一条轨道。`p41-gestures.mts` 覆盖单键拖动及 Shift 框选双键平移。曲线切线和跨轨道拖动待测。 |
 | 撤销、重做和冲突恢复 | 支持（含路径片段与 `path_orientation` 跨重开可逆历史） | 支持（含混合拓扑拆分、分片事务、双用户快捷键收敛） | Agent 通过独立身份提交，Studio 指定 `history: "issuer"` 后用户可撤销和重做受委托事务。 | `authority.ts`、`domainPathClip.ts`、`manager.ts`、`stage-runtime/index.ts` | `authority.test.ts`、`p41BatchGeometry.test.ts`、`stage-batch-transactions.test.ts`、`sharedPathClip.test.ts`、`p41-capabilities.mts` | 受委托代理不能直接撤销用户历史。恢复时检查资源依赖与修订。 |
 | Agent 命令及 Scene Pipe | 支持（单步失败保留已完成步骤） | 支持（`validatePipe` 无副作用；`executePipe` 一次权威事务；播放/导出提交后执行） | `cameraPipePlan` 负责预检与执行计划，支持复制、父级、属性、贴图。无效后序命令使整笔持久化编辑失败。 | `sharedCameraAgent.ts`、`sharedAgentActions.ts`、`domainPipe.ts`、`camera-agent.ts` | `sharedCameraAgent.test.ts`、`cameraAgent.test.ts`、`p41-capabilities.mts`（65 条 Agent Pipe 单修订）、协议 4 浏览器回归 | 旧协议 3 本地执行器保留已完成步骤。协议 4 的视图与导出副作用在持久化提交后执行。 |
 | Web、桌面端及后台 Agent 入口 | 支持（Web 单机 Agent） | 支持（Web 与桌面共享 Agent，经 IPC/进程边界） | 支持独立 Agent Service 无头相机；`headless-camera.test.ts` 条件实跑 1 项通过 | `cameraAgent.ts`、`apps/desktop/src/camera-agent`、`apps/agent-service`、`packages/script-core/src/camera-agent.ts` | Web 全量 2104 项、桌面 204 项+1 跳过、Agent 服务 29 项+1 跳过与无头相机 1 项、Agent Runtime 119 项、Script Core 437 项 | 独立真实模型对话服务与打包桌面安装包的真实操作系统验收未执行 |
@@ -143,7 +156,7 @@ Agent / Pipe ─┘             │
 - 新增 `apps/web/e2e/p41-consistency.mts`：真实临时服务端、临时数据库与两个独立 Chromium 上下文，覆盖单人编辑持久化、协议 4 双用户协作撤销重做、Agent Pipe 创建对象、自定义 Geometry Pipe 与混合拓扑拆分、8,393,291 字节 GLB 分片上传与双方可见、1000 条编辑分片事务提交及刷新收敛。
 - 修改 `apps/agent-service/test/headless-camera.test.ts` 的可执行路径环境变量读取，并显式设置 `DREAMLOOM_TEST_WEB_DIST=1` 与 Chromium 路径实跑通过 1 项。
 
-## 测试与验证摘要
+## studio.5 及此前测试摘要
 
 完整命令、失败修复和性能数据见 [验收报告](p4-1-acceptance-report.md)。全量测试后修改的功能执行增量回归。
 
@@ -156,7 +169,7 @@ Agent / Pipe ─┘             │
 
 ## 兼容性、部署与回滚
 
-- SDK 制品：`vendor/dreamerbird/dreamerbird-workbench-2.10.0-rc.1-studio.5.tgz` 大小 45,188,248 字节，SHA-256 `cc16301daf7bf3b2e7204bbf6a33c25999be62d830b709026d0825943bfc1276`，SHA-512 base64 `oE8NzqgFvOKcOZqudfzAfMtHz+zOfwAsDup7nE1JzF9MNl/Sum3gD1SeSbQFSbcvn6+CCEeRzEqe0AzcCrZQyA==`。包内 `dist/collaboration.mjs` SHA-256 `2a33985262ca2756f8ff6919d34385273f7d8d9776e8b6d3401d61625cf38b22`，`dist/scene/modeling/kernel.wasm` SHA-256 `fc022e10fd895f3308e63cdd8e1bb61162e626d56b36d82e4c756764f8b2bd11`，`dist/scene/modeling/modeling.worker.js` SHA-256 `d67e4e0fdb1c89b349b186ae73ab3ac6ba8e0c55c44340231331e03591e7960e`；`pnpm-lock.yaml` 使用同一 SHA-512 完整性值。隔离目录离线安装需显式声明匹配的 peer 依赖版本（`react 19.2.8`、`react-dom 19.2.8`、`three 0.187.0`、`@react-three/fiber 9.8.2`、`@types/react 19.2.18`、`@types/react-dom 19.2.4`）并使用已填充的 pnpm store，空 store 需先联网填充一次依赖；本轮在该条件下安装成功且安装后文件哈希与归档一致。
+- SDK 制品：`vendor/dreamerbird/dreamerbird-workbench-2.10.0-rc.1-studio.6.1.tgz` 大小 45,409,197 字节，SHA-256 `bfd34f01439103b01e673691479f5611a5bdc2d45c8b42c9caf59f6afec2202f`，SHA-512 base64 `It0nNnFMMamxhBieGVBT0/gmOyOJB+cyJtYW4hca1Mt0JTT964GTxakM8s54ZpU0xmZdh4Rboo4DQIBpUECZNw==`。包内 `dist/collaboration.mjs` SHA-256 `dd13f1b0fd615b8fc0fa32c1d77cb441e694a5c2d68dd04188d3ef357ead4e09`，`dist/scene/modeling/kernel.wasm` SHA-256 `fc022e10fd895f3308e63cdd8e1bb61162e626d56b36d82e4c756764f8b2bd11`，`dist/scene/modeling/modeling.worker.js` SHA-256 `d67e4e0fdb1c89b349b186ae73ab3ac6ba8e0c55c44340231331e03591e7960e`；`pnpm-lock.yaml` 使用同一 SHA-512 完整性值。隔离目录离线安装需显式声明匹配的 peer 依赖版本（`react 19.2.8`、`react-dom 19.2.8`、`three 0.187.0`、`@react-three/fiber 9.8.2`、`@types/react 19.2.18`、`@types/react-dom 19.2.4`）并使用已填充的 pnpm store，空 store 需先联网填充一次依赖；本轮在该条件下安装成功且安装后文件哈希与归档一致。
 - 协议兼容：协议 3 场景保持旧版快照与协作开关路由，已通过 `stage-sharing.mts` 回归；协议 4 场景启用权威服务端、租约与修订号，已通过 `stage-protocol4.mts`、`p41-consistency.mts` 与 `p41-capabilities.mts`。激活后旧 PATCH、PUT、moves、协作切换均被拒绝，素材库中引用协议 4 场景的条目禁止 PUT 覆盖并返回 409 `ASSET_IN_USE`，封面写入带 `canWrite` 角色条件，旧版补丁文件不再由 pnpm 应用。
 - 数据库迁移：协议 3 使用 `0056_stage_collaboration`，协议 4 使用 `0057_stage_authority`、`0058_stage_authority_archive`、`0059_stage_archived_versions`，全部为增量迁移；已应用迁移文件不改写。
 - WASM 与 Worker：协议 4 需要 ABI 25 的 `kernel.wasm` 与 Worker 协议 26 配套。服务端优先读取 `DREAMLOOM_STAGE_KERNEL_PATH`，未设置时解析 `@dreamerbird/workbench/collaboration/kernel.wasm`；桌面端使用 `server-resources/stage-kernel.wasm`。部署时同步替换 Web 构建产物 `apps/web/dist/assets/kernel-*.wasm`、服务端依赖和桌面资源，避免混用旧 ABI。
@@ -170,6 +183,6 @@ Agent / Pipe ─┘             │
 - 同一脚本未显式指定名称时，本地与协议 4 可能生成不同对象名。消费方应读取回执绑定。动态骨骼、动画绑定和不可逆世界变换下的重挂受领域校验限制。
 - 文件选择与转换由宿主完成。Agent 用授权摘要导入模型，无本地任意路径读取接口。如果宿主未提供目录信息，同名资源无法区分，导入会拒绝歧义项。浏览器验证了同标签页刷新、重选、补传，未做公网长时间丢包压测。
 - 环境为固定 RoomEnvironment。灯光支持内置 Key Light 与宿主注册属性。运动烘焙和匹配需要已有可采样轨道。
-- 真实浏览器覆盖关键工作流。路径点鼠标拖动、骨骼操控器、时间轴全部手势及烘焙、精修、匹配的组合尚未逐项从同一基线重放。
+- 真实浏览器已对照 Manny Mixamo 骨骼操控、路径点拖动、单键与双键平移。其他骨架逐一拖动、路径切线、曲线手柄、跨轨道选择和烘焙、精修、匹配的组合仍待按同一基线重放。
 - 已验收 macOS 本地构建的 Electron、后台 Chromium 和 MCP 工具。真实大模型对话、签名安装包及 Windows、Linux 的平台验收未执行。
 - 任意合法 Geometry recipe 的最坏运行时间上界未以断言固定；当前通过受控语法、8192 字符、32 条语句、64 个组合 token、事务预算与 1000 条编辑 5 秒内测试限制资源使用。
