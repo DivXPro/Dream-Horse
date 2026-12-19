@@ -1,10 +1,11 @@
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { createHash } from 'node:crypto'
-import { and, asc, eq, notExists, or } from 'drizzle-orm'
+import { and, asc, eq, exists, notExists, or } from 'drizzle-orm'
 import { createId } from '@dreamloom/script-core'
 import type { StageBlobRef, StageLibraryEntry } from '@dreamloom/script-core'
 import {
   localPreferences,
+  scene3dAuthorities,
   scene3dBlobRefs,
   scene3dBlobs,
   scene3dLibraryEntries,
@@ -348,6 +349,18 @@ export function stageLibraryRoutes(app: FastifyInstance, { registry }: { registr
     if (existing?.cloneGroupId?.startsWith('stagepack_')) {
       return conflict(reply, 'STAGE_PACK_ENTRY_READONLY', 'installed stage pack entries are read-only')
     }
+    await reconcileStageReferenceCaches(db, true)
+    const referenced = await db
+      .select({ sceneId: scene3dSceneLibraryEntries.sceneId })
+      .from(scene3dSceneLibraryEntries)
+      .where(and(
+        eq(scene3dSceneLibraryEntries.entryId, entryId),
+        exists(db.select({ sceneId: scene3dAuthorities.sceneId }).from(scene3dAuthorities)
+          .where(eq(scene3dAuthorities.sceneId, scene3dSceneLibraryEntries.sceneId))),
+      ))
+    if (referenced.length) {
+      return conflict(reply, 'ASSET_IN_USE', 'library entry is still referenced by a scene')
+    }
 
     const uniqueBlobIds = [...new Set(parsed.blobRefs.map((ref) => ref.blobId))]
     const visibleBlobIds = await listVisibleStageBlobIds(db, dramaId, true)
@@ -385,7 +398,7 @@ export function stageLibraryRoutes(app: FastifyInstance, { registry }: { registr
           createdAt: now,
         })))
       }
-      await db.insert(scene3dLibraryEntries).values({
+      const written = await db.insert(scene3dLibraryEntries).values({
         id: entryId,
         dramaId,
         userId: LOCAL_USER_ID,
@@ -407,7 +420,17 @@ export function stageLibraryRoutes(app: FastifyInstance, { registry }: { registr
           referenceOperationId: operationId,
           updatedAt: now,
         },
-      })
+        setWhere: notExists(db.select().from(scene3dSceneLibraryEntries).where(and(
+          eq(scene3dSceneLibraryEntries.entryId, entryId),
+          exists(db.select({ sceneId: scene3dAuthorities.sceneId }).from(scene3dAuthorities)
+            .where(eq(scene3dAuthorities.sceneId, scene3dSceneLibraryEntries.sceneId))),
+        ))),
+      }).returning({ id: scene3dLibraryEntries.id })
+      if (!written[0]) {
+        const error = new Error('library entry is still referenced by a scene')
+        Object.assign(error, { code: 'ASSET_IN_USE' })
+        throw error
+      }
     } catch (error) {
       await db.delete(scene3dBlobRefs).where(and(
         eq(scene3dBlobRefs.ownerType, 'library_entry'),
@@ -415,6 +438,9 @@ export function stageLibraryRoutes(app: FastifyInstance, { registry }: { registr
         eq(scene3dBlobRefs.operationId, operationId),
       ))
       await db.delete(scene3dWriteOperations).where(eq(scene3dWriteOperations.id, operationId))
+      if ((error as { code?: string }).code === 'ASSET_IN_USE') {
+        return conflict(reply, 'ASSET_IN_USE', 'library entry is still referenced by a scene')
+      }
       throw error
     }
     await db.update(scene3dWriteOperations).set({ state: 'committed' }).where(

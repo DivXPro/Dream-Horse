@@ -1,5 +1,7 @@
+import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { once } from 'node:events'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -262,5 +264,154 @@ test('resumes a persisted upload manifest after a server restart', async () => {
     expect(done.json().blobId).toBe(sha256(data))
   } finally {
     await reopened.close()
+  }
+})
+
+async function startResumeServer(
+  workDir: string,
+  dbPath: string,
+  assets: string,
+  clockOffsetMs: number,
+) {
+  const entry = join(workDir, 'resume-server.mjs')
+  writeFileSync(entry, `
+import { buildServer } from ${JSON.stringify(new URL('../src/server.ts', import.meta.url).href)}
+import { createLocalObjectStorage } from ${JSON.stringify(new URL('../src/storage/local.ts', import.meta.url).href)}
+
+const offset = Number(process.env.DREAMLOOM_RESUME_CLOCK_OFFSET_MS ?? '0')
+const realNow = Date.now.bind(Date)
+Date.now = () => realNow() + offset
+const app = await buildServer({
+  dbPath: ${JSON.stringify(dbPath)},
+  assetStorage: createLocalObjectStorage(${JSON.stringify(assets)}),
+})
+const origin = await app.listen({ host: '127.0.0.1', port: 0 })
+process.stdout.write('READY ' + origin + '\\n')
+const stop = async () => {
+  await app.close()
+  process.exit(0)
+}
+process.on('SIGTERM', () => void stop())
+process.on('SIGINT', () => void stop())
+`)
+  const child = spawn(process.execPath, ['--import', 'tsx', entry], {
+    cwd: process.cwd(),
+    env: { ...process.env, DREAMLOOM_RESUME_CLOCK_OFFSET_MS: String(clockOffsetMs) },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  return new Promise<{ child: ChildProcess; origin: string }>((resolve, reject) => {
+    let stdout = ''
+    let stderr = ''
+    const timer = setTimeout(() => {
+      child.kill('SIGTERM')
+      reject(new Error(`resume server did not start: ${stderr}`))
+    }, 30_000)
+    child.stdout!.on('data', (chunk: Buffer) => {
+      stdout += chunk.toString()
+      const match = /^READY (http:\/\/\S+)$/m.exec(stdout)
+      if (!match) return
+      clearTimeout(timer)
+      resolve({ child, origin: match[1]! })
+    })
+    child.stderr!.on('data', (chunk: Buffer) => {
+      stderr += chunk.toString()
+    })
+    child.once('exit', (code) => {
+      clearTimeout(timer)
+      reject(new Error(`resume server exited with code ${code}: ${stderr}`))
+    })
+  })
+}
+
+async function stopResumeServer(child: ChildProcess) {
+  if (child.exitCode !== null || child.signalCode !== null) return
+  const exited = once(child, 'exit')
+  child.kill('SIGTERM')
+  await Promise.race([
+    exited,
+    new Promise<void>((resolve) => setTimeout(resolve, 5_000)),
+  ])
+  if (child.exitCode === null) child.kill('SIGKILL')
+}
+
+test('resumes an interrupted upload in a new process after a long idle period by sending only missing chunks', async () => {
+  const work = mkdtempSync(join(tmpdir(), 'dreamloom-blob-resume-'))
+  const dbPath = join(work, 'app.db')
+  const assets = join(work, 'assets')
+  const data = randomBytes(700 * 1024)
+  const chunkSize = 256 * 1024
+  const digest = sha256(data)
+  let first: FastifyInstance | undefined
+  let child: ChildProcess | undefined
+  try {
+    first = await buildServer({ dbPath, assetStorage: createLocalObjectStorage(assets) })
+    await registerTestDramas(first, ['w1'])
+    const origin = await first.listen({ host: '127.0.0.1', port: 0 })
+    const initialRoot = `${origin}/api/dramas/w1/stage-library`
+    const started = await fetch(`${initialRoot}/uploads`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        sizeBytes: data.byteLength,
+        sha256: digest,
+        mimeType: 'model/gltf-binary',
+        chunkSize,
+      }),
+    })
+    expect(started.status).toBe(201)
+    const { uploadId, chunkCount } = await started.json() as { uploadId: string; chunkCount: number }
+    expect(chunkCount).toBe(3)
+    const firstChunk = data.subarray(0, chunkSize)
+    const uploaded = await fetch(`${initialRoot}/uploads/${uploadId}/chunks/0`, {
+      method: 'PUT',
+      headers: {
+        'content-type': 'application/octet-stream',
+        'x-chunk-sha256': sha256(firstChunk),
+      },
+      body: firstChunk,
+    })
+    expect(uploaded.status).toBe(200)
+    await first.close()
+    first = undefined
+
+    const resumed = await startResumeServer(work, dbPath, assets, 45 * 60_000)
+    child = resumed.child
+    const root = `${resumed.origin}/api/dramas/w1/stage-library`
+    const status = await fetch(`${root}/uploads/${uploadId}`)
+    expect(status.status).toBe(200)
+    expect(await status.json()).toMatchObject({
+      uploadId,
+      completed: false,
+      chunkCount: 3,
+      chunkSize,
+      expiresAt: expect.any(Number),
+    })
+    const incomplete = await fetch(`${root}/uploads/${uploadId}/complete`, { method: 'POST' })
+    expect(incomplete.status).toBe(409)
+    expect(await incomplete.json()).toMatchObject({
+      error: { code: 'UPLOAD_INCOMPLETE', missing: [1, 2] },
+    })
+    for (let index = 1; index < 3; index++) {
+      const chunk = data.subarray(index * chunkSize, Math.min(data.byteLength, (index + 1) * chunkSize))
+      const response = await fetch(`${root}/uploads/${uploadId}/chunks/${index}`, {
+        method: 'PUT',
+        headers: {
+          'content-type': 'application/octet-stream',
+          'x-chunk-sha256': sha256(chunk),
+        },
+        body: chunk,
+      })
+      expect(response.status).toBe(200)
+    }
+    const completed = await fetch(`${root}/uploads/${uploadId}/complete`, { method: 'POST' })
+    expect(completed.status).toBe(200)
+    expect(await completed.json()).toEqual({ blobId: digest, completed: true })
+    const stored = await createLocalObjectStorage(assets).get(`stage/${digest}`)
+    expect(stored).not.toBeNull()
+    expect(sha256(stored!)).toBe(digest)
+  } finally {
+    if (first) await first.close().catch(() => {})
+    if (child) await stopResumeServer(child)
+    rmSync(work, { recursive: true, force: true })
   }
 })

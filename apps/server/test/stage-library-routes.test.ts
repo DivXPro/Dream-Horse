@@ -8,6 +8,7 @@ import type { FastifyInstance } from 'fastify'
 import type { StageBlobRef, StageLibraryEntry } from '@dreamloom/script-core'
 import { buildServer } from '../src/server.js'
 import {
+  scene3dAuthorities,
   scene3dBlobRefs,
   scene3dBlobs,
   scene3dLibraryEntries,
@@ -370,6 +371,34 @@ test('entry DELETE refuses to break a scene dependency', async () => {
     method: 'GET',
     url: `/api/dramas/w-scene/stage-library/entries/${entry.id}`,
   })).statusCode).toBe(200)
+})
+
+test('entry PUT refuses to overwrite a library entry referenced by a protocol 4 scene', async () => {
+  const entry = libraryEntry('entry-scene-put-dependency')
+  expect((await putEntry('w-scene', entry)).statusCode).toBe(204)
+  const scene = await createScene('w-scene', 'Library put dependency')
+  const saved = await app.inject({
+    method: 'PUT',
+    url: `/api/dramas/w-scene/scenes3d/${scene.id}`,
+    payload: { name: scene.name, state: { placement: entry.id }, expectedRevision: 1 },
+  })
+  expect(saved.statusCode).toBe(200)
+  await app.db.insert(scene3dAuthorities).values({
+    sceneId: scene.id, dramaId: 'w-scene', userId: 'tester',
+    backupJson: {} as never, createdAt: Date.now(),
+  })
+
+  const overwritten = await putEntry('w-scene', { ...entry, name: 'Changed' })
+  expect(overwritten.statusCode).toBe(409)
+  expect(overwritten.json().error.code).toBe('ASSET_IN_USE')
+  const read = await app.inject({
+    method: 'GET',
+    url: `/api/dramas/w-scene/stage-library/entries/${entry.id}`,
+  })
+  expect(read.json().entry).toEqual(entry)
+  expect(await app.db.select().from(scene3dWriteOperations).where(
+    eq(scene3dWriteOperations.ownerId, entry.id),
+  )).toHaveLength(1)
 })
 
 test('stage routes do not use SQLite-only query terminators', () => {

@@ -120,6 +120,15 @@ function sceneToDocument(row: SceneRow): StageSceneDocument {
   }
 }
 
+function sceneResponse(row: SceneRow, legacy: boolean, canEdit: boolean) {
+  return {
+    scene: sceneToDocument(row),
+    protocol: legacy ? 3 : 4,
+    collaboration: row.collaboration,
+    canEdit,
+  }
+}
+
 function parseName(body: unknown): string | null {
   if (typeof body !== 'object' || body === null || !('name' in body)) return null
   const { name } = body as { name: unknown }
@@ -257,14 +266,14 @@ export function stageRoutes(app: FastifyInstance, options: {
         ? conflict(reply, 'REVISION_CONFLICT', 'source scene was modified elsewhere')
         : notFound(reply, 'scene not found')
     }
-    return reply.code(201).send({ scene: sceneToDocument(copy) })
+    return reply.code(201).send(sceneResponse(copy, true, requireTenant(request).role !== 'viewer'))
   })
 
   app.post('/api/dramas/:dramaId/scenes3d/:sceneId/publish', async (request, reply) => {
     const { dramaId, sceneId } = request.params as { dramaId: string; sceneId: string }
     const result = await publishStageScene(db, dramaId, sceneId)
     if (!result.ok) return publishingError(reply, result)
-    return reply.code(201).send({ scene: sceneToDocument(result.value) })
+    return reply.code(201).send(sceneResponse(result.value, true, false))
   })
 
   app.post('/api/dramas/:dramaId/scenes3d/import', async (request, reply) => {
@@ -278,7 +287,7 @@ export function stageRoutes(app: FastifyInstance, options: {
     }
     const result = await importStageScene(db, dramaId, sourceSceneId)
     if (!result.ok) return publishingError(reply, result)
-    return reply.code(201).send({ scene: sceneToDocument(result.value) })
+    return reply.code(201).send(sceneResponse(result.value, true, requireTenant(request).role !== 'viewer'))
   })
 
   app.get(cameraScenesRoute, async (request) => {
@@ -315,7 +324,8 @@ export function stageRoutes(app: FastifyInstance, options: {
   })
 
   app.put(`${scenePath}/cover`, { bodyLimit: 270 * 1024 }, async (request, reply) => {
-    const { dramaId, sceneId } = request.params as { dramaId: string; sceneId: string }
+    const { dramaId, userId } = requireTenant(request)
+    const { sceneId } = request.params as { sceneId: string }
     const parsed = coverSchema.safeParse(request.body)
     if (!parsed.success) return badRequest(reply, 'invalid scene cover')
     const { expectedRevision, previousLock, locked, jpeg } = parsed.data
@@ -330,6 +340,7 @@ export function stageRoutes(app: FastifyInstance, options: {
     const [saved] = await db.update(scene3dScenes).set({ coverVersion, coverLocked: locked, coverJpeg: jpeg })
       .where(and(
         sceneScope(dramaId, sceneId),
+        canWrite(dramaId, userId),
         eq(scene3dScenes.revision, expectedRevision),
         eq(scene3dScenes.coverLocked, previousLock !== null),
         previousLock === null ? undefined : eq(scene3dScenes.coverVersion, previousLock),
@@ -367,7 +378,7 @@ export function stageRoutes(app: FastifyInstance, options: {
       .returning()
     const scene = rows[0]
     if (!scene) throw new Error('scene insert returned no row')
-    return reply.code(201).send({ scene: sceneToDocument(scene) })
+    return reply.code(201).send(sceneResponse(scene, true, requireTenant(request).role !== 'viewer'))
   })
 
   async function readRevision(dramaId: string, sceneId: string) {
@@ -390,7 +401,7 @@ export function stageRoutes(app: FastifyInstance, options: {
       .from(scene3dScenes).where(sceneScope(dramaId, sceneId))
     if (!row) return notFound(reply, 'scene not found')
     reply.header('ETag', sceneETag(row.revision)).header('Cache-Control', 'no-store')
-    return { scene: sceneToDocument(row), protocol: row.legacy ? 3 : 4, collaboration: row.collaboration, canEdit: requireTenant(request).role !== 'viewer' }
+    return sceneResponse(row, Boolean(row.legacy), requireTenant(request).role !== 'viewer')
   })
 
   function acknowledge(reply: FastifyReply, revision: number) {
@@ -744,7 +755,7 @@ export function stageRoutes(app: FastifyInstance, options: {
     await reapStageBlobs(db, app.storage, previousRefs.map((ref) => ref.blobId))
     if (receipt) return patchSaved(updated.revision)
     reply.header('ETag', sceneETag(updated.revision))
-    return { scene: sceneToDocument({ ...scene, ...updated }) }
+    return sceneResponse({ ...scene, ...updated }, true, requireTenant(request).role !== 'viewer')
   }
 
   app.put(scenePath, saveScene)

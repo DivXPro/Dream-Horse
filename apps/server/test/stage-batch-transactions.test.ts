@@ -196,6 +196,31 @@ async function remoteClient(sessionId: string) {
   })
 }
 
+async function issueDelegation(body: Record<string, unknown> = {}) {
+  const issued = await app.inject({
+    method: 'POST',
+    url: `${url}/delegations`,
+    payload: {
+      operations: ['position'],
+      resources: ['*'],
+      maxEdits: 256,
+      ttlMs: 60_000,
+      ...body,
+    },
+  })
+  expect(issued.statusCode, issued.body).toBe(200)
+  return issued.json<{ sessionId: string; expires: number }>()
+}
+
+async function acquireLease(sessionId: string, request: SharedRequest) {
+  const response = await protocol(sessionId, request)
+  expect(response.statusCode, response.body).toBe(200)
+  const result = response.json<SharedResult>()
+  expect(result.ok).toBe(true)
+  if (!result.ok || !result.lease) throw new Error('missing lease')
+  return result.lease
+}
+
 test.each([65, 256, 1000])(
   'stages %i edits over chunked HTTP as one atomic revision with undo and redo',
   async (count) => {
@@ -575,5 +600,195 @@ test('enforces delegated operation scope, resource scope, edit budget and revoca
     await revokedRemote.close()
   }
   expect(await boxPosition()).toEqual([65, 0, 0])
+  expect(await sceneRevision()).toBe(4)
+})
+
+test('delegated agent session stages 256 edits as one atomic revision with undo and redo', async () => {
+  const { sessionId } = await issueDelegation()
+  const remote = await remoteClient(sessionId)
+  try {
+    expect(await remote.join()).toMatchObject({ ok: true })
+    const submitted = await remote.client.submit(moveEdits(256), 0)
+    expect(submitted.ok).toBe(true)
+    if (!submitted.ok) throw new Error(submitted.code)
+    expect(submitted.receipt).toMatchObject({
+      revision: 1,
+      result: 'COMMITTED',
+      actor: { type: 'agent' },
+      from: LOCAL_USER_ID,
+    })
+    expect(submitted.receipt?.operations).toHaveLength(256)
+    expect(await boxPosition()).toEqual([256, 0, 0])
+    expect(await sceneRevision()).toBe(4)
+
+    const undone = await remote.client.undo()
+    expect(undone.ok).toBe(true)
+    if (!undone.ok) throw new Error(undone.code)
+    expect(undone.receipt).toMatchObject({
+      revision: 2,
+      result: 'COMMITTED',
+      actor: { type: 'agent' },
+      from: LOCAL_USER_ID,
+    })
+    expect(await boxPosition()).toEqual([0, 0, 0])
+    expect(await sceneRevision()).toBe(5)
+
+    const redone = await remote.client.redo()
+    expect(redone.ok).toBe(true)
+    if (!redone.ok) throw new Error(redone.code)
+    expect(redone.receipt).toMatchObject({
+      revision: 3,
+      result: 'COMMITTED',
+      actor: { type: 'agent' },
+      from: LOCAL_USER_ID,
+    })
+    expect(await boxPosition()).toEqual([256, 0, 0])
+    expect(await sceneRevision()).toBe(6)
+  } finally {
+    await remote.close()
+  }
+  await app.close()
+  app = await openServer()
+  const resumed = await openSession()
+  const snapshot = (await protocol(resumed, { kind: 'snapshot' })).json<SharedResult>()
+  expect(snapshot.ok && snapshot.snapshot?.revision).toBe(3)
+  expect(sharedTargets(snapshot.ok && snapshot.snapshot?.state).find(target => target.uid === 'box')?.position)
+    .toEqual([256, 0, 0])
+})
+
+test('delegated staged transaction keeps ownership, commits atomically and replays receipts idempotently', async () => {
+  const { sessionId } = await issueDelegation()
+  const other = await issueDelegation()
+  const edits = moveEdits(256)
+  const id = 'agent-staged-256'
+  expect((await beginStage(sessionId, {
+    id,
+    totalEdits: edits.length,
+    totalChunks: 2,
+    digest: digestOf(edits),
+  })).statusCode).toBe(200)
+  const first = edits.slice(0, 128)
+  const second = edits.slice(128)
+  expect((await sendChunk(sessionId, id, 0, {
+    digest: digestOf(first),
+    edits: first,
+  })).statusCode).toBe(200)
+  expect((await stageApi(other.sessionId, id).status()).statusCode).toBe(404)
+  expect((await sendChunk(other.sessionId, id, 1, {
+    digest: digestOf(second),
+    edits: second,
+  })).statusCode).toBe(404)
+  expect((await sendChunk(sessionId, id, 1, {
+    digest: digestOf(second),
+    edits: second,
+  })).statusCode).toBe(200)
+
+  const staged = await stageApi(sessionId, id).status()
+  expect(staged.statusCode, staged.body).toBe(200)
+  expect(staged.json()).toMatchObject({
+    totalEdits: 256,
+    totalChunks: 2,
+    received: [0, 1],
+    ready: true,
+  })
+  const acquired = (await stagedProtocol(sessionId, {
+    kind: 'acquire',
+    base: 0,
+    incarnation,
+    intent: { kind: 'edit', edits: [] },
+  }, id)).json<SharedResult>()
+  expect(acquired.ok).toBe(true)
+  if (!acquired.ok || !acquired.lease) throw new Error('missing delegated lease')
+
+  const commit: SharedRequest = {
+    kind: 'commit',
+    id: acquired.lease.id,
+    fence: acquired.lease.fence,
+    requestId: 'agent-delegated-staged-256',
+  }
+  const committed = await protocol(sessionId, commit)
+  expect(committed.statusCode, committed.body).toBe(200)
+  const receipt = committed.json<SharedResult>()
+  expect(receipt.ok).toBe(true)
+  if (!receipt.ok) throw new Error(receipt.code)
+  expect(receipt.receipt).toMatchObject({
+    revision: 1,
+    result: 'COMMITTED',
+    actor: { type: 'agent' },
+    from: LOCAL_USER_ID,
+  })
+  expect(receipt.receipt?.operations).toHaveLength(256)
+  expect(await boxPosition()).toEqual([256, 0, 0])
+  expect(await sceneRevision()).toBe(4)
+
+  const replayed = await protocol(sessionId, commit)
+  expect(replayed.statusCode, replayed.body).toBe(200)
+  expect(replayed.json()).toEqual(committed.json())
+  expect((await protocol(sessionId, {
+    kind: 'receipt',
+    requestId: commit.requestId,
+  })).json()).toEqual(committed.json())
+  expect(await boxPosition()).toEqual([256, 0, 0])
+  expect(await sceneRevision()).toBe(4)
+})
+
+test('delegated commits reject leases from other sessions, wrong fences and out-of-scope batch edits', async () => {
+  const owner = await issueDelegation()
+  const intruder = await issueDelegation()
+  const lease = await acquireLease(owner.sessionId, {
+    kind: 'acquire',
+    base: 0,
+    incarnation,
+    intent: { kind: 'edit', edits: [{ uid: 'box', source: 'target | position(1, 0, 0)' }] },
+  })
+  const hijack: SharedRequest = {
+    kind: 'commit',
+    id: lease.id,
+    fence: lease.fence,
+    requestId: 'agent-hijack',
+  }
+  expect((await protocol(intruder.sessionId, hijack)).json()).toMatchObject({ ok: false, code: 'DENIED' })
+  const wrongFence = await protocol(owner.sessionId, {
+    kind: 'commit',
+    id: lease.id,
+    fence: lease.fence + 1000,
+    requestId: 'agent-wrong-fence',
+  })
+  expect(wrongFence.statusCode, wrongFence.body).toBe(200)
+  expect(wrongFence.json()).toMatchObject({ ok: false, code: 'EXPIRED' })
+  expect(await boxPosition()).toEqual([0, 0, 0])
+  expect(await sceneRevision()).toBe(3)
+
+  const committed = await protocol(owner.sessionId, {
+    kind: 'commit',
+    id: lease.id,
+    fence: lease.fence,
+    requestId: 'agent-lease-owner',
+  })
+  expect(committed.statusCode, committed.body).toBe(200)
+  expect(committed.json<SharedResult>()).toMatchObject({
+    ok: true,
+    receipt: { revision: 1, actor: { type: 'agent' }, from: LOCAL_USER_ID },
+  })
+  expect(await boxPosition()).toEqual([1, 0, 0])
+  expect(await sceneRevision()).toBe(4)
+
+  const denied = async (sessionId: string, edits: number, base = 1) => {
+    const response = await protocol(sessionId, {
+      kind: 'acquire',
+      base,
+      incarnation,
+      intent: { kind: 'edit', edits: moveEdits(edits) },
+    })
+    expect(response.statusCode, response.body).toBe(200)
+    expect(response.json()).toMatchObject({ ok: false, code: 'DENIED' })
+  }
+  const wrongOperation = await issueDelegation({ operations: ['rotate'] })
+  await denied(wrongOperation.sessionId, 256)
+  const wrongResource = await issueDelegation({ resources: ['other'] })
+  await denied(wrongResource.sessionId, 100)
+  const narrowBudget = await issueDelegation({ maxEdits: 128 })
+  await denied(narrowBudget.sessionId, 256)
+  expect(await boxPosition()).toEqual([1, 0, 0])
   expect(await sceneRevision()).toBe(4)
 })

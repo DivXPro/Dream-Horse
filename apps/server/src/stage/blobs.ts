@@ -4,6 +4,7 @@ import type { SQLWrapper } from 'drizzle-orm'
 import { collectStageLibraryReferences, createId } from '@dreamloom/script-core'
 import type { Db } from '../db/index.js'
 import {
+  scene3dAuthorities,
   scene3dAuthorityArchives as archives,
   scene3dBlobGrants,
   scene3dBlobRefs,
@@ -214,6 +215,9 @@ async function recoverLegacyAuthority(db: StageDb) {
     )),
     db.select().from(scene3dScenes).where(and(
       eq(scene3dScenes.referenceOperationId, ''),
+      notExists(db.select().from(scene3dAuthorities).where(
+        eq(scene3dAuthorities.sceneId, scene3dScenes.id),
+      )),
       stageCloneVisible(db, scene3dScenes.cloneGroupId),
     )),
   ])
