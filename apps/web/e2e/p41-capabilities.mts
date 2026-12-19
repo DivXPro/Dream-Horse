@@ -104,6 +104,8 @@ try {
   const outline = (page: Page) => page.getByRole('region', { name: '场景对象', exact: true })
   const sceneObject = (page: Page, name: string) =>
     outline(page).getByRole('listitem').filter({ hasText: new RegExp(`^${name}$`) })
+  const selectObject = (page: Page, name: string) =>
+    sceneObject(page, name).getByText(name, { exact: true }).click()
   const xField = (page: Page) => page.getByRole('textbox', { name: '位置 X', exact: true })
   const read = async () => (await app!.inject({ method: 'GET', url: path })).json()
   const sceneState = async () => (await read()).scene.state
@@ -127,7 +129,7 @@ try {
   async function convergeX(key: string, expected: number, pages: Page[]) {
     await expect.poll(() => xOf(key), { timeout: 30_000 }).toBe(expected)
     for (const page of pages) {
-      await sceneObject(page, key).click()
+      await selectObject(page, key)
       await expect(xField(page)).toHaveValue(String(expected), { timeout: 30_000 })
     }
   }
@@ -136,7 +138,7 @@ try {
     await expect(sceneObject(page, 'Box')).toBeVisible({ timeout: 20_000 })
   }
   async function move(page: Page, key: string, x: number) {
-    await sceneObject(page, key).click()
+    await selectObject(page, key)
     const input = xField(page)
     await input.click()
     await input.press('ControlOrMeta+A')
@@ -213,7 +215,7 @@ try {
 
   await move(bob, 'Box', 2)
   await convergeX('Box', 2, pages)
-  await sceneObject(bob, 'Box').click()
+  await selectObject(bob, 'Box')
   await bob.keyboard.press('ControlOrMeta+z')
   await convergeX('Box', 1, pages)
   await bob.keyboard.press('ControlOrMeta+Shift+z')
@@ -580,7 +582,8 @@ lamp | property("set", "intensity", -1)`
   for (const page of pages) {
     await page.reload({ waitUntil: 'domcontentloaded' })
     await ready(page)
-    await sceneObject(page, 'BoxCopy').click()
+    await selectObject(page, 'BoxCopy')
+    await expect(sceneObject(page, 'BoxCopy').getByRole('button', { name: '隐藏', exact: true })).toBeVisible()
     await expect(xField(page)).toHaveValue('2', { timeout: 30_000 })
   }
   expect(await xOf('Box')).toBe(2)
