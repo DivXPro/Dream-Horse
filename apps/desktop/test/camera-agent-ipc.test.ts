@@ -84,6 +84,35 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+describe('protocol 4 scene metadata', () => {
+  it('passes metadata to visible and background editors and rejects snapshot saves', async () => {
+    await invoke(cameraChannels.sceneClosed, { projectId: address.projectId })
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({
+      scene: { id: 'stage_1', dramaId: scope.dramaId, name: 'Studio', state: null, revision: 2 },
+      protocol: 4, collaboration: true, canEdit: false,
+    }))
+    expect(await invoke(cameraChannels.loadScene, address)).toMatchObject({
+      protocol: 4, collaboration: true, canEdit: false,
+    })
+    await invoke(cameraChannels.editorMounted, { projectId: address.projectId, revision: 2 })
+    const state = { sheetsById: {}, definitionVersion: '1', revisionHistory: [] }
+    const calls = vi.mocked(fetch).mock.calls.length
+    await expect(invoke(cameraChannels.saveScene, { projectId: address.projectId, state })).rejects.toThrow('Protocol 4')
+    expect(fetch).toHaveBeenCalledTimes(calls)
+    await invoke(cameraChannels.sceneClosed, { projectId: address.projectId })
+    const controller = new AbortController()
+    const pending = bindCameraAgentSession(win, scope, controller.signal)({ type: 'inspect' })
+    const rejected = expect(pending).rejects.toThrow()
+    await vi.waitFor(() => expect(makeBackground).toHaveBeenCalled())
+    expect(await invokeBackground(cameraChannels.loadBackgroundScene)).toMatchObject({
+      protocol: 4, collaboration: true, canEdit: false,
+    })
+    await expect(invokeBackground(cameraChannels.saveScene, { projectId: address.projectId, state })).rejects.toThrow('Protocol 4')
+    controller.abort()
+    await rejected
+  })
+})
+
 describe('Agent IPC for the active Camera Studio scene', () => {
   async function inspectBackground(lifetime: AbortController, mount = true) {
     const result = bindCameraAgentSession(win, scope, lifetime.signal)({ type: 'inspect' })

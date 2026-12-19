@@ -2153,6 +2153,10 @@ export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = 
       },
       modelImportIncomplete: 'Model import did not finish',
       share: {
+        startFull: 'Start full collaboration',
+        fullOnline: 'Full collaboration online',
+        fullOffline: 'Full collaboration offline',
+        members: 'Online members',
         start: 'Start collaboration (move static objects only)',
         stop: 'End collaboration for everyone',
         finish: 'Finish or discard your changes first',

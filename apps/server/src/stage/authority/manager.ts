@@ -149,12 +149,13 @@ export function createStageManager(db: Db, notify: (scene: SceneRow) => void) {
   }
   function open(scene: SceneRow, initial: AuthorityRecord, catalog: Catalog) {
     let previous = initial
+    const context = catalog.context
     let current: Write | undefined
     const authority = createAsyncSharedAuthority({
       scene: scene.id,
       state: initial.state,
       restore: initial,
-      domainContext: catalog.context,
+      domainContext: context,
       now: Date.now,
       ttl: 15000,
       async persist(record) {
@@ -189,6 +190,11 @@ export function createStageManager(db: Db, notify: (scene: SceneRow) => void) {
         current = job
         this.lastUsed = Date.now()
         try {
+          // Keep leases intact while resolving newly uploaded assets. Presence
+          // heartbeats and snapshot polls need no full library scan.
+          if (request.kind === 'preflight' || request.kind === 'acquire' || request.kind === 'commit') {
+            Object.assign(context, (await loadCatalog(db, job.scene)).context)
+          }
           const result = await authority.handle(actor, request)
           if (job.conflict) {
             active.delete(key(scene))
@@ -338,7 +344,7 @@ export function createStageManager(db: Db, notify: (scene: SceneRow) => void) {
         }
       }
       sessions.set(sessionId, { userId, scene: key(scene), incarnation, expires: Date.now() + sessionTtl })
-      return { sessionId, incarnation, revision, canEdit }
+      return { sessionId, incarnation, revision, hostRevision: scene.revision, canEdit }
     },
     protocol(
       scene: SceneRow,

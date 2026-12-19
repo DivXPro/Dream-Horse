@@ -136,3 +136,886 @@ index 5c582379..751fc788 100644
                  return;
              if (!live)
                  return markPoseDirty();
+diff --git a/dist/collaboration.mjs b/dist/collaboration.mjs
+--- a/dist/collaboration.mjs
++++ b/dist/collaboration.mjs
+@@ -2168,6 +2168,334 @@
+   return mesh;
+ }
+-
++
++// src/scene/actionEditor/keys.ts
++var import_UnitBezier = __toESM(require_UnitBezier());
++var defaultActionHandles = [0.42, 0, 0.58, 1];
++var ACTION_EDITOR_COMPONENTS = [
++  "position.x",
++  "position.y",
++  "position.z",
++  "quaternion.x",
++  "quaternion.y",
++  "quaternion.z",
++  "quaternion.w",
++  "scale.x",
++  "scale.y",
++  "scale.z"
++];
++function isActionEditorComponent(value) {
++  return ACTION_EDITOR_COMPONENTS.some((component) => component === value);
++}
++function validComponentCurve(value) {
++  return isRecord(value) && value.interpolation !== void 0 && (value.interpolation !== "bezier" || value.handles !== void 0) && validActionCurve(value.interpolation, value.handles);
++}
++function validComponents(kind2, curves2) {
++  return curves2 === void 0 || isRecord(curves2) && Object.entries(curves2).every(
++    ([component, curve]) => isActionEditorComponent(component) && (kind2 === "bone" || component.startsWith(kind2 + ".")) && validComponentCurve(curve)
++  );
++}
++function channelId(channel) {
++  return channel.kind === "bone" ? `bone:${channel.boneName}` : channel.kind;
++}
++function sameKeyTime(left, right) {
++  return Math.abs(left - right) <= 1e-6;
++}
++function isRecord(value) {
++  return typeof value === "object" && value !== null && !Array.isArray(value);
++}
++function isXYZ(value) {
++  return isRecord(value) && Number.isFinite(value.x) && Number.isFinite(value.y) && Number.isFinite(value.z);
++}
++function isQuaternion(value) {
++  if (!isRecord(value))
++    return false;
++  const { w } = value;
++  if (typeof w !== "number" || !Number.isFinite(w) || !isXYZ(value))
++    return false;
++  const length = Math.hypot(value.x, value.y, value.z, w);
++  return Number.isFinite(length) && length > 0;
++}
++function isBoneTransform(value) {
++  return isRecord(value) && isXYZ(value.position) && isQuaternion(value.quaternion) && isXYZ(value.scale);
++}
++function validActionCurve(interpolation, handles) {
++  if (interpolation !== "bezier")
++    return (interpolation === void 0 || interpolation === "hold" || interpolation === "linear") && handles === void 0;
++  return handles === void 0 || Array.isArray(handles) && handles.length === 4 && [0, 1, 2, 3].every(
++    (i) => Number.isFinite(handles[i]) && (i % 2 === 1 || handles[i] >= 0 && handles[i] <= 1)
++  );
++}
++function isActionEditorChannels(value, durationMs = Infinity) {
++  if (!Array.isArray(value) || !(durationMs >= 0))
++    return false;
++  const channelIds = /* @__PURE__ */ new Set();
++  for (const channel of value) {
++    if (!isRecord(channel) || !Array.isArray(channel.keys) || !channel.keys.length)
++      return false;
++    let id3;
++    let validValue;
++    switch (channel.kind) {
++      case "position":
++      case "scale":
++        id3 = channel.kind;
++        validValue = isXYZ;
++        break;
++      case "quaternion":
++        id3 = channel.kind;
++        validValue = isQuaternion;
++        break;
++      case "bone":
++        if (typeof channel.boneName !== "string" || !channel.boneName)
++          return false;
++        id3 = `bone:${channel.boneName}`;
++        validValue = isBoneTransform;
++        break;
++      default:
++        return false;
++    }
++    if (channelIds.has(id3))
++      return false;
++    channelIds.add(id3);
++    const keyIds = /* @__PURE__ */ new Set();
++    const times = [];
++    for (const key2 of channel.keys) {
++      if (!isRecord(key2) || typeof key2.id !== "string" || !key2.id || keyIds.has(key2.id) || typeof key2.timeMs !== "number" || !Number.isFinite(key2.timeMs) || key2.timeMs < 0 || key2.timeMs > durationMs || !validActionCurve(key2.interpolation, key2.handles) || !validComponents(channel.kind, key2.componentCurves) || !validValue(key2.value)) {
++        return false;
++      }
++      keyIds.add(key2.id);
++      times.push(key2.timeMs);
++    }
++    times.sort((left, right) => left - right);
++    if (times.some(
++      (time, index) => index > 0 && sameKeyTime(time, times[index - 1])
++    ))
++      return false;
++  }
++  return true;
++}
++function copyXYZ({ x, y, z }) {
++  return { x, y, z };
++}
++function copyQuaternion({
++  x,
++  y,
++  z,
++  w
++}) {
++  const length = Math.hypot(x, y, z, w);
++  return { x: x / length, y: y / length, z: z / length, w: w / length };
++}
++function copyBone({
++  position: position2,
++  quaternion: quaternion2,
++  scale
++}) {
++  return {
++    position: copyXYZ(position2),
++    quaternion: copyQuaternion(quaternion2),
++    scale: copyXYZ(scale)
++  };
++}
++var componentSolvers = /* @__PURE__ */ new WeakMap();
++function sampleComponent(curve, from, to, progress, fallback) {
++  if (!curve)
++    return fallback;
++  if (curve.interpolation === "hold")
++    return from;
++  if (curve.interpolation !== "bezier")
++    return from * (1 - progress) + to * progress;
++  const { handles } = curve;
++  let solver = componentSolvers.get(handles);
++  if (!solver) {
++    solver = new import_UnitBezier.default(handles[0], 1 / 3, handles[2], 2 / 3);
++    componentSolvers.set(handles, solver);
++  }
++  const t = solver.solveSimple(progress);
++  const u = 1 - t;
++  return u * u * u * from + 3 * u * u * t * (from + handles[1]) + 3 * u * t * t * (to + handles[3]) + t * t * t * to;
++}
++function lerpXYZ(left, right, weight, progress, curves2, kind2) {
++  const previous = 1 - weight;
++  const value = {
++    x: left.x * previous + right.x * weight,
++    y: left.y * previous + right.y * weight,
++    z: left.z * previous + right.z * weight
++  };
++  if (curves2) {
++    for (const axis of ["x", "y", "z"]) {
++      value[axis] = sampleComponent(
++        curves2[`${kind2}.${axis}`],
++        left[axis],
++        right[axis],
++        progress,
++        value[axis]
++      );
++    }
++  }
++  return value;
++}
++var startRotation = new Quaternion();
++var endRotation = new Quaternion();
++function slerpQuaternion(left, right, weight, progress, curves2) {
++  const from = copyQuaternion(left);
++  const to = copyQuaternion(right);
++  startRotation.set(from.x, from.y, from.z, from.w);
++  endRotation.set(to.x, to.y, to.z, to.w);
++  const result = copyQuaternion(startRotation.slerp(endRotation, weight));
++  if (!curves2)
++    return result;
++  const edited = { ...result };
++  for (const axis of ["x", "y", "z", "w"]) {
++    edited[axis] = sampleComponent(
++      curves2[`quaternion.${axis}`],
++      from[axis],
++      to[axis],
++      progress,
++      result[axis]
++    );
++  }
++  return isQuaternion(edited) ? copyQuaternion(edited) : result;
++}
++function interpolateBone(left, right, weight, progress, curves2) {
++  return {
++    position: lerpXYZ(
++      left.position,
++      right.position,
++      weight,
++      progress,
++      curves2,
++      "position"
++    ),
++    quaternion: slerpQuaternion(
++      left.quaternion,
++      right.quaternion,
++      weight,
++      progress,
++      curves2
++    ),
++    scale: lerpXYZ(left.scale, right.scale, weight, progress, curves2, "scale")
++  };
++}
++var keyIndexes = /* @__PURE__ */ new WeakMap();
++function getKeyIndex(keys) {
++  const cached = keyIndexes.get(keys);
++  if (cached)
++    return cached;
++  let orderedKeys = keys;
++  if (keys.some(
++    ({ timeMs }, index2) => Number.isNaN(timeMs) || index2 > 0 && timeMs <= keys[index2 - 1].timeMs
++  )) {
++    const sorted = keys.filter(({ timeMs }) => !Number.isNaN(timeMs)).sort((left, right) => left.timeMs - right.timeMs);
++    let count = 0;
++    for (const key2 of sorted) {
++      if (count === 0 || key2.timeMs !== sorted[count - 1].timeMs) {
++        sorted[count] = key2;
++        count++;
++      }
++    }
++    sorted.length = count;
++    orderedKeys = sorted;
++  }
++  const index = { keys: orderedKeys, rightIndex: 1 };
++  keyIndexes.set(keys, index);
++  return index;
++}
++function findRightKeyIndex(keys, timeMs, previous) {
++  const before2 = timeMs < keys[previous - 1].timeMs;
++  if (!before2 && timeMs <= keys[previous].timeMs)
++    return previous;
++  const adjacent = before2 ? previous - 1 : previous + 1;
++  if (adjacent > 0 && adjacent < keys.length && timeMs >= keys[adjacent - 1].timeMs && timeMs <= keys[adjacent].timeMs)
++    return adjacent;
++  let low = 1;
++  let high = keys.length - 1;
++  while (low < high) {
++    const middle = low + Math.floor((high - low) / 2);
++    if (keys[middle].timeMs < timeMs)
++      low = middle + 1;
++    else
++      high = middle;
++  }
++  return low;
++}
++var solvers = /* @__PURE__ */ new WeakMap();
++function sampleKeys(keys, timeMs, copy2, interpolate) {
++  if (!keys.length || Number.isNaN(timeMs))
++    return void 0;
++  if (keys.length === 1) {
++    const key2 = keys[0];
++    return Number.isNaN(key2.timeMs) ? void 0 : copy2(key2.value);
++  }
++  const index = getKeyIndex(keys);
++  const ordered = index.keys;
++  const first = ordered[0];
++  if (!first)
++    return void 0;
++  if (timeMs <= first.timeMs)
++    return copy2(first.value);
++  const last = ordered[ordered.length - 1];
++  if (timeMs >= last.timeMs)
++    return copy2(last.value);
++  const rightIndex = findRightKeyIndex(ordered, timeMs, index.rightIndex);
++  index.rightIndex = rightIndex;
++  const left = ordered[rightIndex - 1];
++  const right = ordered[rightIndex];
++  if (timeMs === left.timeMs)
++    return copy2(left.value);
++  if (timeMs === right.timeMs)
++    return copy2(right.value);
++  if (left.interpolation === "hold" && !left.componentCurves)
++    return copy2(left.value);
++  const progress = (timeMs - left.timeMs) / (right.timeMs - left.timeMs);
++  let weight = left.interpolation === "hold" ? 0 : progress;
++  if (left.interpolation === "bezier") {
++    const handles = left.handles ?? defaultActionHandles;
++    let solver = solvers.get(handles);
++    if (!solver) {
++      solver = new import_UnitBezier.default(...handles);
++      solvers.set(handles, solver);
++    }
++    weight = solver.solveSimple(weight);
++  }
++  return interpolate(
++    left.value,
++    right.value,
++    weight,
++    progress,
++    left.componentCurves
++  );
++}
++function sampleActionEditorChannels(channels2, timeMs) {
++  const object2 = {};
++  const bones = /* @__PURE__ */ new Map();
++  for (const channel of channels2) {
++    if (channel.kind === "bone") {
++      const value = sampleKeys(channel.keys, timeMs, copyBone, interpolateBone);
++      if (value)
++        bones.set(channel.boneName, value);
++    } else if (channel.kind === "quaternion") {
++      const value = sampleKeys(
++        channel.keys,
++        timeMs,
++        copyQuaternion,
++        slerpQuaternion
++      );
++      if (value)
++        object2.quaternion = value;
++    } else {
++      const value = sampleKeys(
++        channel.keys,
++        timeMs,
++        copyXYZ,
++        (a, b, w, p, c) => lerpXYZ(a, b, w, p, c, channel.kind)
++      );
++      if (value)
++        object2[channel.kind] = value;
++    }
++  }
++  return { object: object2, bones: Object.fromEntries(bones) };
++}
++
+ // src/scene/poseMode/poseValue.ts
+ function serializeLibPose(id3) {
+   return JSON.stringify({ kind: "lib", id: id3 });
+@@ -2898,7 +3226,7 @@
+ }
+-
++
+ // src/scene/characterPaths/progress.ts
+-var import_UnitBezier = __toESM(require_UnitBezier());
++var import_UnitBezier2 = __toESM(require_UnitBezier());
+ var defaultHandles = [
+   0.5,
+   1,
+@@ -2918,7 +3246,7 @@
+     ))
+   );
+ }
+-var solvers = /* @__PURE__ */ new WeakMap();
++var solvers2 = /* @__PURE__ */ new WeakMap();
+ function sampleProgress(keys, time) {
+   if (time <= 0)
+     return keys[0].value;
+@@ -2937,15 +3265,15 @@
+     return a.value;
+   let t = (time - a.time) / (b.time - a.time);
+   if (a.interpolation === "bezier") {
+-    let cached = solvers.get(a);
++    let cached = solvers2.get(a);
+     if (cached?.right !== b) {
+       const left = a.handles ?? defaultHandles;
+       const right = b.handles ?? defaultHandles;
+       cached = {
+         right: b,
+-        solver: new import_UnitBezier.default(left[2], left[3], right[0], right[1])
++        solver: new import_UnitBezier2.default(left[2], left[3], right[0], right[1])
+       };
+-      solvers.set(a, cached);
++      solvers2.set(a, cached);
+     }
+     t = cached.solver.solveSimple(t);
+   }
+@@ -3008,334 +3336,6 @@
+   return !!object2?.sheet.sequence.getKeyframes(object2.props[property][axis]).length;
+ }
+-
++
+-// src/scene/actionEditor/keys.ts
+-var import_UnitBezier2 = __toESM(require_UnitBezier());
+-var defaultActionHandles = [0.42, 0, 0.58, 1];
+-var ACTION_EDITOR_COMPONENTS = [
+-  "position.x",
+-  "position.y",
+-  "position.z",
+-  "quaternion.x",
+-  "quaternion.y",
+-  "quaternion.z",
+-  "quaternion.w",
+-  "scale.x",
+-  "scale.y",
+-  "scale.z"
+-];
+-function isActionEditorComponent(value) {
+-  return ACTION_EDITOR_COMPONENTS.some((component) => component === value);
+-}
+-function validComponentCurve(value) {
+-  return isRecord(value) && value.interpolation !== void 0 && (value.interpolation !== "bezier" || value.handles !== void 0) && validActionCurve(value.interpolation, value.handles);
+-}
+-function validComponents(kind2, curves2) {
+-  return curves2 === void 0 || isRecord(curves2) && Object.entries(curves2).every(
+-    ([component, curve]) => isActionEditorComponent(component) && (kind2 === "bone" || component.startsWith(kind2 + ".")) && validComponentCurve(curve)
+-  );
+-}
+-function channelId(channel) {
+-  return channel.kind === "bone" ? `bone:${channel.boneName}` : channel.kind;
+-}
+-function sameKeyTime(left, right) {
+-  return Math.abs(left - right) <= 1e-6;
+-}
+-function isRecord(value) {
+-  return typeof value === "object" && value !== null && !Array.isArray(value);
+-}
+-function isXYZ(value) {
+-  return isRecord(value) && Number.isFinite(value.x) && Number.isFinite(value.y) && Number.isFinite(value.z);
+-}
+-function isQuaternion(value) {
+-  if (!isRecord(value))
+-    return false;
+-  const { w } = value;
+-  if (typeof w !== "number" || !Number.isFinite(w) || !isXYZ(value))
+-    return false;
+-  const length = Math.hypot(value.x, value.y, value.z, w);
+-  return Number.isFinite(length) && length > 0;
+-}
+-function isBoneTransform(value) {
+-  return isRecord(value) && isXYZ(value.position) && isQuaternion(value.quaternion) && isXYZ(value.scale);
+-}
+-function validActionCurve(interpolation, handles) {
+-  if (interpolation !== "bezier")
+-    return (interpolation === void 0 || interpolation === "hold" || interpolation === "linear") && handles === void 0;
+-  return handles === void 0 || Array.isArray(handles) && handles.length === 4 && [0, 1, 2, 3].every(
+-    (i) => Number.isFinite(handles[i]) && (i % 2 === 1 || handles[i] >= 0 && handles[i] <= 1)
+-  );
+-}
+-function isActionEditorChannels(value, durationMs = Infinity) {
+-  if (!Array.isArray(value) || !(durationMs >= 0))
+-    return false;
+-  const channelIds = /* @__PURE__ */ new Set();
+-  for (const channel of value) {
+-    if (!isRecord(channel) || !Array.isArray(channel.keys) || !channel.keys.length)
+-      return false;
+-    let id3;
+-    let validValue;
+-    switch (channel.kind) {
+-      case "position":
+-      case "scale":
+-        id3 = channel.kind;
+-        validValue = isXYZ;
+-        break;
+-      case "quaternion":
+-        id3 = channel.kind;
+-        validValue = isQuaternion;
+-        break;
+-      case "bone":
+-        if (typeof channel.boneName !== "string" || !channel.boneName)
+-          return false;
+-        id3 = `bone:${channel.boneName}`;
+-        validValue = isBoneTransform;
+-        break;
+-      default:
+-        return false;
+-    }
+-    if (channelIds.has(id3))
+-      return false;
+-    channelIds.add(id3);
+-    const keyIds = /* @__PURE__ */ new Set();
+-    const times = [];
+-    for (const key2 of channel.keys) {
+-      if (!isRecord(key2) || typeof key2.id !== "string" || !key2.id || keyIds.has(key2.id) || typeof key2.timeMs !== "number" || !Number.isFinite(key2.timeMs) || key2.timeMs < 0 || key2.timeMs > durationMs || !validActionCurve(key2.interpolation, key2.handles) || !validComponents(channel.kind, key2.componentCurves) || !validValue(key2.value)) {
+-        return false;
+-      }
+-      keyIds.add(key2.id);
+-      times.push(key2.timeMs);
+-    }
+-    times.sort((left, right) => left - right);
+-    if (times.some(
+-      (time, index) => index > 0 && sameKeyTime(time, times[index - 1])
+-    ))
+-      return false;
+-  }
+-  return true;
+-}
+-function copyXYZ({ x, y, z }) {
+-  return { x, y, z };
+-}
+-function copyQuaternion({
+-  x,
+-  y,
+-  z,
+-  w
+-}) {
+-  const length = Math.hypot(x, y, z, w);
+-  return { x: x / length, y: y / length, z: z / length, w: w / length };
+-}
+-function copyBone({
+-  position: position2,
+-  quaternion: quaternion2,
+-  scale
+-}) {
+-  return {
+-    position: copyXYZ(position2),
+-    quaternion: copyQuaternion(quaternion2),
+-    scale: copyXYZ(scale)
+-  };
+-}
+-var componentSolvers = /* @__PURE__ */ new WeakMap();
+-function sampleComponent(curve, from, to, progress, fallback) {
+-  if (!curve)
+-    return fallback;
+-  if (curve.interpolation === "hold")
+-    return from;
+-  if (curve.interpolation !== "bezier")
+-    return from * (1 - progress) + to * progress;
+-  const { handles } = curve;
+-  let solver = componentSolvers.get(handles);
+-  if (!solver) {
+-    solver = new import_UnitBezier2.default(handles[0], 1 / 3, handles[2], 2 / 3);
+-    componentSolvers.set(handles, solver);
+-  }
+-  const t = solver.solveSimple(progress);
+-  const u = 1 - t;
+-  return u * u * u * from + 3 * u * u * t * (from + handles[1]) + 3 * u * t * t * (to + handles[3]) + t * t * t * to;
+-}
+-function lerpXYZ(left, right, weight, progress, curves2, kind2) {
+-  const previous = 1 - weight;
+-  const value = {
+-    x: left.x * previous + right.x * weight,
+-    y: left.y * previous + right.y * weight,
+-    z: left.z * previous + right.z * weight
+-  };
+-  if (curves2) {
+-    for (const axis of ["x", "y", "z"]) {
+-      value[axis] = sampleComponent(
+-        curves2[`${kind2}.${axis}`],
+-        left[axis],
+-        right[axis],
+-        progress,
+-        value[axis]
+-      );
+-    }
+-  }
+-  return value;
+-}
+-var startRotation = new Quaternion();
+-var endRotation = new Quaternion();
+-function slerpQuaternion(left, right, weight, progress, curves2) {
+-  const from = copyQuaternion(left);
+-  const to = copyQuaternion(right);
+-  startRotation.set(from.x, from.y, from.z, from.w);
+-  endRotation.set(to.x, to.y, to.z, to.w);
+-  const result = copyQuaternion(startRotation.slerp(endRotation, weight));
+-  if (!curves2)
+-    return result;
+-  const edited = { ...result };
+-  for (const axis of ["x", "y", "z", "w"]) {
+-    edited[axis] = sampleComponent(
+-      curves2[`quaternion.${axis}`],
+-      from[axis],
+-      to[axis],
+-      progress,
+-      result[axis]
+-    );
+-  }
+-  return isQuaternion(edited) ? copyQuaternion(edited) : result;
+-}
+-function interpolateBone(left, right, weight, progress, curves2) {
+-  return {
+-    position: lerpXYZ(
+-      left.position,
+-      right.position,
+-      weight,
+-      progress,
+-      curves2,
+-      "position"
+-    ),
+-    quaternion: slerpQuaternion(
+-      left.quaternion,
+-      right.quaternion,
+-      weight,
+-      progress,
+-      curves2
+-    ),
+-    scale: lerpXYZ(left.scale, right.scale, weight, progress, curves2, "scale")
+-  };
+-}
+-var keyIndexes = /* @__PURE__ */ new WeakMap();
+-function getKeyIndex(keys) {
+-  const cached = keyIndexes.get(keys);
+-  if (cached)
+-    return cached;
+-  let orderedKeys = keys;
+-  if (keys.some(
+-    ({ timeMs }, index2) => Number.isNaN(timeMs) || index2 > 0 && timeMs <= keys[index2 - 1].timeMs
+-  )) {
+-    const sorted = keys.filter(({ timeMs }) => !Number.isNaN(timeMs)).sort((left, right) => left.timeMs - right.timeMs);
+-    let count = 0;
+-    for (const key2 of sorted) {
+-      if (count === 0 || key2.timeMs !== sorted[count - 1].timeMs) {
+-        sorted[count] = key2;
+-        count++;
+-      }
+-    }
+-    sorted.length = count;
+-    orderedKeys = sorted;
+-  }
+-  const index = { keys: orderedKeys, rightIndex: 1 };
+-  keyIndexes.set(keys, index);
+-  return index;
+-}
+-function findRightKeyIndex(keys, timeMs, previous) {
+-  const before2 = timeMs < keys[previous - 1].timeMs;
+-  if (!before2 && timeMs <= keys[previous].timeMs)
+-    return previous;
+-  const adjacent = before2 ? previous - 1 : previous + 1;
+-  if (adjacent > 0 && adjacent < keys.length && timeMs >= keys[adjacent - 1].timeMs && timeMs <= keys[adjacent].timeMs)
+-    return adjacent;
+-  let low = 1;
+-  let high = keys.length - 1;
+-  while (low < high) {
+-    const middle = low + Math.floor((high - low) / 2);
+-    if (keys[middle].timeMs < timeMs)
+-      low = middle + 1;
+-    else
+-      high = middle;
+-  }
+-  return low;
+-}
+-var solvers2 = /* @__PURE__ */ new WeakMap();
+-function sampleKeys(keys, timeMs, copy2, interpolate) {
+-  if (!keys.length || Number.isNaN(timeMs))
+-    return void 0;
+-  if (keys.length === 1) {
+-    const key2 = keys[0];
+-    return Number.isNaN(key2.timeMs) ? void 0 : copy2(key2.value);
+-  }
+-  const index = getKeyIndex(keys);
+-  const ordered = index.keys;
+-  const first = ordered[0];
+-  if (!first)
+-    return void 0;
+-  if (timeMs <= first.timeMs)
+-    return copy2(first.value);
+-  const last = ordered[ordered.length - 1];
+-  if (timeMs >= last.timeMs)
+-    return copy2(last.value);
+-  const rightIndex = findRightKeyIndex(ordered, timeMs, index.rightIndex);
+-  index.rightIndex = rightIndex;
+-  const left = ordered[rightIndex - 1];
+-  const right = ordered[rightIndex];
+-  if (timeMs === left.timeMs)
+-    return copy2(left.value);
+-  if (timeMs === right.timeMs)
+-    return copy2(right.value);
+-  if (left.interpolation === "hold" && !left.componentCurves)
+-    return copy2(left.value);
+-  const progress = (timeMs - left.timeMs) / (right.timeMs - left.timeMs);
+-  let weight = left.interpolation === "hold" ? 0 : progress;
+-  if (left.interpolation === "bezier") {
+-    const handles = left.handles ?? defaultActionHandles;
+-    let solver = solvers2.get(handles);
+-    if (!solver) {
+-      solver = new import_UnitBezier2.default(...handles);
+-      solvers2.set(handles, solver);
+-    }
+-    weight = solver.solveSimple(weight);
+-  }
+-  return interpolate(
+-    left.value,
+-    right.value,
+-    weight,
+-    progress,
+-    left.componentCurves
+-  );
+-}
+-function sampleActionEditorChannels(channels2, timeMs) {
+-  const object2 = {};
+-  const bones = /* @__PURE__ */ new Map();
+-  for (const channel of channels2) {
+-    if (channel.kind === "bone") {
+-      const value = sampleKeys(channel.keys, timeMs, copyBone, interpolateBone);
+-      if (value)
+-        bones.set(channel.boneName, value);
+-    } else if (channel.kind === "quaternion") {
+-      const value = sampleKeys(
+-        channel.keys,
+-        timeMs,
+-        copyQuaternion,
+-        slerpQuaternion
+-      );
+-      if (value)
+-        object2.quaternion = value;
+-    } else {
+-      const value = sampleKeys(
+-        channel.keys,
+-        timeMs,
+-        copyXYZ,
+-        (a, b, w, p, c) => lerpXYZ(a, b, w, p, c, channel.kind)
+-      );
+-      if (value)
+-        object2[channel.kind] = value;
+-    }
+-  }
+-  return { object: object2, bones: Object.fromEntries(bones) };
+-}
+-
+ // src/scene/animationStrips/boneMask.ts
+ var boneMaskPresets = [
+   "full",
+@@ -7099,11 +7099,16 @@
+   };
+   const interpolation = op.options.get("interpolation");
+   const curve = interpolation ? { interpolation, handles: op.options.get("handles") } : {};
++  const raw = op.options.get("componentCurves");
++  const components = typeof raw === "string" ? JSON.parse(raw) : void 0;
+   const updated = op.text === "action_move" ? [...keys, { ...key2, timeMs: Number(to) * 1e3 }] : op.text === "action_key" ? [
+     ...keys,
+     {
+       ...insert ? { id: keyId, timeMs } : key2,
+       ...curve,
++      ...components && {
++        componentCurves: Object.keys(components).length ? components : void 0
++      },
+       value: value()
+     }
+   ] : keys;
+@@ -13898,7 +13903,15 @@
+       );
+       check5(
+         text === "action_delete" ? 2 : text === "action_key" && a.startsWith("bone:") ? 5 : 3,
+-        text === "action_key" ? ["strip", "scope", "keyId", "replaces", "interpolation", "handles"] : ["strip", "scope"]
++        text === "action_key" ? [
++          "strip",
++          "scope",
++          "keyId",
++          "replaces",
++          "interpolation",
++          "handles",
++          "componentCurves"
++        ] : ["strip", "scope"]
+       );
+       ensure(
+         !options.has("scope") || ["all", "strip"].includes(String(options.get("scope"))),
+@@ -13925,6 +13938,19 @@
+         );
+         tuple(options.get("handles"), 4);
+       }
++      if (options.has("componentCurves")) {
++        const raw = options.get("componentCurves");
++        ensure(typeof raw === "string", "\u65E0\u6548\u5206\u91CF\u66F2\u7EBF");
++        const curves2 = JSON.parse(raw);
++        ensure(
++          curves2 && typeof curves2 === "object" && !Array.isArray(curves2) && Object.entries(curves2).every(
++            ([name2, curve]) => isActionEditorComponent(name2) && (a.startsWith("bone:") || name2.startsWith(a + ".")) && validComponentCurve(curve) && Object.keys(curve).every(
++              (key2) => key2 === "interpolation" || key2 === "handles"
++            )
++          ),
++          "\u65E0\u6548\u5206\u91CF\u66F2\u7EBF"
++        );
++      }
+       if (text === "action_move")
+         ensure(typeof c === "number" && c >= 0 && c !== b, "\u65E0\u6548\u79FB\u52A8\u65F6\u95F4");
+       break;
+@@ -22808,7 +22834,7 @@
+   move_strip: "stripId,trackId; start,source_in,source_out,repeat,curve",
+   action_create: "trackId,stripId,actionId,start,duration,channel,value,rotation?,scale?",
+   action_move: "channel,time,newTime; strip,scope",
+-  action_key: "channel,time,value,rotation?,scale?; strip,scope,keyId,replaces,interpolation,handles",
++  action_key: "channel,time,value,rotation?,scale?; strip,scope,keyId,replaces,interpolation,handles,componentCurves",
+   action_delete: "channel,time; strip,scope",
+   root_motion: "mode; strip,settings",
+   mesh: "; name,draw,profile",
+diff --git a/dist/scene/animationStrips/sharedAction.js b/dist/scene/animationStrips/sharedAction.js
+--- a/dist/scene/animationStrips/sharedAction.js
++++ b/dist/scene/animationStrips/sharedAction.js
+@@ -61,9 +61,9 @@
+         }
+         for (const key of channel.keys) {
+             const prior = keys.get(key.id);
+-            if (!isEqual(prior?.componentCurves, key.componentCurves))
+-                throw new Error('Component curves require an independent edit');
++            const sameCurves = isEqual(prior?.componentCurves, key.componentCurves);
+             if (prior &&
++                sameCurves &&
+                 isEqual(prior.value, key.value) &&
+                 prior.interpolation === key.interpolation &&
+                 isEqual(prior.handles, key.handles))
+@@ -77,6 +77,8 @@
+                 options.interpolation = key.interpolation ?? 'linear';
+             if (key.handles)
+                 options.handles = key.handles;
++            if (!sameCurves)
++                options.componentCurves = JSON.stringify(key.componentCurves ?? {});
+             edits.splice(key === seed ? insertAt : edits.length, 0, {
+                 object,
+                 operation: 'action_key',
+diff --git a/dist/scene/collaboration/domainPipe.js b/dist/scene/collaboration/domainPipe.js
+--- a/dist/scene/collaboration/domainPipe.js
++++ b/dist/scene/collaboration/domainPipe.js
+@@ -1,4 +1,5 @@
+ import { PRIMITIVE_KINDS } from '../primitives';
++import { isActionEditorComponent, validComponentCurve, } from '../actionEditor/keys';
+ import { posePreset } from './domainPosePreset';
+ import { maxScriptLength, parseScenePipe } from '../agent/pipe/parser';
+ import { layerFields, stripFields } from '../agent/pipe/animationBlend';
+@@ -530,7 +531,15 @@
+                 : text === 'action_key' && a.startsWith('bone:')
+                     ? 5
+                     : 3, text === 'action_key'
+-                ? ['strip', 'scope', 'keyId', 'replaces', 'interpolation', 'handles']
++                ? [
++                    'strip',
++                    'scope',
++                    'keyId',
++                    'replaces',
++                    'interpolation',
++                    'handles',
++                    'componentCurves',
++                ]
+                 : ['strip', 'scope']);
+             ensure(!options.has('scope') ||
+                 ['all', 'strip'].includes(String(options.get('scope'))), '无效动作范围');
+@@ -546,6 +555,18 @@
+                 ensure(options.get('interpolation') === 'bezier', '控制柄需要贝塞尔插值');
+                 tuple(options.get('handles'), 4);
+             }
++            if (options.has('componentCurves')) {
++                const raw = options.get('componentCurves');
++                ensure(typeof raw === 'string', '无效分量曲线');
++                const curves = JSON.parse(raw);
++                ensure(curves &&
++                    typeof curves === 'object' &&
++                    !Array.isArray(curves) &&
++                    Object.entries(curves).every(([name, curve]) => isActionEditorComponent(name) &&
++                        (a.startsWith('bone:') || name.startsWith(a + '.')) &&
++                        validComponentCurve(curve) &&
++                        Object.keys(curve).every((key) => key === 'interpolation' || key === 'handles')), '无效分量曲线');
++            }
+             if (text === 'action_move')
+                 ensure(typeof c === 'number' && c >= 0 && c !== b, '无效移动时间');
+             break;
+diff --git a/dist/scene/collaboration/domainAnimation.js b/dist/scene/collaboration/domainAnimation.js
+--- a/dist/scene/collaboration/domainAnimation.js
++++ b/dist/scene/collaboration/domainAnimation.js
+@@ -83,6 +83,10 @@
+     const curve = interpolation
+         ? { interpolation, handles: op.options.get('handles') }
+         : {};
++    // Omission preserves existing per-axis overrides. An explicit empty map
++    // restores whole-key interpolation, including quaternion slerp.
++    const raw = op.options.get('componentCurves');
++    const components = typeof raw === 'string' ? JSON.parse(raw) : undefined;
+     const updated = op.text === 'action_move'
+         ? [...keys, { ...key, timeMs: Number(to) * 1000 }]
+         : op.text === 'action_key'
+@@ -91,6 +95,11 @@
+                 {
+                     ...(insert ? { id: keyId, timeMs } : key),
+                     ...curve,
++                    ...(components && {
++                        componentCurves: Object.keys(components).length
++                            ? components
++                            : undefined,
++                    }),
+                     value: value(),
+                 },
+             ]
+diff --git a/dist/scene/collaboration/editCapabilities.js b/dist/scene/collaboration/editCapabilities.js
+--- a/dist/scene/collaboration/editCapabilities.js
++++ b/dist/scene/collaboration/editCapabilities.js
+@@ -60,7 +60,7 @@
+     move_strip: 'stripId,trackId; start,source_in,source_out,repeat,curve',
+     action_create: 'trackId,stripId,actionId,start,duration,channel,value,rotation?,scale?',
+     action_move: 'channel,time,newTime; strip,scope',
+-    action_key: 'channel,time,value,rotation?,scale?; strip,scope,keyId,replaces,interpolation,handles',
++    action_key: 'channel,time,value,rotation?,scale?; strip,scope,keyId,replaces,interpolation,handles,componentCurves',
+     action_delete: 'channel,time; strip,scope',
+     root_motion: 'mode; strip,settings',
+     mesh: '; name,draw,profile',

@@ -13,7 +13,7 @@ type EditorHandle = Parameters<typeof runCameraAgentCommand>[0] & {
 }
 
 type AttachedEditor = {
-  scene: { dramaId: string; sceneId: string; name: string }
+  scene: Parameters<typeof runCameraAgentCommand>[1]
   getEditor: () => EditorHandle
   detached: AbortSignal
   takeover: ReturnType<typeof createCameraAgentTakeover>
@@ -50,7 +50,7 @@ async function dispatchEditor(editor: AttachedEditor, request: CameraAgentReques
     const result = await runCameraAgentCommand(handle, editor.scene, request, async () => {
       throw new CameraAgentError('EDITOR_UNAVAILABLE')
     }, active, view)
-    if (result.type === 'editStage' || result.type === 'createCamera' || result.type === 'updateCamera') {
+    if (!editor.scene.shared && (result.type === 'editStage' || result.type === 'createCamera' || result.type === 'updateCamera')) {
       await handle.flushState()
     }
     return result
@@ -81,10 +81,10 @@ export function attachBrowserCameraEditor(
     detached: lifetime.signal,
     scene,
     getEditor,
-    takeover: createCameraAgentTakeover((locked) => getEditor().setReadOnly(locked), onTakeover, releaseRenderer, render),
+    takeover: createCameraAgentTakeover((locked) => scene.shared ? Promise.resolve() : getEditor().setReadOnly(locked), onTakeover, releaseRenderer, render),
   }
   const host = headlessHost()
-  host?.attach(scene, async (request, signal) => {
+  host?.attach({ dramaId: scene.dramaId, sceneId: scene.sceneId, name: scene.name }, async (request, signal) => {
     try {
       const command = parseCameraAgentCommand(request.command)
       if (!request.turnId || !['inspect', 'inspectModel', 'inspectContext', 'validatePipe', 'editStage'].includes(command.type)) {
@@ -194,7 +194,7 @@ export function connectBrowserCamera(dramaId: string, openScene: (sceneId: strin
         if (command.sceneId !== request.sceneId) throw new CameraAgentError('SCENE_MISMATCH')
         if (editor?.scene.sceneId !== command.sceneId) {
           if (editor) {
-            await editor.getEditor().flushState()
+            if (!editor.scene.shared) await editor.getEditor().flushState()
             await editor.takeover.release(request.turnId)
             if (editor !== currentEditor()) throw new CameraAgentError('EDITOR_UNAVAILABLE')
           }

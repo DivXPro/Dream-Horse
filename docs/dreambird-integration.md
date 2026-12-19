@@ -2,11 +2,11 @@
 
 ## 当前 SDK
 
-本仓库通过 pnpm overrides 安装 `vendor/dreamerbird/` 下的五个 2.10.0-rc.1 包。来源为 DreamBird `19453e84` 加上异步权威端实现 `b2467ec7`。校验摘要由锁文件保存。不要混用 2.7.0 的 ABI 24 与当前的 WASM ABI 25、Worker 协议 26。桌面端独立打包服务端内核，使用 `DREAMLOOM_STAGE_KERNEL_PATH` 指定路径。生产发布前仍需完成实际平台安装包验证。
+本仓库通过 pnpm overrides 安装 `vendor/dreamerbird/` 下的五个 2.10.0-rc.1 包。来源为 DreamBird `19453e84` 加上异步权威端实现 `b2467ec7`。校验摘要由锁文件保存。仓库内的 pnpm 补丁同时引入 DreamBird `284347f5` 的关键帧分量曲线支持，Web 与服务端必须使用同一份补丁。不要混用 2.7.0 的 ABI 24 与当前的 WASM ABI 25、Worker 协议 26。桌面端独立打包服务端内核，使用 `DREAMLOOM_STAGE_KERNEL_PATH` 指定路径。生产发布前仍需完成实际平台安装包验证。
 
 ## 候选迁移与回滚
 
-宿主实施阶段 P0–P3 提供 SDK、会话适配、持久化及协议 4 服务端。摄影棚界面的旧版协作按钮仍控制协议 3。协议 4 需显式激活，当前界面只读，完整编辑界面属于后续开发。不要对全部项目自动启用。
+宿主实施阶段 P0–P3 提供 SDK、会话适配、持久化及协议 4 服务端。摄影棚界面的旧版协作按钮仍控制协议 3。协议 4 在 Web 与桌面摄影棚中通过「开启完整协作」逐场景激活。详见[协作编辑与验收](stage-collaboration.md)。
 
 先备份数据库和资产，部署增量迁移 0057–0059，按场景分配唯一权威服务进程。多实例必须按剧目和场景固定路由。数据库比较并交换可以拒绝过期写入，不能在多实例间转移内存租约。使用可信 PrincipalProvider 和剧目成员关系。默认单机身份不能区分多个真实用户。
 
@@ -15,7 +15,7 @@
 1. GET 场景，确认保存完毕并关闭旧共享。记录响应 ETag。POST `/preflight` 预检资产和 UID，不写数据库。失败先处理资产和旧格式。
 2. POST `/activate`，传入带引号的 If-Match。事务保留原始场景，生成新 incarnation，SDK 修订从 0 开始。宿主 revision 继续递增。激活后旧 PATCH、移动、删除和协作切换被拒绝。
 3. POST `/sessions` 取得 sessionId。将它放入 X-Scene-Client 请求头。POST `/protocol` 发送 SDK 协议 4 信封。使用 SDK 的 incarnation 与 revision 预检、获取租约、提交。保留 requestId，未知结果先查回执。重启后有提交历史的用户用原 sessionId 作为 resume 重新加入。临时租约不可恢复。通知通过 `/events` 发送宿主版本，SDK 传输使用轮询补偿。
-4. GET `/capabilities` 和 `/assets/health` 查询可用操作与健康问题。POST `/delegations` 传 operations、resources、maxEdits 和 ttlMs，取得绑定签发用户的独立会话。有效期 1–300 秒。DELETE `/delegations/:id` 撤销。委托限制编辑，不代替宿主读权限，不把原始快照、会话密钥传给模型。重启须重新授权。Agent 服务及 MCP 接线另行实施。
+4. GET `/capabilities` 和 `/assets/health` 查询可用操作与健康问题。POST `/delegations` 传 operations、resources、maxEdits 和 ttlMs，取得绑定签发用户的独立会话。有效期 1–300 秒。DELETE `/delegations/:id` 撤销。委托限制编辑，不代替宿主读权限，不把原始快照、会话密钥传给模型。重启须重新授权。摄影棚内的 Camera Agent 按指令申请短期委托。独立 Agent 服务和 MCP 接线另行实施。
 5. GET `/versions` 列出当前激活周期的版本。POST `/restore`，传最新 If-Match 和目标宿主版本 `{"revision":3}`。恢复的内容获得新世代，旧会话失效。POST `/rollback` 携最新 If-Match 返回激活前的场景，保留协议 4 版本及引用供受信维护代码调用 `loadArchivedVersion`。回退前先停止写入并核对备份，不要直接删除迁移表或替换原始 SQL。
 6. 每次编辑保存完整 AuthorityRecord，历史容量随场景和提交次数增长。监控数据库容量、提交延迟和冲突率。资产二进制仍需独立备份。确认迁移和回滚可用后再扩大范围。
 

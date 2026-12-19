@@ -1,5 +1,7 @@
 import type { WorkbenchApi, WorkbenchHandle } from '@dreamerbird/workbench'
-import { CameraAgentError } from '@dreamloom/script-core'
+import { CameraAgentError, type CameraAgentCommand } from '@dreamloom/script-core'
+import { adjustCharacterPose } from './cameraStagePose.js'
+import { listCameraStageResources } from './cameraStageAgent.js'
 import { waitForCameraModels } from './cameraAgent.js'
 import { renderCameraPreviewFrames, type StagePreviewCamera } from './cameraPreviewRenderer.js'
 import { CAMERA_CATALOG_URL, renderCameraExport, type CameraExportCommand } from './desktopCamera.js'
@@ -15,7 +17,11 @@ export type StageRendererConfig = {
   captureOnly: boolean
 }
 
+type PoseRequest = Extract<CameraAgentCommand, { type: 'listResources' }> |
+  Extract<Extract<CameraAgentCommand, { type: 'editStage' }>['operation'], { type: 'adjustPose' }>
+
 export type StageRenderer = {
+  pose(command: PoseRequest, signal: AbortSignal): Promise<Awaited<ReturnType<typeof listCameraStageResources>> | { value: string }>
   initialize(config: StageRendererConfig, snapshot: unknown): Promise<void>
   applySceneState(snapshot: unknown): Promise<void>
   preview(camera: StagePreviewCamera, timesMs: number[], signal: AbortSignal): ReturnType<typeof renderCameraPreviewFrames>
@@ -55,6 +61,21 @@ export function installStageRenderer() {
       const editor = getEditor()
       await editor.flushState()
       editor.applySceneState(structuredClone(snapshot))
+    },
+    async pose(command, signal) {
+      const editor = getEditor()
+      const { api } = editor
+      await waitForCameraModels(api, signal)
+      if (command.type === 'listResources') {
+        if (command.kind !== 'poseControls') throw new CameraAgentError('INVALID_STAGE_EDIT')
+        return listCameraStageResources(api, command, editor.getCommittedSceneState, signal)
+      }
+      const { revision } = await api.scene.getSnapshot()
+      await adjustCharacterPose(api, command, revision, signal)
+      const frames = await api.keyframes.list({ objectId: command.objectId, propPath: ['pose'] })
+      const value = frames.find(frame => frame.position === command.timeSeconds)?.value
+      if (typeof value !== 'string') throw new CameraAgentError('INVALID_STAGE_EDIT')
+      return { value }
     },
     async preview(camera, timesMs, signal) {
       const editor = getEditor()

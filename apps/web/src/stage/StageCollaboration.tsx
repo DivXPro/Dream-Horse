@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { Users } from '@phosphor-icons/react'
-import type { WorkbenchHandle } from '@dreamerbird/workbench'
+import { Users, UsersThree } from '@phosphor-icons/react'
+import type { SharedWorkbench, WorkbenchHandle } from '@dreamerbird/workbench'
 import { createRemoteScene, type RemoteScene, type RemoteStatus } from '@dreamloom/script-core/p3'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -9,7 +9,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useTranslation } from '@/i18n'
 import { guardDesktopStageNavigation } from './desktopNavigation.js'
-import { loadStageSceneSession, setSceneCollaboration, watchStageScene, type StageSceneSession } from './sceneSync.js'
+import { activateStageProtocol, StageActivationUncertain, loadStageSceneSession, setSceneCollaboration, watchStageScene, type StageSceneSession } from './sceneSync.js'
+
+// Ending a property edit can reflow the SDK toolbar between down and up.
+// Keep the click on its original button as the selection controls change.
+function captureToolbarPress(event: React.PointerEvent<HTMLButtonElement>) {
+  if (event.button === 0) event.currentTarget.setPointerCapture?.(event.pointerId)
+}
 
 type LocalDraft = { uid: string; revision: number; fields: string[] }
 
@@ -19,10 +25,11 @@ type Props = {
   studio: RefObject<WorkbenchHandle | null>
   ready: boolean
   disabled: boolean
+  connection?: SharedWorkbench
   onReload(session: StageSceneSession): void
 }
 
-export function useStageCollaboration({ sceneUrl, session, studio, ready, disabled, onReload }: Props) {
+export function useStageCollaboration({ sceneUrl, session, studio, ready, disabled, connection, onReload }: Props) {
   const { t } = useTranslation()
   const shared = !!session.collaboration
   // The legacy position form and mode switch cannot write protocol 4 scenes.
@@ -31,14 +38,21 @@ export function useStageCollaboration({ sceneUrl, session, studio, ready, disabl
   const editing = useRef(false)
   const [input, setInput] = useState<LocalDraft | null>(null)
   const [status, setStatus] = useState<RemoteStatus>()
+  const [sharedView, setSharedView] = useState<ReturnType<SharedWorkbench['view']>>()
+  useEffect(() => {
+    if (!connection) { setSharedView(undefined); return }
+    const update = () => setSharedView(connection.view())
+    update()
+    return connection.subscribe(update)
+  }, [connection])
   const [switching, setSwitching] = useState(false)
   const [failed, setFailed] = useState(false)
   const dirty = !!input || !!status?.draft || status?.phase === 'saving'
-  const blocked = dirty || switching
+  const blocked = dirty || switching || !!(sharedView?.pending || sharedView?.editing || sharedView?.draft || sharedView?.lease)
 
   useLayoutEffect(() => {
     const editor = studio.current
-    if ((!shared && !viewer) || !ready || !editor) return
+    if (session.protocol === 4 || ((!shared && !viewer) || !ready || !editor)) return
     let active = true
     let stop: (() => void) | undefined
     // Workbench locks synchronously and finishes flushing before resolving.
@@ -107,12 +121,47 @@ export function useStageCollaboration({ sceneUrl, session, studio, ready, disabl
     }
   }
 
+  async function activateFull() {
+    const editor = studio.current
+    if (!editor || disabled || blocked || viewer || shared) return
+    if (editor.hasTemporaryChanges()) {
+      toast.info(t('stage.editor.share.finish'))
+      return
+    }
+    setSwitching(true)
+    let activated = false
+    try {
+      await editor.setReadOnly(true)
+      if (editor.hasTemporaryChanges() || session.state.hasUnsavedChanges()) throw new Error('Scene edits pending')
+      const revision = session.revision()
+      const latest = await activateStageProtocol(sceneUrl, revision)
+      activated = true
+      onReload(latest)
+    } catch (cause) {
+      if (activated || cause instanceof StageActivationUncertain) { setFailed(true); return }
+      await editor.setReadOnly(false).catch(() => {})
+      toast.error(t('stage.operationFailed'))
+      setSwitching(false)
+    }
+  }
+
+  const fullButton = !shared && !viewer ? (
+    <Tooltip delay={150}>
+      <TooltipTrigger render={<Button type="button" size="icon-sm" variant="ghost" className="cs-toolbar-button"
+        aria-label={t('stage.editor.share.startFull')} data-testid="stage-share-full" onPointerDown={captureToolbarPress}
+        disabled={disabled || blocked} onClick={() => void activateFull()} />}>
+        <UsersThree size={18} />
+      </TooltipTrigger>
+      <TooltipContent>{t('stage.editor.share.startFull')}</TooltipContent>
+    </Tooltip>
+  ) : null
+
   const label = t(shared ? 'stage.editor.share.stop' : 'stage.editor.share.start')
   const toggleButton = (
     <Tooltip delay={150}>
       <TooltipTrigger render={
         <Button type="button" size="icon-sm" variant="ghost" className="cs-toolbar-button" aria-label={label} aria-pressed={shared}
-          data-testid="stage-share-toggle" disabled={toggleDisabled} onClick={() => void toggle()} />
+          data-testid="stage-share-toggle" onPointerDown={captureToolbarPress} disabled={toggleDisabled} onClick={() => void toggle()} />
       }>
         <Users size={18} weight={shared ? 'fill' : 'regular'} />
       </TooltipTrigger>
@@ -120,7 +169,9 @@ export function useStageCollaboration({ sceneUrl, session, studio, ready, disabl
     </Tooltip>
   )
 
-  const bar = failed ? (
+  const bar = session.protocol === 4 ? (
+    <Protocol4Status view={sharedView} blocked={blocked} />
+  ) : failed ? (
     <div className="flex items-center justify-center gap-2 p-1 text-xs" role="alert">
       {t('stage.editor.loadFailed')}
       <Button size="sm" onClick={() => location.reload()}>{t('stage.editor.reload')}</Button>
@@ -133,7 +184,7 @@ export function useStageCollaboration({ sceneUrl, session, studio, ready, disabl
       }} />
   ) : null
 
-  return { bar, toggleButton, blocked, switching }
+  return { bar, toggleButton: <>{session.protocol !== 4 && toggleButton}{fullButton}</>, blocked, switching }
 }
 
 function PositionBar({ status, remote, disabled, input, edit }: {
@@ -206,5 +257,81 @@ function PositionBar({ status, remote, disabled, input, edit }: {
           onClick={() => { edit(null); void remote.discard() }}>{t('stage.editor.share.discard')}</Button>
       )}
     </form>
+  )
+}
+
+/** Protocol 4 controls for the desktop editor, whose scene session is owned by its host. */
+export function DesktopCollaboration({ sceneUrl, studio, connection, revision, disabled, onReload, onBlockedChange }: {
+  sceneUrl: string
+  studio: WorkbenchHandle
+  connection?: SharedWorkbench
+  revision(): number
+  disabled: boolean
+  onReload(): void
+  onBlockedChange?(blocked: boolean): void
+}) {
+  const { t } = useTranslation()
+  const [view, setView] = useState<ReturnType<SharedWorkbench['view']>>()
+  const [switching, setSwitching] = useState(false)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    if (!connection) { setView(undefined); return }
+    const update = () => setView(connection.view())
+    update()
+    return connection.subscribe(update)
+  }, [connection])
+  const blocked = switching || !!(view?.pending || view?.editing || view?.draft || view?.lease)
+  useEffect(() => {
+    onBlockedChange?.(blocked)
+    return () => onBlockedChange?.(false)
+  }, [blocked, onBlockedChange])
+
+  async function activate() {
+    if (disabled || blocked || connection) return
+    if (studio.hasTemporaryChanges()) { toast.info(t('stage.editor.share.finish')); return }
+    setSwitching(true)
+    let activated = false
+    try {
+      await studio.setReadOnly(true)
+      if (studio.hasTemporaryChanges()) throw new Error('Scene edits pending')
+      const current = revision()
+      await activateStageProtocol(sceneUrl, current)
+      activated = true
+      onReload()
+    } catch (cause) {
+      if (activated || cause instanceof StageActivationUncertain) { setFailed(true); return }
+      await studio.setReadOnly(false).catch(() => {})
+      toast.error(t('stage.operationFailed'))
+      setSwitching(false)
+    }
+  }
+
+  if (failed) return <div role="alert">{t('stage.editor.loadFailed')} <Button size="sm" onClick={() => location.reload()}>{t('stage.editor.reload')}</Button></div>
+  if (connection) return <Protocol4Status view={view} blocked={blocked} />
+  return (
+    <Tooltip delay={150}>
+      <TooltipTrigger render={<Button type="button" size="icon-sm" variant="ghost" className="cs-toolbar-button"
+        aria-label={t('stage.editor.share.startFull')} data-testid="stage-share-full" onPointerDown={captureToolbarPress}
+        disabled={disabled || blocked} onClick={() => void activate()} />}>
+        <UsersThree size={18} />
+      </TooltipTrigger>
+      <TooltipContent>{t('stage.editor.share.startFull')}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+
+function Protocol4Status({ view, blocked }: {
+  view: ReturnType<SharedWorkbench['view']> | undefined
+  blocked: boolean
+}) {
+  const { t } = useTranslation()
+  return (
+    <div className="flex flex-wrap items-center justify-center gap-2 border-b bg-card px-3 py-1.5 text-xs"
+      role="status" data-testid="stage-share-p4-status">
+      {t(view?.online ? 'stage.editor.share.fullOnline' : 'stage.editor.share.fullOffline')}
+      {view?.status && <span>· v{view.status.revision} · {t('stage.editor.share.members')}: {view.status.peers.map((peer) => peer.id).join(', ') || '—'}</span>}
+      {view && !view.online && <Button size="sm" variant="outline" disabled={blocked} onClick={() => location.reload()}>{t('stage.editor.reload')}</Button>}
+    </div>
   )
 }

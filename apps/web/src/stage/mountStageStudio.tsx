@@ -1,28 +1,35 @@
 import { WorkbenchViewport, resetWorkbench, useWorkbench } from '@dreamerbird/workbench'
-import type { WorkbenchConfig, WorkbenchHandle } from '@dreamerbird/workbench'
+import type { SharedWorkbench, WorkbenchConfig, WorkbenchHandle } from '@dreamerbird/workbench'
+import type { SharedClient } from '@dreamloom/stage-runtime'
 import { useEffect, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { useStageConnection } from './stageProtocol.js'
 import { useStageObjectNames } from './stageObjectNames.js'
 
-function StageCanvas({ config, onReady, onError, onClose, headerActions }: {
+function StageCanvas({ config, onReady, onError, onClose, headerActions, client }: {
+  client: SharedClient | undefined
   headerActions?: ReactNode
   config: WorkbenchConfig
-  onReady: (studio: WorkbenchHandle) => void
+  onReady: (studio: WorkbenchHandle, connection?: SharedWorkbench) => void
   onError: (error: unknown) => void
   onClose: (() => void) | undefined
 }) {
   const studio = useWorkbench(config)
-  useStageObjectNames(studio.ready ? studio.sceneProps.project : undefined)
+  const storage = config.storage && 'putBlob' in config.storage ? config.storage : undefined
+  const connection = useStageConnection(studio, client, storage)
+  const ready = studio.ready && (!client || !!connection)
+  useStageObjectNames(studio.ready && !client ? studio.sceneProps.project : undefined)
   useEffect(() => {
     if (studio.error) onError(studio.error)
-    if (!studio.ready) return
+    if (!ready) return
     let active = true
-    void studio.api.ready.then(() => { if (active) onReady(studio) }, onError)
+    void studio.api.ready.then(() => { if (active) onReady(studio, connection) }, onError)
     return () => { active = false }
-  }, [studio, onReady, onError])
-  return studio.ready ? (
+  }, [studio, ready, connection, onReady, onError])
+  return ready ? (
     <WorkbenchViewport
       {...studio.sceneProps}
+      {...(connection && { collaboration: connection })}
       headerActions={headerActions}
       demoDracoDecoderPath="/draco/"
       {...(onClose && { onCloseScene: onClose })}
@@ -30,7 +37,14 @@ function StageCanvas({ config, onReady, onError, onClose, headerActions }: {
   ) : null
 }
 
-export function mountStageStudio(container: HTMLElement, config: WorkbenchConfig, onClose?: () => void, headerActions?: ReactNode) {
+export function mountStageStudio(container: HTMLElement, config: WorkbenchConfig, onClose?: () => void, headerActions?: ReactNode, client?: SharedClient) {
+  let connection: SharedWorkbench | undefined
+  if (client) {
+    const snapshot = client.view().snapshot
+    if (!snapshot || client.isClosed()) throw new Error('Join the scene before mounting the editor')
+    const { agent: _agent, ...sharedConfig } = config
+    config = { ...sharedConfig, sync: false, state: { initialState: snapshot.state } }
+  }
   let resolveReady!: (studio: WorkbenchHandle) => void
   let rejectReady!: (error: unknown) => void
   const ready = new Promise<WorkbenchHandle>((resolve, reject) => {
@@ -43,8 +57,16 @@ export function mountStageStudio(container: HTMLElement, config: WorkbenchConfig
     if (!mounted) return
     mounted = false
     root.unmount()
+    void client?.close()
+    connection = undefined
   }
-  root.render(<StageCanvas config={config} onReady={resolveReady} onError={rejectReady} onClose={onClose} headerActions={headerActions} />)
+  root.render(<StageCanvas
+    config={config} client={client} onError={rejectReady} onClose={onClose} headerActions={headerActions}
+    onReady={(studio, editor) => {
+      connection = editor
+      resolveReady(studio)
+    }}
+  />)
   return {
     async open() {
       try {
@@ -55,6 +77,7 @@ export function mountStageStudio(container: HTMLElement, config: WorkbenchConfig
         throw error
       }
     },
+    connection: () => connection,
     unmount,
   }
 }

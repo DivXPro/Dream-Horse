@@ -105,27 +105,10 @@ export async function editCharacterPose(
 ) {
   const { objectId, timeSeconds } = operation
   const rig = await readCharacterRig(api, objectId, readScene)
-  let value: string
-  if (operation.type === 'applyPose') {
-    const entry = await readLibraryPose(api, operation.assetId, rig)
-    value = JSON.stringify({ kind: 'lib', id: entry.id })
-  } else {
-    const base = operation.basePoseAssetId && await readLibraryPose(api, operation.basePoseAssetId, rig)
-    const bones: PoseBones = Object.create(null)
-    if (base) Object.assign(bones, base.bones)
-    for (const { name, rotation, position } of operation.bones) {
-      if (base && !Object.hasOwn(base.bones, name)) throw new CameraAgentError('INVALID_STAGE_EDIT')
-      const updated = { ...bones[name] }
-      if (rotation) {
-        const length = Math.hypot(...rotation)
-        const [x, y, z, w] = rotation
-        updated.rotation = [x / length, y / length, z / length, w / length]
-      }
-      if (position) updated.position = position
-      bones[name] = updated
-    }
-    value = JSON.stringify({ kind: 'custom', bones })
-  }
+  const bones = await characterPoseBones(api, operation, rig)
+  const value = operation.type === 'applyPose'
+    ? JSON.stringify({ kind: 'lib', id: operation.assetId })
+    : JSON.stringify({ kind: 'custom', bones })
 
   if (timeSeconds === undefined) {
     assertCameraAgentActive(signal)
@@ -136,4 +119,23 @@ export async function editCharacterPose(
   assertCameraAgentActive(signal)
   if (timeSeconds > timeline.length) throw new CameraAgentError('INVALID_STAGE_EDIT')
   return api.keyframes.set({ objectId, propPath: ['pose'], at: timeSeconds, value, expectedRevision })
+}
+
+export async function characterPoseBones(api: WorkbenchApi, operation: PoseOperation, rig?: string): Promise<PoseBones> {
+  if (operation.type === 'applyPose') return (await readLibraryPose(api, operation.assetId, rig)).bones
+  const base = operation.basePoseAssetId && await readLibraryPose(api, operation.basePoseAssetId, rig)
+  const bones: PoseBones = Object.create(null)
+  if (base) Object.assign(bones, base.bones)
+  for (const { name, rotation, position } of operation.bones) {
+    if (base && !Object.hasOwn(base.bones, name)) throw new CameraAgentError('INVALID_STAGE_EDIT')
+    const updated = { ...bones[name] }
+    if (rotation) {
+      const length = Math.hypot(...rotation)
+      const [x, y, z, w] = rotation
+      updated.rotation = [x / length, y / length, z / length, w / length]
+    }
+    if (position) updated.position = position
+    bones[name] = updated
+  }
+  return bones
 }

@@ -18,6 +18,40 @@ import {
 
 export type {SharedClient, SharedDomainContext, SharedTransport, SharedResult, AssetIssue}
 
+function fields(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
+}
+
+// New, never-saved DreamLoom scenes are stored as SQL null. Only that sentinel
+// may create a blank scene. Never replace an invalid existing document.
+function normalizeHostScene(state: unknown): unknown {
+  if (state === null) return {
+    definitionVersion: '0.4.0', revisionHistory: [],
+    sheetsById: {Scene: {
+      staticOverrides: {byObject: {Placements: {list: '[]'}}},
+      sequence: {type: 'PositionalSequence', length: 10, subUnitsPerUnit: 24, tracksByObject: {}},
+    }},
+  }
+  if (!fields(state) || !fields(state.sheetsById)) return state
+  const scene = state.sheetsById.Scene
+  if (!fields(scene) || !fields(scene.staticOverrides)) return state
+  const objects = scene.staticOverrides.byObject
+  if (!fields(objects)) return state
+  const registry = objects['DreamLoom/Object Names'] ?? objects['DreamLoom / Object Names']
+  if (!fields(registry) || typeof registry.names !== 'string') return state
+  const names: unknown = JSON.parse(registry.names)
+  if (!fields(names) || Object.values(names).some(name => typeof name !== 'string')) throw new Error('Invalid object names')
+  const row = objects['Workbench / Outline'] ?? {}
+  if (!fields(row)) throw new Error('Invalid outline')
+  const outline: unknown = typeof row.data === 'string' ? JSON.parse(row.data) : {names: {}, collections: []}
+  if (!fields(outline) || !fields(outline.names)) throw new Error('Invalid outline names')
+  const data = JSON.stringify({...outline, names: {...names, ...outline.names}})
+  const byObject = {...objects, 'Workbench / Outline': {...row, data}}
+  return {...state, sheetsById: {...state.sheetsById, Scene: {
+    ...scene, staticOverrides: {...scene.staticOverrides, byObject},
+  }}}
+}
+
 /** Refuse activation until every referenced asset can be resolved and the scene validates. */
 export class StageMigrationError extends Error {
   constructor(readonly issues: AssetIssue[]) {
@@ -27,6 +61,7 @@ export class StageMigrationError extends Error {
 }
 
 export function prepareStageMigration(state: unknown, context?: SharedDomainContext): unknown {
+  state = normalizeHostScene(state)
   const issues = scanAssetHealth(state, context)
   if (issues.length) throw new StageMigrationError(issues)
   const upgraded = upgradeSharedScene(state, context)

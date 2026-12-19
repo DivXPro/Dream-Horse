@@ -41,6 +41,9 @@ type StoredScene = Omit<CameraSceneSnapshot, 'initialState'> & { id: string; dra
 function sceneSnapshot(scene: StoredScene): CameraSceneSnapshot {
   return {
     initialState: scene.state, name: scene.name, revision: scene.revision,
+    ...(scene.protocol !== undefined && { protocol: scene.protocol }),
+    ...(scene.canEdit !== undefined && { canEdit: scene.canEdit }),
+    ...(scene.collaboration !== undefined && { collaboration: scene.collaboration }),
     ...(scene.coverVersion && { coverVersion: scene.coverVersion, coverLocked: !!scene.coverLocked }),
   }
 }
@@ -371,7 +374,13 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime, cre
         if (session.pending) await commitSnapshot(session, session.pending)
       }
       const response = await sceneRequest(runtime, address)
-      const { scene } = await response.json() as { scene: StoredScene }
+      const body = await response.json() as { scene: StoredScene; protocol?: 3 | 4; canEdit?: boolean; collaboration?: boolean }
+      const scene: StoredScene = {
+        ...body.scene,
+        ...(body.protocol !== undefined && { protocol: body.protocol }),
+        ...(body.canEdit !== undefined && { canEdit: body.canEdit }),
+        ...(body.collaboration !== undefined && { collaboration: body.collaboration }),
+      }
       if (generation !== rendererGeneration) throw new Error('Camera Studio renderer disconnected')
       const previous = active
       active = session ?? { address, scene, writes: Promise.resolve(), boundTurns: 0, revisionOffset: 0, minimumRevision: 0 }
@@ -482,6 +491,7 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime, cre
 
   async function commitSnapshot(session: Session, commit: SceneCommit) {
     const { address, scene } = session
+    if (scene.protocol === 4) throw new Error('Protocol 4 scenes cannot be saved as snapshots')
     // A failed response may arrive after SQLite committed. Retry the same
     // request and key so the host route can replay the recorded revision.
     const response = await sceneRequest(runtime, address, {
@@ -503,6 +513,7 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime, cre
   handle(cameraChannels.saveScene, (value, _role, target) => {
     const { projectId, state } = parseCameraSave(value)
     const session = requireScene(projectId, target)
+    if (session.scene.protocol === 4) throw new Error('Protocol 4 scenes cannot be saved as snapshots')
     const snapshot = JSON.stringify(state)
     const commit = session.writes.then(async () => {
       if (session.pending) await commitSnapshot(session, session.pending)

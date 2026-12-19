@@ -1,3 +1,8 @@
+import { bindSharedCover } from '../stage/sharedCover.js'
+import { DesktopCollaboration } from '../stage/StageCollaboration.js'
+import { joinStageProtocol } from '../stage/stageProtocol.js'
+import { stageSceneUrl } from '../stage/api.js'
+import type { SharedClient } from '@dreamerbird/workbench/collaboration'
 import { stageModeling } from '../stage/modelingAccess.js'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useTheme } from 'next-themes'
@@ -58,6 +63,8 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
   const [status, setStatus] = useState<SaveStatus>('saved')
   const hasSaveIssue = status === 'error' || status === 'conflict'
   const [error, setError] = useState<string>()
+  const sceneUrl = stageSceneUrl({ baseUrl: libraryBaseUrl, dramaId }, sceneId)
+  const [collab, setCollab] = useState<React.ComponentProps<typeof DesktopCollaboration>>()
   const [openAttempt, setOpenAttempt] = useState(0)
 
   useLayoutEffect(() => onLoadingChange?.(!ready && !error), [error, onLoadingChange, ready])
@@ -70,6 +77,11 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
     const sceneHash = location.hash
     const listHash = returnHash ?? `#/dramas/${encodeURIComponent(dramaId)}/stage`
     let editor: WorkbenchHandle | undefined
+    let client: SharedClient | undefined
+    let revisionAtSave = 0
+    let viewer = false
+    let reopening = false
+    let collaborationBusy = false
     let cover: ReturnType<typeof createSceneCover>
     let mounted: ReturnType<typeof mountStageStudio> | undefined
     let sceneName: string | undefined
@@ -79,6 +91,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
     let loaded = false
     let closeInFlight: Promise<void> | undefined
     let stopGuard = () => {}
+    let stopCover: (() => void) | undefined
     let stopViewPersistence: (() => void) | undefined
     let saveQueue = Promise.resolve()
     const library = createHttpLibrarySource({ baseUrl: libraryBaseUrl, dramaId })
@@ -86,7 +99,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
     const takeover = createCameraAgentTakeover(
       async (locked) => {
         if (locked && (!active || !editor)) throw new CameraAgentError('EDITOR_UNAVAILABLE')
-        if (active) await editor?.setReadOnly(locked)
+        if (active && !client && !viewer) await editor?.setReadOnly(locked)
       },
       (locked) => { if (active) setAgentEditing(locked) },
       renderer.dispose,
@@ -127,6 +140,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
         if (active) setStatus('saving')
         try {
           const revision = await ipc.saveScene(scene)
+          revisionAtSave = revision
           cover.saved(scene.state, revision)
           if (active) setStatus('saved')
         } catch (cause) {
@@ -139,6 +153,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
     }
 
     setReady(false)
+    setCollab(undefined)
     setAgentEditing(false)
     setError(undefined)
     setStatus('saved')
@@ -148,14 +163,18 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
       const { initialState, name } = snapshot
       cover = createSceneCover({ sceneId, dramaId, libraryBaseUrl, container, editor: () => editor }, snapshot)
       loaded = true
+      revisionAtSave = snapshot.revision
+      viewer = snapshot.canEdit === false || (!!snapshot.collaboration && snapshot.protocol !== 4)
+      if (active && snapshot.protocol === 4) client = await joinStageProtocol(sceneUrl)
       if (!active) {
+        await client?.close()
         await detachScene()
         return
       }
       mounted = mountStageStudio(container, {
         project: projectId,
         modeling: stageModeling,
-        state: { initialState, throttleMs: 0, onStateChange: (state) => saveScene({ projectId, state }) },
+        state: viewer || client ? { initialState } : { initialState, throttleMs: 0, onStateChange: (state) => saveScene({ projectId, state }) },
         sync: false,
         onSaveExport: saveExport,
         objectContextMenu: (object) => canvasOrigin ? [] : stageObjectMenuItems(dramaId, sceneId, i18n.t('stage.editor.referenceInChat'), object),
@@ -171,23 +190,41 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
           theme: stageTheme,
         },
         onError: ({ message }) => toast.error(message),
-      }, () => { void close().catch(() => {}) }, <StageCoverActions cover={cover} />)
-      registerModelPicker((props) => (
+      }, () => { void close().catch(() => {}) }, viewer ? null : <StageCoverActions cover={cover} />, client)
+      if (!viewer) registerModelPicker((props) => (
         <DreamLoomModelPicker {...props} onImportFiles={(files) => importModels(files, () => {
           if (!active || !opened || closeInFlight) throw new CameraAgentError('EDITOR_UNAVAILABLE')
           if (takeover.locked()) throw new UiError('stage.editor.agentEditing')
-        })} />
+        }, mounted?.connection())} />
       ))
       editor = await mounted.open()
+      if (viewer && !client) await editor.setReadOnly(true)
+      if (active && (!viewer || client)) {
+        const connection = mounted.connection()
+        if (connection) stopCover = bindSharedCover(connection, cover)
+        setCollab({
+          sceneUrl, studio: editor, ...(connection && { connection }), revision: () => revisionAtSave,
+          disabled: false,
+          onBlockedChange: (blocked) => { collaborationBusy = blocked },
+          onReload: () => {
+            reopening = true
+            void close().then(() => {
+              if (active) setOpenAttempt((value) => value + 1)
+            }, () => { reopening = false })
+          },
+        })
+      }
       stopViewPersistence = attachStageViewPersistence({ projectId, container: canvas.current! })
-      if (initialState && !snapshot.coverVersion) cover.saved(initialState, snapshot.revision)
+      if (!viewer && !client && initialState && !snapshot.coverVersion) cover.saved(initialState, snapshot.revision)
       sceneName = name
       opened = true
       const { revision } = await editor.api.scene.getSnapshot()
-      await ipc.editorMounted({ projectId, revision })
+      await ipc.editorMounted({ projectId, revision: client?.view().snapshot?.revision ?? revision })
       if (active && destination) await ipc.sceneReady({ projectId, destination })
       if (active) setReady(true)
     })().catch(async (cause: unknown) => {
+      mounted?.unmount()
+      await client?.close().catch(report)
       await detachScene().catch(report)
       if (active) {
         stopGuard()
@@ -202,6 +239,10 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
         let prepared = false
         try {
           if (opened) {
+            const view = mounted?.connection()?.view()
+            if (!dispose && !reopening && (collaborationBusy || view?.draft || view?.editing || view?.pending || view?.lease)) {
+              throw new UiError('stage.editor.share.finish')
+            }
             await finishExport()
             await ipc.prepareSceneClose({ projectId })
             prepared = true
@@ -210,11 +251,12 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
             stopViewPersistence?.()
             stopViewPersistence = undefined
             await editor?.closeScene()
+            stopCover?.()
             await detachScene()
             if (active) {
               setReady(false)
               stopGuard()
-              if (location.hash === sceneHash) location.hash = listHash
+              if (!reopening && location.hash === sceneHash) location.hash = listHash
             }
           }
           if (dispose || !opened) mounted?.unmount()
@@ -263,13 +305,13 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
     }
     const unsubscribe = ipc.onCommand(onCommand)
     const agent = listenForDesktopCameraAgent(ipc, async (request, signal) => {
-      if (!active || !editor || !opened || sceneName === undefined) {
+      if (viewer || !active || !editor || !opened || sceneName === undefined) {
         throw new CameraAgentError('EDITOR_UNAVAILABLE')
       }
       const sceneEditor = editor
       const name = sceneName
       return takeover.run(request.turnId, signal, async (view) => {
-        const result = await runCameraAgentCommand(sceneEditor, { dramaId, sceneId, name }, request, ipc.saveAgentExport, signal, view)
+        const result = await runCameraAgentCommand(sceneEditor, { dramaId, sceneId, name, ...(client && { shared: { client, sceneUrl } }) }, request, ipc.saveAgentExport, signal, view)
         if ('revision' in result && result.type !== 'inspect') await sceneEditor.flushState()
         return result
       }, request.view)
@@ -280,6 +322,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
       stopGuard()
       unsubscribe()
       agent.dispose()
+      stopCover?.()
       stopViewPersistence?.()
       stopViewPersistence = undefined
       void takeover.release().catch(() => {})
@@ -288,16 +331,17 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
       unregisterModelPicker()
       void close(true).catch(() => {})
     }
-  }, [sceneId, dramaId, libraryBaseUrl, ipc, i18n, openAttempt, returnHash, destination, onSaveExport, finishExport])
+  }, [sceneId, dramaId, sceneUrl, libraryBaseUrl, ipc, i18n, openAttempt, returnHash, destination, onSaveExport, finishExport])
 
   return (
     <main
       ref={frame}
-      className="stage-editor relative isolate min-h-0 flex-1 overflow-hidden"
+      className="stage-editor relative isolate flex min-h-0 flex-1 flex-col overflow-hidden"
       data-theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
       data-stage-editor={sceneId}
       data-testid="stage-editor"
     >
+      {ready && collab && <DesktopCollaboration {...collab} disabled={agentEditing || status !== 'saved'} />}
       {(exportStatus || hasSaveIssue || agentEditing) && (
         <div className="stage-editor-status">
           {exportStatus}
@@ -322,7 +366,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
           )}
         </div>
       ) : null}
-      <section ref={canvas} className="stage-editor-canvas h-full" aria-label={t('stage.editor.canvasAria')} />
+      <section ref={canvas} className="stage-editor-canvas min-h-0 flex-1" aria-label={t('stage.editor.canvasAria')} />
     </main>
   )
 }

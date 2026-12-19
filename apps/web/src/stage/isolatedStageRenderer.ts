@@ -1,3 +1,4 @@
+import { appConfig } from '../config.js'
 import { CameraAgentError, cameraPreviewLimits } from '@dreamloom/script-core'
 import type { StagePreviewCamera } from './cameraPreviewRenderer.js'
 import { assertCameraAgentActive, type CameraExportCommand } from './desktopCamera.js'
@@ -107,5 +108,24 @@ export function createIsolatedStageRenderer(config: Omit<StageRendererConfig, 'c
       }
     },
     dispose,
+  }
+}
+
+// IK requires the mounted bone rig. Solve in a disposable, unsaved scene so
+// neither the playhead nor the pose tool in a collaborator's UI is disturbed.
+// Only the resulting pose key can be sent through the host's edit delegation.
+export async function isolatedPose(
+  dramaId: string, sceneId: string, snapshot: unknown, command: Parameters<StageRenderer['pose']>[0], signal: AbortSignal,
+) {
+  assertCameraAgentActive(signal)
+  const frame = createRendererFrame(signal)
+  try {
+    const renderer = await frame.ready
+    await abortable(renderer.initialize({
+      projectId: 'stage:' + sceneId, dramaId, libraryBaseUrl: appConfig.apiBase.replace(/\/api\/?$/, ''), captureOnly: false,
+    }, snapshot), signal)
+    return structuredClone(await abortable(renderer.pose(command, signal), signal))
+  } finally {
+    frame.dispose()
   }
 }

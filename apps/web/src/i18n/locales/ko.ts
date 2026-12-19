@@ -2151,6 +2151,10 @@ export const ko: typeof zhCN = {
       },
       modelImportIncomplete: '모델 가져오기가 완료되지 않았습니다',
       share: {
+        startFull: '전체 공동 작업 시작',
+        fullOnline: '전체 공동 작업 연결됨',
+        fullOffline: '전체 공동 작업 오프라인',
+        members: '온라인 구성원',
         start: '공동 편집 시작(정적 개체 이동만 가능)',
         stop: '모두의 공동 편집 종료',
         finish: '먼저 변경 사항을 적용하거나 취소하세요',

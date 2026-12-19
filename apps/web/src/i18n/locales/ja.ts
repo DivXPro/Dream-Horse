@@ -2132,6 +2132,10 @@ export const ja: typeof zhCN = {
       },
       modelImportIncomplete: 'モデルの読み込みが完了していません',
       share: {
+        startFull: 'フル共同編集を開始',
+        fullOnline: 'フル共同編集に接続中',
+        fullOffline: 'フル共同編集はオフライン',
+        members: 'オンラインメンバー',
         start: '共同編集を開始（静止オブジェクトの移動のみ）',
         stop: '全員の共同編集を終了',
         finish: '先に変更を確定または破棄してください',

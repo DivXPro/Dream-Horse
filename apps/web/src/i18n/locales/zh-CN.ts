@@ -2065,6 +2065,10 @@ const zhCNMessages = {
       },
       modelImportIncomplete: '模型导入未完成',
       share: {
+        startFull: '开启完整协作',
+        fullOnline: '完整协作已连接',
+        fullOffline: '完整协作已离线',
+        members: '在线成员',
         start: '开启协作（仅可移动静态物体）',
         stop: '为所有人关闭协作',
         finish: '请先完成或放弃当前修改',

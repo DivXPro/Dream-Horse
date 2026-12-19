@@ -1,3 +1,4 @@
+import { bindSharedCover } from '../stage/sharedCover.js'
 import { stageModeling } from '../stage/modelingAccess.js'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTheme } from 'next-themes'
@@ -45,6 +46,8 @@ import { guardDesktopStageNavigation } from '../stage/desktopNavigation.js'
 import { createIsolatedStageRenderer } from '../stage/isolatedStageRenderer.js'
 import { createSceneCover } from '../stage/sceneCover.js'
 import { StageCoverActions } from '../stage/StageCoverActions.js'
+import { useStageConnection, useStageProtocol } from '../stage/stageProtocol.js'
+import type { SharedClient } from '@dreamerbird/workbench/collaboration'
 import { useStageCollaboration } from '../stage/StageCollaboration.js'
 
 const libraryBaseUrl = appConfig.apiBase.replace(/\/api\/?$/, '')
@@ -72,6 +75,7 @@ type PendingMediaExport = {
 }
 
 function LoadedStageEditor(props: LoadedSceneProps) {
+  const { client, initialState, error } = useStageProtocol(props.sceneUrl, props.session)
   const { resolvedTheme } = useTheme()
   const [portalContainer, setPortalContainer] = useState<HTMLElement | null>(null)
 
@@ -79,22 +83,26 @@ function LoadedStageEditor(props: LoadedSceneProps) {
     if (portalContainer) return observeStageTimelineTheme(portalContainer)
   }, [portalContainer])
 
+  if (error) throw error
   return (
     <main
       ref={setPortalContainer}
       className="stage-editor relative isolate flex min-h-0 flex-1 flex-col overflow-hidden"
       data-theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
       data-stage-editor={props.session.scene.id}
+      data-stage-protocol={props.session.protocol ?? 3}
       data-testid="stage-editor"
     >
-      {portalContainer && (
-        <StageEditorContent {...props} portalContainer={portalContainer} />
+      {portalContainer && (props.session.protocol !== 4 || client) && (
+        <StageEditorContent {...props} portalContainer={portalContainer} client={client} initialState={initialState} />
       )}
     </main>
   )
 }
 
 function StageEditorContent({
+  client,
+  initialState,
   sceneUrl,
   session,
   onReload,
@@ -104,10 +112,10 @@ function StageEditorContent({
   onSaveExport,
   exportStatus,
   onLoadingChange,
-}: LoadedSceneProps & { portalContainer: HTMLElement }) {
+}: LoadedSceneProps & { portalContainer: HTMLElement; client: SharedClient | undefined; initialState: unknown }) {
   const { t, i18n } = useTranslation()
   const { scene, state } = session
-  const readOnly = !!session.collaboration || session.canEdit === false
+  const readOnly = (!client && !!session.collaboration) || session.canEdit === false
   const sceneHash = location.hash
   const [status, setStatus] = useState<'saved' | 'saving' | 'error' | 'conflict'>('saved')
   const [agentEditing, setAgentEditing] = useState(false)
@@ -121,12 +129,14 @@ function StageEditorContent({
   }, scene), [scene, portalContainer])
   const agentLock = useRef(false)
   const exiting = useRef(false)
+  const lifecycle = useRef(0)
   const storage = useMemo(() => createHttpLibrarySource({
     baseUrl: libraryBaseUrl,
     dramaId: scene.dramaId,
   }), [scene.dramaId])
 
   useEffect(() => {
+    const generation = ++lifecycle.current
     const flush = (): Promise<void> => studioRef.current?.flushState() ?? Promise.resolve()
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden') void flush().catch(() => {})
@@ -135,17 +145,19 @@ function StageEditorContent({
     return () => {
       document.removeEventListener('visibilitychange', onVisibilityChange)
       void beginStageSceneExit(flush, async () => {
+        if (generation !== lifecycle.current) return
         exiting.current = true
+        session.dispose?.()
         await disposeWorkbench().catch(() => {})
         await resetWorkbench()
       })
     }
-  }, [])
+  }, [session])
 
   const studio = useWorkbench({
     project: `stage:${scene.id}`,
     modeling: stageModeling,
-    state: readOnly ? { initialState: scene.state } : {
+    state: client ? { initialState } : readOnly ? { initialState: scene.state } : {
       ...state,
       onStateChange: async (content) => {
         if (exiting.current) return
@@ -182,13 +194,16 @@ function StageEditorContent({
     },
   })
 
+  const connection = useStageConnection(studio, client, storage)
+  useEffect(() => connection ? bindSharedCover(connection, cover) : undefined, [connection, cover])
+  const ready = studio.ready && (!client || !!connection)
   studioRef.current = studio
   const { bar, toggleButton, blocked, switching } = useStageCollaboration({
-    sceneUrl, session, studio: studioRef, ready: studio.ready, onReload,
+    sceneUrl, session, studio: studioRef, ready, onReload, ...(connection && { connection }),
     disabled: status !== 'saved' || remoteChanged || agentEditing,
   })
-  const locked = readOnly || switching
-  useStageObjectNames(studio.ready && !locked ? studio.sceneProps.project : undefined)
+  const locked = readOnly || switching || (!!client && !connection)
+  useStageObjectNames(studio.ready && !client && !locked ? studio.sceneProps.project : undefined)
 
   useEffect(() => {
     if (!studio.ready || session.collaboration || switching) return
@@ -225,11 +240,11 @@ function StageEditorContent({
         onImportFiles={(files) => importModels(files, () => {
           if (agentLock.current) throw new UiError('stage.editor.agentEditing')
           if (!studioRef.current?.ready || exiting.current) throw new UiError('stage.operationFailed')
-        })}
+        }, connection)}
       />
     ))
     return unregisterModelPicker
-  }, [studio.api, locked])
+  }, [studio.api, locked, connection])
 
   const locale = studioLocale(i18n.resolvedLanguage ?? i18n.language)
   useEffect(() => {
@@ -242,13 +257,13 @@ function StageEditorContent({
   }, [portalContainer, scene.id, studio.ready])
 
   useEffect(() => {
-    if (locked || !studio.ready || !studio.api || !scene.state || scene.coverVersion) return
+    if (client || locked || !studio.ready || !studio.api || !scene.state || scene.coverVersion) return
     let active = true
     void studio.api.ready.then(() => {
       if (active && session.revision() === scene.revision) cover.saved(scene.state, scene.revision)
     }).catch(() => {})
     return () => { active = false }
-  }, [cover, scene, session, studio.ready, studio.api, locked])
+  }, [cover, scene, session, studio.ready, studio.api, locked, client])
 
   useEffect(() => {
     if (locked || window.dreamloomCamera || !studio.ready) return
@@ -259,7 +274,7 @@ function StageEditorContent({
     void studio.api?.ready.then(() => {
       if (!mounted) return
       detach = attachBrowserCameraEditor(
-        { dramaId: scene.dramaId, sceneId: scene.id, name: scene.name }, () => studioRef.current!,
+        { dramaId: scene.dramaId, sceneId: scene.id, name: scene.name, ...(client && { shared: { client, sceneUrl } }) }, () => studioRef.current!,
         (locked) => {
           if (!mounted) return
           agentLock.current = locked
@@ -293,9 +308,9 @@ function StageEditorContent({
       detach?.()
       renderer.dispose()
     }
-  }, [studio.ready, studio.api, scene.dramaId, scene.id, scene.name, i18n, locked])
+  }, [studio.ready, studio.api, scene.dramaId, scene.id, scene.name, i18n, locked, client, sceneUrl])
 
-  useLayoutEffect(() => onLoadingChange?.(!studio.ready), [onLoadingChange, studio.ready])
+  useLayoutEffect(() => onLoadingChange?.(!ready), [onLoadingChange, ready])
 
   if (studio.error) throw studio.error
   return (
@@ -318,7 +333,8 @@ function StageEditorContent({
       )}
       {bar}
       <section className="stage-editor-canvas flex-1" aria-label={t('stage.editor.canvasAria')}>
-        {studio.ready && <WorkbenchViewport {...studio.sceneProps}
+        {ready && studio.ready && <WorkbenchViewport {...studio.sceneProps}
+          {...(connection && { collaboration: connection })}
           headerActions={<>
             {toggleButton}
             {!locked && !agentEditing && <StageCoverActions cover={cover} />}

@@ -39,3 +39,19 @@ describe('stage runtime', () => {
     expect(kinds).toContain('leave')
   })
 })
+
+it('activates a never-saved scene and preserves legacy labels without mutating the source', () => {
+  expect(prepareStageMigration(null)).toMatchObject({sheetsById: {Scene: {}}})
+  const state = scene()
+  const objects = state.sheetsById.Scene.staticOverrides.byObject
+  Object.assign(objects, {
+    Placements: {list: JSON.stringify([{key: 'Box', uid: 'box', primitive: 'box', position: {x: 0, y: 0, z: 0}}])},
+    Box: {position: {x: 0, y: 0, z: 0}},
+    'DreamLoom / Object Names': {names: '{"Box":"My box"}'},
+  })
+  const migrated = prepareStageMigration(state)
+  expect(migrated).toMatchObject({sheetsById: {Scene: {staticOverrides: {byObject: {
+    'Workbench / Outline': {data: expect.stringContaining('My box')},
+  }}}}})
+  expect(objects).not.toHaveProperty('Workbench / Outline')
+})

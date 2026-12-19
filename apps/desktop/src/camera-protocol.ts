@@ -18,6 +18,9 @@ export type CameraSceneSnapshot = {
   initialState: unknown
   name: string
   revision: number
+  protocol?: 3 | 4
+  canEdit?: boolean
+  collaboration?: boolean
   coverVersion?: string
   coverLocked?: boolean
 }

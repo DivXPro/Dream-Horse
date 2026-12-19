@@ -1,4 +1,4 @@
-import { HttpPatchAdapter, loadSceneSyncState } from '@dreamerbird/workbench/scene-sync'
+import { HttpPatchAdapter, loadSceneSyncState, SceneCommitRejectedError } from '@dreamerbird/workbench/scene-sync'
 import type { SceneSyncState } from '@dreamerbird/workbench/scene-sync'
 import type { StageSceneDocument } from '@dreamloom/script-core'
 import { stageFetch } from './api.js'
@@ -11,6 +11,7 @@ export type StageSceneSession = {
   state: SceneSyncState
   revision(): number
   ownsCommit(commitId: string): boolean
+  dispose?(): void
 }
 
 export async function loadStageSceneSession(sceneUrl: string): Promise<StageSceneSession> {
@@ -20,10 +21,20 @@ export async function loadStageSceneSession(sceneUrl: string): Promise<StageScen
   let collaboration = false
   let canEdit = true
   let lastCommit: string | null = null
+  let disposed = false
+  const pendingWrites = new Set<AbortController>()
   const request: typeof fetch = async (input, init) => {
     if (init?.method) {
+      if (disposed || protocol === 4) throw new SceneCommitRejectedError('Scene session is no longer writable')
+      const controller = new AbortController()
+      pendingWrites.add(controller)
       lastCommit = new Headers(init.headers).get('Idempotency-Key')
-      const response = await fetch(input, init)
+      let response: Response
+      try {
+        response = await fetch(input, { ...init, signal: controller.signal })
+      } finally {
+        pendingWrites.delete(controller)
+      }
       if (response.ok) {
         const tag = /^"(\d+)"$/.exec(response.headers.get('ETag') ?? '')
         if (tag) revision = Math.max(revision, Number(tag[1]))
@@ -42,7 +53,15 @@ export async function loadStageSceneSession(sceneUrl: string): Promise<StageScen
   }
   const state = await loadSceneSyncState(new HttpPatchAdapter(sceneUrl, request), { throttleMs: 0 })
   if (!scene) throw new Error('Scene not found')
-  return { scene, protocol, collaboration, canEdit, state, revision: () => revision, ownsCommit: (commitId) => commitId === lastCommit }
+  return {
+    scene, protocol, collaboration, canEdit, state,
+    revision: () => revision,
+    ownsCommit: (commitId) => commitId === lastCommit,
+    dispose: () => {
+      disposed = true
+      for (const controller of pendingWrites) controller.abort()
+    },
+  }
 }
 
 export async function setSceneCollaboration(sceneUrl: string, revision: number, enabled: boolean) {
@@ -108,4 +127,26 @@ export function watchStageScene(
     clearTimeout(reconnect)
     socket.close()
   }
+}
+
+// After an activation has been sent, only a fresh read can establish whether
+// the old editor may be unlocked. Never retry a possibly committed switch.
+export class StageActivationUncertain extends Error {}
+
+export async function activateStageProtocol(sceneUrl: string, revision: number) {
+  const preflight = await stageFetch<{ revision: number }>(fetch, sceneUrl + '/preflight', { method: 'POST' })
+  if (preflight.revision !== revision) throw new Error('Scene revision changed')
+  try {
+    await stageFetch(fetch, sceneUrl + '/activate', {
+      method: 'POST', headers: { 'If-Match': '"' + revision + '"' },
+    })
+  } catch (cause) {
+    const latest = await loadStageSceneSession(sceneUrl).catch(() => undefined)
+    if (latest?.protocol === 4) return latest
+    if (latest && latest.revision() === revision && !latest.collaboration) throw cause
+    throw new StageActivationUncertain('Scene activation could not be confirmed', { cause })
+  }
+  return loadStageSceneSession(sceneUrl).catch(cause => {
+    throw new StageActivationUncertain('Activated scene could not be loaded', { cause })
+  })
 }

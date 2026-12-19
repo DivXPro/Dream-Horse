@@ -1,3 +1,4 @@
+import { cameraPipePlan, editSharedCamera, editSharedStage, sharedCameraSnapshot, submitCameraEdits, type SharedCameraScene } from './sharedCameraAgent.js'
 import { pipeError } from './pipeError.js'
 import { withModelingAccess } from './modelingAccess.js'
 import { characterPathClipProgress, parseCharacterPathTimeline } from '@camera-sdk/characterPaths/timeline.js'
@@ -12,7 +13,7 @@ import { editCameraStage, listCameraStageResources, waitForMountedStageObject } 
 import { describeDefaultPose } from './cameraStagePose.js'
 import { readStageObjectNames } from './stageObjectNames.js'
 
-type CameraScene = { dramaId: string; sceneId: string; name: string }
+type CameraScene = { dramaId: string; sceneId: string; name: string; shared?: SharedCameraScene }
 type CommandHandler = (request: CameraAgentRequest, signal: AbortSignal) => Promise<CameraAgentResult>
 
 type CameraPreviewResult = Extract<CameraAgentResult, { type: 'previewFrames' }>
@@ -130,6 +131,11 @@ export async function runCameraAgentCommand(
   const api = editor.api
   if (!api) throw new CameraAgentError('EDITOR_UNAVAILABLE')
   const { project } = editor.sceneProps
+  const { shared } = scene
+  const observed = shared && sharedCameraSnapshot(shared)
+  if (shared && !request.turnId && ['editStage', 'createCamera', 'updateCamera'].includes(command.type)) {
+    throw new CameraAgentError('EDITOR_UNAVAILABLE')
+  }
 
   switch (command.type) {
     case 'openProductionStage':
@@ -138,12 +144,14 @@ export async function runCameraAgentCommand(
     case 'inspectContext': {
       const context = await api.context.inspect()
       const capabilities = () => api.modeling.capabilities()
-      const { topologyOperations, readOnlyReason, version, backend, primitives, operations, modifiers, limits } = await (request.turnId
+      const { topologyOperations, readOnlyReason, version, backend, primitives, operations, modifiers, limits } = await (request.turnId && !shared
         ? withModelingAccess(project, signal, capabilities)
         : capabilities())
       assertCameraAgentActive(signal)
       return parseCameraAgentResult({
-        type: command.type, sceneId, ...context, topologyOperations, readOnlyReason,
+        type: command.type, sceneId, ...context, topologyOperations,
+        readOnlyReason: readOnlyReason === 'READ_ONLY' && shared?.client.view().status?.canEdit &&
+          shared.client.view().status?.access.modeling ? undefined : readOnlyReason,
         modeling: { version, backend, primitives, operations, modifiers, limits },
       })
     }
@@ -154,10 +162,11 @@ export async function runCameraAgentCommand(
         objectId: command.objectId, ...(command.topology && { topology: true }),
         ...(command.faces && { offset, limit }),
       }, signal)
+      if (shared) sharedCameraSnapshot(shared, observed?.revision)
       const mesh = topology?.mesh
       assertCameraAgentActive(signal)
       return parseCameraAgentResult({
-        type: command.type, sceneId, objectId: objectId ?? command.objectId, revision, inputHash, stats,
+        type: command.type, sceneId, objectId: objectId ?? command.objectId, revision: observed?.revision ?? revision, inputHash, stats,
         placementId, sourceId, sources, warnings,
         ...(command.faces && { offset, totalFaces, faces }),
         ...(mesh && topology && { topology: {
@@ -178,6 +187,13 @@ export async function runCameraAgentCommand(
       }, command)
     }
     case 'validatePipe': {
+      if (shared && observed) {
+        try {
+          const { commands, steps, assetIds } = await cameraPipePlan(observed.state, command.script, api)
+          const revision = commands.length ? await submitCameraEdits(shared, commands, observed.revision, signal, true) : observed.revision
+          return { type: command.type, sceneId, steps, assetIds, revision }
+        } catch (error) { throw pipeError(error) }
+      }
       const validate = () => api.pipe.validate({ script: command.script })
       const plan = await (request.turnId ? withModelingAccess(project, signal, validate) : validate()).catch((error: unknown) => {
         assertCameraAgentActive(signal)
@@ -193,13 +209,14 @@ export async function runCameraAgentCommand(
         api.sequence.getState(),
         api.collections?.list(),
       ])
-      const { revision } = snapshot
+      const revision = observed?.revision ?? snapshot.revision
       const timeSeconds = Math.min(view.timeSeconds, sequence.length)
       const objects = view.sampleObjects && (sequence.playing || Math.abs(timeSeconds - sequence.position) > 1e-6)
         ? await view.sampleObjects(timeSeconds, signal)
         : snapshot.objects
       assertCameraAgentActive(signal)
-      const names = readStageObjectNames(project)
+      if (shared) sharedCameraSnapshot(shared, revision)
+      const names = shared ? new Map<string, string>() : readStageObjectNames(project)
       const cameras = objects.flatMap(({ kind, id, key, name, props }) => {
         if (kind !== 'camera' || !isCameraId(id)) return []
         const position = readVector(props?.position)
@@ -246,6 +263,13 @@ export async function runCameraAgentCommand(
       }
     }
     case 'listResources': {
+      if (shared && observed && command.kind === 'poseControls') {
+        const { isolatedPose } = await import('./isolatedStageRenderer.js')
+        const result = await isolatedPose(scene.dramaId, sceneId, observed.state, command, signal)
+        sharedCameraSnapshot(shared, observed.revision)
+        if ('value' in result) throw new CameraAgentError('INVALID_STAGE_EDIT')
+        return result
+      }
       const result = await listCameraStageResources(api, command, editor.getCommittedSceneState, signal)
       assertCameraAgentActive(signal)
       return result
@@ -289,9 +313,33 @@ export async function runCameraAgentCommand(
     case 'editStage': {
       const { operation } = command
       const namedPlacement = (operation.type === 'placeModel' || operation.type === 'placePrimitive') && operation.name
-      const edit = () => editCameraStage(api, project, namedPlacement ? {
+      const prepared = namedPlacement ? {
         ...command, operation: { ...operation, name: stageObjectLabel(namedPlacement, scene.name) },
-      } : command, signal, (position) => { view.timeSeconds = position }, editor.getCommittedSceneState)
+      } : command
+      if (shared) {
+        if (api.context && (await api.context.inspect()).busy) throw new CameraAgentError('CONTEXT_CHANGED')
+        assertCameraAgentActive(signal)
+        const { revision } = sharedCameraSnapshot(shared, command.expectedRevision)
+        if (operation.type === 'seekTimeline') {
+          if (operation.timeSeconds > (await api.sequence.getState()).length) throw new CameraAgentError('INVALID_STAGE_EDIT')
+          view.timeSeconds = operation.timeSeconds
+          return { type: command.type, sceneId, revision, operation }
+        }
+        if (operation.type === 'selectModels') {
+          const { objectIds } = await api.selection.selectObjects({ objectIds: operation.objectIds, mode: 'replace' })
+          if (objectIds.length !== operation.objectIds.length || operation.objectIds.some((id, i) => id !== objectIds[i])) {
+            throw new CameraAgentError('CONTEXT_CHANGED')
+          }
+          return { type: command.type, sceneId, revision, operation }
+        }
+        if (operation.type === 'extendTimeline' && operation.durationSeconds <= (await api.sequence.getState()).length) {
+          throw new CameraAgentError('INVALID_STAGE_EDIT')
+        }
+        const result = await editSharedStage(shared, prepared, signal, api, scene.dramaId).catch(error => { throw pipeError(error) })
+        if (operation.type === 'deleteObject' && operation.objectId === view.cameraId) delete view.cameraId
+        return result
+      }
+      const edit = () => editCameraStage(api, project, prepared, signal, (position) => { view.timeSeconds = position }, editor.getCommittedSceneState)
       const needsLease = request.turnId && (operation.type === 'executePipe' ||
         operation.type === 'createMesh' || operation.type === 'editMeshes' || operation.type === 'editTopology' ||
         operation.type === 'editModifiers' || operation.type === 'bakeModel')
@@ -315,7 +363,7 @@ export async function runCameraAgentCommand(
         const { x, y, z } = camera.rotation
         return { position, rotation: { x, y, z } }
       })()
-      const { objectId, revision } = await api.cameras.create({ transform })
+      const { objectId, revision } = shared ? await editSharedCamera(shared, transform, signal) : await api.cameras.create({ transform })
       assertCameraAgentActive(signal)
       if (!isCameraId(objectId)) throw new CameraAgentError('COMMAND_FAILED')
       return { type: command.type, sceneId, objectId, revision }
@@ -324,7 +372,7 @@ export async function runCameraAgentCommand(
       const { objectId, position, rotation, expectedRevision } = command
       // The SDK expects world coordinates and XYZ Euler angles in radians.
       const props = { ...(position && { position }), ...(rotation && { rotation }) }
-      const { revision } = await api.objects.update({
+      const { revision } = shared ? await editSharedCamera(shared, props, signal, command) : await api.objects.update({
         objectId,
         props,
         ...(expectedRevision !== undefined && { expectedRevision }),

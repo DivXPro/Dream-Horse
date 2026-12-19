@@ -6,7 +6,7 @@ import { sharedTargets, type SharedRequest, type SharedResult } from '@dreamerbi
 import { eq } from 'drizzle-orm'
 import type { FastifyInstance } from 'fastify'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { dramaMembers } from '../src/db/schema.js'
+import { dramaMembers, scene3dLibraryEntries } from '../src/db/schema.js'
 import { LOCAL_USER_ID } from '../src/identity.js'
 import { buildServer } from '../src/server.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
@@ -71,6 +71,7 @@ async function session(userId = LOCAL_USER_ID, resume?: string) {
   const response = await post('sessions', resume ? { resume } : {}, { 'x-test-user': userId })
   expect(response.statusCode, response.body).toBe(200)
   expect(response.json().sessionId).toEqual(expect.any(String))
+  expect(response.json().hostRevision).toEqual(expect.any(Number))
   return response.json().sessionId as string
 }
 
@@ -133,6 +134,27 @@ test('protocol binds sessions to members, checks current role and rejects forged
   expect((await post('rollback', {}, { ...match(3), 'x-test-user': 'peer' })).statusCode).toBe(403)
   await app.db.delete(dramaMembers).where(eq(dramaMembers.userId, 'peer'))
   expect((await send(viewer, { kind: 'snapshot' }, 'peer')).statusCode).toBe(404)
+})
+
+test('refreshes visible library entries without dropping existing leases or granting viewers edits', async () => {
+  const incarnation = await activate()
+  await app.db.insert(dramaMembers).values({ dramaId: 'w1', userId: 'viewer', role: 'viewer', createdAt: 1 })
+  const owner = await session()
+  const viewer = await session('viewer')
+  const held = (await run(owner, move(incarnation))).lease!
+  const place = (id: string, base = 0): SharedRequest => ({
+    kind: 'acquire', base, incarnation,
+    intent: { kind: 'edit', edits: [{ uid: 'new-model', source: `target | place_model("${id}",[0,0,0],name="Model")` }] },
+  })
+  const entry = (id: string, dramaId: string) => ({ id, dramaId, userId: 'u', kind: 'model' as const,
+    name: 'Model', scope: 'drama' as const, entryJson: { id, kind: 'model', name: 'Model', rig: 'rig' }, createdAt: 1, updatedAt: 1 })
+  await app.db.insert(scene3dLibraryEntries).values([entry('stageasset_visible', 'w1'), entry('stageasset_hidden', 'w2')])
+  expect((await send(owner, place('stageasset_hidden'))).json()).toMatchObject({ ok: false })
+  expect((await send(viewer, place('stageasset_visible'), 'viewer')).statusCode).toBe(403)
+  const committed = await run(owner, { kind: 'commit', id: held.id, fence: held.fence, requestId: 'held-before-refresh' })
+  expect(committed.receipt?.result).toBe('COMMITTED')
+  const placed = await run(owner, place('stageasset_visible', 1))
+  expect(placed.lease).toBeDefined()
 })
 
 test('commits through the SDK, recovers receipts after restart, restores a version and rolls back', async () => {

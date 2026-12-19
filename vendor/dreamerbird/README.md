@@ -4,6 +4,7 @@ The workspace pins Workbench, Core, R3F, React and Dataverse 2.10.0-rc.1 via
 repo-relative tarballs and SHA-512 in pnpm-lock.yaml. The Workbench archive
 includes the async shared authority from DreamBird commit
 `b2467ec7f05ea859d938c4bb20f239948fa76676` on top of `19453e84`.
+The versioned host patch also includes the component-curve changes from DreamBird `284347f5` in both the UI modules and the collaboration bundle.
 This candidate is not an npm release. Keep the host patch and the archive
 digests together. See [migration and rollback](../../docs/dreambird-integration.md#候选迁移与回滚).
 

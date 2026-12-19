@@ -1,3 +1,6 @@
+import { bindSharedCover } from './sharedCover.js'
+import { stageSceneUrl } from './api.js'
+import { joinStageProtocol } from './stageProtocol.js'
 import { stageModeling } from './modelingAccess.js'
 import { CameraAgentError } from '@dreamloom/script-core'
 import type { CameraIpc } from '../../../desktop/src/camera-protocol.js'
@@ -21,10 +24,15 @@ export async function installBackgroundStageEditor(ipc: CameraIpc) {
   const container = document.getElementById('root')!
   container.style.height = '100vh'
   const cover = createSceneCover({ sceneId, dramaId, libraryBaseUrl, container, editor: () => null }, snapshot)
+  const sceneUrl = stageSceneUrl({ dramaId, baseUrl: libraryBaseUrl }, sceneId)
+  const client = snapshot.protocol === 4 ? await joinStageProtocol(sceneUrl).catch(async error => {
+    await ipc.sceneClosed({ projectId }).catch(() => {})
+    throw error
+  }) : undefined
   const mounted = mountStageStudio(container, {
     project: projectId,
     modeling: stageModeling,
-    state: {
+    state: client ? { initialState } : {
       initialState, throttleMs: 0,
       async onStateChange(state) {
         const revision = await ipc.saveScene({ projectId, state })
@@ -35,22 +43,25 @@ export async function installBackgroundStageEditor(ipc: CameraIpc) {
     storage: library,
     assets: { baseUrl: CAMERA_CATALOG_URL, includeBuiltinPoses: false },
     scene: { includeDemoModel: false },
-  })
+  }, undefined, undefined, client)
 
+  let stopCover: (() => void) | undefined
   try {
     const editor = await mounted.open()
+    const connection = mounted.connection()
+    if (connection) stopCover = bindSharedCover(connection, cover)
     const { api } = editor
     const renderer = createIsolatedStageRenderer({ projectId, dramaId, libraryBaseUrl })
     // Keep the SDK locked for the whole turn. If a Pipe step starts after
     // cancellation, it must not fall back to unrestricted interactive editing.
-    const takeover = createCameraAgentTakeover(locked => editor.setReadOnly(locked), () => {}, renderer.dispose, {
+    const takeover = createCameraAgentTakeover(locked => client ? Promise.resolve() : editor.setReadOnly(locked), () => {}, renderer.dispose, {
       async sampleObjects(timeSeconds, signal) {
         await waitForCameraModels(api, signal)
         await api.sequence.seek({ position: timeSeconds })
         return (await api.scene.getSnapshot()).objects
       },
       async preview(camera, timesMs, signal) {
-        await editor.flushState()
+        if (!client) await editor.flushState()
         return renderer.preview(editor.getCommittedSceneState(), camera, timesMs, signal)
       },
       async export(command, signal) {
@@ -71,20 +82,19 @@ export async function installBackgroundStageEditor(ipc: CameraIpc) {
         } else if (request.command.type === 'updateCamera') {
           await waitForMountedStageObject(api, request.command.objectId, signal)
         }
-        const result = await runCameraAgentCommand(editor, { dramaId, sceneId, name }, request, ipc.saveAgentExport, signal, view)
-        if ('revision' in result && result.type !== 'inspect') {
-          await editor.flushState()
-        }
+        const result = await runCameraAgentCommand(editor, { dramaId, sceneId, name, ...(client && { shared: { client, sceneUrl } }) }, request, ipc.saveAgentExport, signal, view)
+        if (!client && 'revision' in result && result.type !== 'inspect') await editor.flushState()
         return result
       }, request.view), (id) => { void takeover.release(id).catch(() => {}) })
     let savingForClose: Promise<void> | undefined
     const stopCommands = ipc.onCommand(async (command, requestId) => {
       if (command.type !== 'dispose') throw new CameraAgentError('COMMAND_FAILED')
       // A retried close can arrive while the previous flush is still running.
-      savingForClose ??= agent.drain().then(() => takeover.release()).then(() => editor.flushState())
+      savingForClose ??= agent.drain().then(() => takeover.release()).then(() => client ? undefined : editor.flushState())
         .finally(() => { savingForClose = undefined })
       await savingForClose
       await ipc.confirmBackgroundSave(requestId)
+      stopCover?.()
       await editor.closeScene()
       agent.dispose()
       renderer.dispose()
@@ -92,8 +102,9 @@ export async function installBackgroundStageEditor(ipc: CameraIpc) {
       mounted.unmount()
     })
     const { revision } = await api.scene.getSnapshot()
-    await ipc.editorMounted({ projectId, revision })
+    await ipc.editorMounted({ projectId, revision: client?.view().snapshot?.revision ?? revision })
   } catch (error) {
+    stopCover?.()
     mounted.unmount()
     await ipc.sceneClosed({ projectId }).catch(() => {})
     throw error

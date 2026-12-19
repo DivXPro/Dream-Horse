@@ -2151,6 +2151,10 @@ export const es: typeof zhCN = {
       },
       modelImportIncomplete: 'No se completó la importación del modelo',
       share: {
+        startFull: 'Iniciar colaboración completa',
+        fullOnline: 'Colaboración completa conectada',
+        fullOffline: 'Colaboración completa desconectada',
+        members: 'Miembros en línea',
         start: 'Iniciar colaboración (solo mover objetos estáticos)',
         stop: 'Finalizar la colaboración para todos',
         finish: 'Primero confirma o descarta los cambios',
