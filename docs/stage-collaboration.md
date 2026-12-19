@@ -1,12 +1,20 @@
 # 摄影棚单人 Studio、Agent 与多人协作
 
-## 新建与复制
+## 新建、复制与导入
 
 Web 和桌面 Studio、Camera Agent 新建剧目场景时都发送 `protocol: 4`。服务端在同一数据库事务中写入场景、权威状态和初始版本。单个用户进入后即可委托 Agent 编辑。增加其他成员时沿用同一协议、成员校验、资源租约和冲突处理。复制场景时客户端传 `inheritProtocol: true`，协议 4 副本获得独立的修订号、历史和会话。旧调用方省略这些字段时保留旧行为。
 
+全局库发布的是只读快照。Studio 调用 `POST /api/dramas/:dramaId/scenes3d/import`，请求体包含 `sourceSceneId` 和 `protocol: 4`。服务端预检已发布的资产，重映射库条目，复核来源修订和目标剧目写权限，初始化独立的协议 4 场景。源场景的会话、授权、审计、请求和撤销记录都留在原剧目。旧接口省略协议或传入 3 时保留协议 3 行为。无法通过协议 4 迁移预检的场景需先修复来源再发布。
+
 委托中指定 `history: "issuer"` 后，用户可在 Studio 中撤销和重做 Agent 的事务。服务端从认证上下文确定签发者，保留独立的 Agent 审计身份。受委托的 Agent 不能借用用户历史执行撤销。普通委托仍沿用独立历史。
 
-新结构化操作 `duplicateObject`、`setParent`、`updateProperty`、`transformModels`、`importModel` 和 `editTimelineKeys` 需要协议 4。先用 `listResources` 的 `timelineKeys` 查询已有姿势或变换关键帧和对应修订号。按同一模型、同一属性选取 1 至 512 个时间点，一次移动、复制、删除或修改插值。批量变换按展开后的命令数计入预算。模型导入引用已获访问权限的 GLB 摘要，放置使用返回的资产 ID。宿主负责文件选择和转换。在同一标签页刷新后重新选择原文件，客户端以上传 ID 查询 `GET /uploads/:id?verifyChunks=1`，仅补传缺失或摘要不符的片。显式取消清理会话，过期后重新上传。
+结构化操作 `editGeometry`、`duplicateObject`、`setParent`、`updateProperty`、`transformModels`、`importModel` 和 `editTimelineKeys` 需要协议 4。先用 `listResources` 的 `timelineKeys` 查询已有姿势或变换关键帧和对应修订号。按同一模型、同一属性选取 1 至 512 个时间点，一次移动、复制、删除或修改插值。批量变换按展开后的命令数计入预算。模型导入引用已获访问权限的 GLB 摘要，放置使用返回的资产 ID。宿主负责文件选择和转换。在同一标签页刷新后重新选择原文件，客户端以上传 ID 查询 `GET /uploads/:id?verifyChunks=1`，仅补传缺失或摘要不符的片。显式取消清理会话，过期后重新上传。
+
+## Agent 编辑与查询
+
+- 查询路径时用 `listResources` 指定 `kind: "pathPoints"`、`pathId` 和从零开始的 `offset`，每页最多 32 个点。使用返回的 `path.revision` 和点 ID 调用 `editPath`。点坐标和切线偏移使用路径局部坐标。定时参数 `u: null` 恢复自动分配。
+- 用 `createAnchor` 创建锚点，`setAnchorParent` 和 `setCameraAim` 接收目标 ID 或用于解绑的 `null`。通过 `inspect` 的 `anchorParent` 和 `aimTarget` 验证结果。后台 MCP 创建及更新相机必须带当前绑定页面返回的修订号，重开后重新查询。
+- 协议 4 下先用 `inspectModel` 读取 `geometryActions`、`inputHash` 与修订号。`editGeometry` 的 `action` 从返回列表选取，`expectedInputHash` 填输入摘要。共享实例可先执行 `makeIndependent`，再单独编辑。`convertTopology` 保留可恢复来源，`restoreTopology` 会回到该来源。`applyModifiers` 生成可编辑网格并消耗修改器栈，回退使用个人撤销。
 
 ## 完整协作（协议 4）
 

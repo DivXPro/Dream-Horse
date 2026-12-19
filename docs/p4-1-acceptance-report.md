@@ -1,10 +1,106 @@
 # P4 单人 Studio 与 Agent 协作验收报告
 
+## studio.5 最终制品
+
+最终交付使用 DreamBird `3917ae754`、`16784cded` 和 DreamLoom `269264bc` 锁定的 Workbench `2.10.0-rc.1-studio.5`。以下记录区分最终制品复测与此前执行的全量回归，重复覆盖不累计计数。
+
+| 检查 | 最终制品实测 |
+| --- | --- |
+| SDK | 聚焦 4 个文件 27 项通过。场景全量 306 套件 2700 项通过，32.641 秒，Jest 仍提示有 Worker 退出时被强制终止。类型检查、生产构建和打包通过。 |
+| 独立安装 | 项目离线冻结安装及独立消费者安装通过。临时目录安装 115 个依赖，下载 0 个。五个 SDK 归档与锁文件校验一致。独立消费者能加载权威入口、编译 WASM，协作模块、WASM、Worker 与两个修复模块的摘要和源码构建相同。 |
+| 宿主 | 服务端摄影棚 16 文件 118 项通过，21.34 秒。Web 制品与共享 Agent 测试 42 项通过。Web、桌面生产构建通过。后台 MCP 生产 Chromium 测试通过，24.755 秒。Web、服务端、桌面、独立 Agent、摄影棚 E2E 严格类型复测通过。模型和跨剧目导入、旧 WebSocket 冲突两项应用复测通过，36.9 秒。Web Worker 慢启动、超时与恢复验证通过，桌面生产 Worker 与 WASM 联合执行通过。 |
+| 双 Chromium | 四个脚本全部通过。协议 3 同步耗时 57、98、4934 毫秒，末次包含断线恢复。协议 4 验证授权、冲突、Manny Mixamo、关键帧回滚和人机交替编辑。`p41-consistency.mts` 依序验证 X 平移、Z 旋转、X 缩放、XZ、XY、YZ 平面缩放和等比缩放。继续执行混合拆分、断线续传、关联 glTF、FBX、1000 条事务及跨剧目副本编辑、撤销重做和重开。 |
+| macOS Electron | 其余 20 个项目用例中 19 项通过，耗时 1.9 分钟。Male、Female 分别在编辑器和后台执行局部及全身 IK，检查第 0、1 秒两个姿势键。覆盖后台切割与重开、相机导出、动画恢复和双会话。`camera-agent.spec.ts:750` 的既有条件仅在 desktop 项目执行双会话断流测试，该项目通过，camera-subprocess 项目跳过 1 项。连同前一组 8 项，共 27 项通过。 |
+
+平面缩放初次选取 XZ 控件的坐标有误，按实际拾取块位置修正。随后 YZ 切换至等比缩放连续复现未提交。浏览器跟踪显示租约申请成功，之后直接释放。显式结束 Agent 回合、等待绘制和重新选择对象后仍复现。SDK 修复后，YZ 的三轴结果为 `[1, 1.2589973042151068, 1.3268123126612725]`，撤销后从单位缩放开始拖动等比块，三个分量均为 `1.3427697017850024`。两条路径逐轴核对并保留相同的用户历史断言。
+
+## studio.4 及宿主验收
+
+本轮从 DreamLoom `37b4a2cb`、DreamBird `64bc132d3` 开始。SDK 修复为 `d2a693457`，宿主锁定制品为 `255373e2`。下方旧版结果按执行阶段保留。优先验证新建单人协议 4 场景内用户与 Agent 的交替操作，同时回归旧场景和多人协议。
+
+| 检查 | 本轮结果 |
+| --- | --- |
+| DreamBird 场景 | 304 套件 2695 项通过，30.995 秒。Jest 报一个 Worker 未正常退出，主进程退出码 0。 |
+| SDK 构建及安装 | Workbench 类型检查、生产构建、打包通过。五个 SDK 包隔离目录离线冻结安装通过，协作模块、WASM 和 Worker 摘要与源码构建产物相同。安装提示现有工作区循环依赖及 Three 类型 peer 依赖。 |
+| DreamLoom 包与服务 | stage-runtime 4、script-core 442、agent-runtime 119、服务端 1388、agent-service 30、桌面 205 项通过。服务端耗时 43.25 秒。 |
+| Web | 全量 211 个文件中 210 个直接通过，2104 项通过，1 项失败。Sonner 已插入提示节点，动画挂载前元素仍不可见。保留可见性和原图断言，等待挂载完成后复测 `test/props-view.test.tsx`，9 项通过。最终全量复测 211 个文件、2105 项全部通过，耗时 104.16 秒。5、20、50 MiB 有效网格分片测试通过。 |
+| 类型与生产 | 七个宿主包 `tsc --noEmit` 通过。Web 和桌面生产构建成功，Web 分块大小和桌面 CJS 的 import.meta 警告保留。Web Worker、WASM 及桌面生产资源实际执行通过。 |
+| 协议与交互 | `stage-sharing`、`stage-protocol4`、`p41-consistency`、`p41-capabilities` 均退出 0。协议 3 三次同步耗时 65、96、4954 毫秒，末次包含断线恢复。协议 4 双端记录区分用户与 Agent，验证冲突、回执、真实人物 FK/IK、原生多键回滚、65 步 Pipe 及 1000 条分片事务与重开。 |
+| macOS Electron | 本地生产构建下菜单、恢复、导出和关闭重试、内嵌及独立进程下的建模、复制、实例命名共 8 项通过，耗时 2.2 分钟。 |
+| 应用 Playwright | 4 个文件共 12 项通过，耗时 2.0 分钟，包含角色、模型、复制、导出、封面、布景、WebSocket 同步与跨剧目导入。模型对话使用测试服务返回预设工具调用。 |
+| 发布与导入修复后复测 | 服务端摄影棚 16 文件 117 项通过，Web 接口与目录 30 项通过。增加提交时权限失效测试后，发布、恢复、旧写入口与模型 4 文件 19 项通过。随后新增的损坏文件专项通过。重跑 Web、服务端类型检查及 Web、桌面生产构建成功。 |
+
+### 业务字段对照与故障复测
+
+- `stage-editor.spec.ts` 原先通过协议 3 的导入框查找新建场景里的模型。调整为实际协议 4 模型库后，点放 GLB、拖放 glTF、纹理、关键帧、播放和首次重开通过，跨剧目导入后大纲缺少两个模型。查明导入接口固定返回协议 3。`159c79e2` 修复后，目标场景以协议 4 打开，两个模型可见，位置 X 在第 1 秒为 0.35，刷新后仍相同。协议 3 的对话框、库写入及纹理校验保留在旧场景用例。补强对话框状态断言后复测 3 项通过，耗时 48.5 秒。
+- `stage-model-blobs.test.ts` 将已发布的 5 MiB 模型截断，协议 4 导入返回 409，目标剧目无副本。恢复文件后重新导入，重启服务，快照包含相同资产，下载 SHA-256 与上传一致。`stage-legacy-write-closure.test.ts` 核对旧导入契约、拒绝未知协议、独立场景世代、空历史、旧写入拒绝及权限降级后的克隆清理。
+- `p41-consistency.mts` 在同一 Box 基线上分别拖动并通过 Agent 重放。Z 旋转为 -1.521608765199418 弧度，X 缩放为 1.4116376818478078，XYZ 等比缩放为 1.3427799033319319。数值取自本次鼠标输入，每次运行用实际拖动结果作预期。分别撤销、重做、再撤销，比较持久化三轴至小数点后 10 位，两个页面按面板显示精度核对。平面缩放的后续验证见上方 studio.5 结果。
+- 同一脚本将含 1000 条变换事务、GLB 及关联 glTF、FBX 资产的场景发布并导入另一剧目。Agent 将副本的 Box 从 X=2 改至 7，用户撤销回 2，重做并刷新后为 7。各步骤对照副本的完整资产列表和源场景的完整业务状态。Bob 在源剧目为编辑者，访问目标剧目被拒绝。切换剧目时最初在原页面加载后才安装 WebSocket 路由，未接收到命令，改为在页面加载前安装，完整脚本通过。
+- 应用套件初次运行遇到本机 5173 端口断开。复测发现相机已移入添加菜单，旧静态路径偏移已由片段进度曲线取代，骨骼轨道返回根运动模式。修正入口后验证默认片段、新建 10% 起始进度曲线、读回与删除，并检查 `rootMotionMode: auto`。本机 Vite 专项与应用测试共享端口时也出现过连接拒绝，应用套件独立启动后通过。
+
+- `p41-consistency.mts` 使用真实服务、临时 SQLite、独立 Alice 与 Bob 上下文，测试驱动注入 Agent 命令传输。对同一 Box 从 X=1 用鼠标拖动至 1.5159980545671374，再从 X=1 通过 Agent 写入同一变换。比较持久化三分量，Y、Z 保持 0，面板按显示精度核对。两条路径均实测撤销、重做、再次撤销。初次在 Agent 重放后直接进入下一次属性编辑，撤销正确回到重放值，补测重放自身的撤销后再进入下一用例。
+- 两个实例最初引用同一网格。独立化一份后先请求不可用的来源恢复，断言修订不变。转换网格时首次撤销返回 BOUNDARY。SDK 修复后核对另一实例的摘要、转换前后摘要、用户历史和来源还原后的完整拓扑。后台另行验证错误输入摘要不提交、应用修改器前后顶点和面相同、加点和重开后的输入摘要及顶点数量。
+- `headless-camera.test.ts` 使用生产 Web、真实 Chromium、MCP、临时文件数据库和对象存储，耗时 21.046 秒。首次资源查询被五工具白名单拒绝，扩展受控工具后发现重开首帧丢失锚点关系，补充已提交状态读取后通过。旧场景与协议 4 从空白分别执行插入、切线、倾角、定时及重置、追加、开闭、删除。比较全部路径点，按各自回执 ID 验证父级和瞄准关系及解绑，拒绝过期和跨页面修订。跨场景不比较随机对象名与绑定页面修订令牌。
+
+### 专项测试的类型检查
+
+Web 默认类型检查覆盖 `src` 和构建配置。新增 `apps/web/tsconfig.stage-e2e.json` 将四套应用测试和四个双浏览器脚本纳入独立严格检查。首次检查发现 ES2022 下的 `findLast`、人物元组可能缺项和可选 Chromium 路径显式传入 undefined。改用倒序查找、只读元组和共用的浏览器启动函数。未配置 `CHROMIUM_PATH` 时由 Playwright 选择浏览器。相关角色与 Agent 应用测试 6 项复测通过，耗时 49.1 秒。
+
+真实人物专项中，服务端已完成撤销时页面尚未收到新修订，紧接着的重做快捷键未生效。`6a624773` 在发出两次快捷键前核对连接修订和按钮状态，操作后等待修订各推进 1，再比较全部姿势键。保留原键 ID、位置、控制柄和值的严格比较，专项复测通过。
+
+### 复现命令
+
+使用 Node 24、pnpm 10 和本机 Chromium。下列命令分别在对应仓库执行。Web、桌面与后台测试使用已构建的 Web 资源，实际执行按包分组。
+
+```sh
+# DreamBird
+node node_modules/jest/bin/jest.js packages/workbench/src/scene --maxWorkers=4 --modulePathIgnorePatterns='/(\.worktrees|\.claude)/' --silent
+pnpm --filter @dreamerbird/workbench typecheck
+pnpm --filter @dreamerbird/workbench build
+pnpm --dir packages/workbench pack --pack-destination "$(cd ../DreamLoom/.tmp && pwd)"
+
+# DreamLoom
+pnpm install --offline --lockfile-only
+pnpm install --offline --frozen-lockfile
+node scripts/with-temp-dir.mjs node scripts/verify-stage-sdk.mjs
+pnpm --filter @dreamloom/script-core build
+pnpm --filter @dreamloom/web build
+pnpm --filter @dreamloom/desktop build
+pnpm --filter @dreamloom/web exec tsc -p tsconfig.stage-e2e.json --noEmit
+export DREAMLOOM_TEST_WEB_DIST=1
+export CHROMIUM_PATH='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+for name in stage-runtime script-core agent-runtime web server desktop agent-service; do
+  pnpm --filter @dreamloom/$name exec tsc --noEmit
+done
+for pkg in packages/stage-runtime packages/script-core packages/agent-runtime apps/server apps/agent-service apps/desktop apps/web; do
+  (cd "$pkg" && node ../../scripts/with-temp-dir.mjs vitest run)
+done
+(cd apps/web && node ../../scripts/with-temp-dir.mjs vitest run test/props-view.test.tsx)
+(cd apps/server && node ../../scripts/with-temp-dir.mjs vitest run test/stage*.test.ts)
+(cd apps/server && node ../../scripts/with-temp-dir.mjs vitest run test/stage-{legacy-write-closure,publishing,publishing-recovery,model-blobs}.test.ts)
+(cd apps/server && node ../../scripts/with-temp-dir.mjs vitest run test/stage-model-blobs.test.ts -t 'imports a 5 MiB')
+(cd apps/web && node ../../scripts/with-temp-dir.mjs vitest run src/stage/api.test.ts src/views/StageCatalogs.test.tsx)
+(cd apps/web && node ../../scripts/with-temp-dir.mjs vitest run test/reproducible-build.test.ts src/stage/sharedCameraAgent.test.ts)
+(cd apps/agent-service && node ../../scripts/with-temp-dir.mjs vitest run test/headless-camera.test.ts)
+(cd apps/desktop && node ../../scripts/with-temp-dir.mjs vitest run test/modeling-assets.test.ts)
+(cd apps/web && node ../../scripts/with-temp-dir.mjs vitest run test/workbench-worker.test.ts)
+for name in stage-sharing stage-protocol4 p41-consistency p41-capabilities; do
+  node scripts/with-temp-dir.mjs node apps/server/node_modules/tsx/dist/cli.mjs --conditions=development apps/web/e2e/$name.mts
+done
+node scripts/with-temp-dir.mjs @playwright/test test -c playwright.app.config.ts stage-modeling.spec.ts agent-stage-copy.spec.ts stage-editor.spec.ts set-stage-create.spec.ts --output=.tmp/p4-app-results --reporter=line
+(cd apps/desktop && node ../../scripts/with-temp-dir.mjs @playwright/test test camera-studio.spec.ts camera-agent.spec.ts --grep "macOS application menu|restores snapshots|inspect modeling access|names and opens a copy|preserves an instance rename" --output=../../.tmp/p4-studio-results --reporter=line)
+(cd apps/desktop && node ../../scripts/with-temp-dir.mjs @playwright/test test camera-agent.spec.ts --grep-invert "macOS application menu|restores snapshots|inspect modeling access|names and opens a copy|preserves an instance rename" --output=../../.tmp/p4-agent5-results --reporter=line)
+```
+
+studio.4 打包时 pnpm 将相对目标解析到 Workbench 项目下，已清除空目录。studio.5 用相邻仓库的临时目录打包，归档重命名后移入 DreamLoom 的 `vendor/dreamerbird`。制品摘要和独立安装方式见 [SDK 清单](../vendor/dreamerbird/README.md)。
+
+## studio.3 及更早版本记录
+
 ## 调整后的验收结论
 
 新建协议 4 场景的单人工作流已实跑。Agent 放置 Box，用户在属性面板将 X 从 0 改为 1，Agent 改为 2，用户撤销回 1，重做至 2，刷新仍为 2。另一场景中，Agent 的 65 次变换只推进一个修订，用户撤销和重做后两个独立浏览器分别收敛到 2 和 65。服务端验证重启后恢复用户历史，代理越权撤销被拒绝。
 
-全量回归后对场景复制、相机查询、桌面退出、FBX 关联资源与原生轨道批量编辑做了增量修改，下列结果按执行阶段记录。最终 SDK 为 DreamBird `64bc132d3`，DreamLoom 制品提交为 `154ce4cf`。最后一轮针对 SDK 导入、真实浏览器、服务端、Web、关键帧查询与编辑、生产资源和 MCP 复测。安装包、真实模型对话和逐手势一致性仍待验收。
+全量回归后对场景复制、相机查询、桌面退出、FBX 关联资源与原生轨道批量编辑做了增量修改，下列结果按执行阶段记录。上一轮 SDK 为 DreamBird `64bc132d3`，DreamLoom 制品提交为 `154ce4cf`。最后一轮针对 SDK 导入、真实浏览器、服务端、Web、关键帧查询与编辑、生产资源和 MCP 复测。安装包、真实模型对话和逐手势一致性仍待验收。
 
 ## 验收环境与方法
 
@@ -287,11 +383,11 @@ node ../../scripts/with-temp-dir.mjs @playwright/test test camera-agent.spec.ts 
 
 ## 未验收项与已知剩余问题
 
-- 旧协议 3 场景保留本地执行器。六个新增结构化编辑操作要求先激活协议 4。旧 Pipe 在后续步骤失败时保留前序结果，协议 4 将持久化步骤一次提交，提交后的导出和播放失败不会撤销已提交事务。
+- 旧协议 3 场景保留本地执行器。`editGeometry`、`duplicateObject`、`setParent`、`updateProperty`、`transformModels`、`importModel` 和 `editTimelineKeys` 要求协议 4。旧 Pipe 在后续步骤失败时保留前序结果，协议 4 将持久化步骤一次提交，提交后的导出和播放失败不会撤销已提交事务。
 - 同一脚本未显式指定名称时，本地与协议 4 可能生成不同对象名。消费方应读取回执绑定。动态骨骼、动画绑定和不可逆世界变换下的重挂受领域校验限制。
-- 文件选择与转换由宿主完成。Agent 用授权摘要导入模型，无本地任意路径读取接口。关联资源按文件名解析，有同名文件的多层目录存在歧义。浏览器验证了同标签页刷新、重选、补传，未做公网长时间丢包压测。
+- 文件选择与转换由宿主完成。Agent 用授权摘要导入模型，无本地任意路径读取接口。如果宿主未提供目录信息，同名资源无法区分，导入会拒绝歧义项。浏览器验证了同标签页刷新、重选、补传，未做公网长时间丢包压测。
 - 环境为固定 RoomEnvironment。灯光支持内置 Key Light 与宿主注册属性。运动烘焙和匹配需要已有可采样轨道。
-- 真实浏览器覆盖关键工作流。Gizmo 拖拽、路径控制点、骨骼操控器、时间轴全部手势及烘焙、精修、匹配的组合尚未逐项从同一基线重放。
+- 真实浏览器覆盖关键工作流。路径点鼠标拖动、骨骼操控器、时间轴全部手势及烘焙、精修、匹配的组合尚未逐项从同一基线重放。
 - 已验收 macOS 本地构建的 Electron、后台 Chromium 和 MCP 工具。真实大模型对话、签名安装包及 Windows、Linux 的平台验收未执行。
 - 任意合法 Geometry recipe 的最坏运行时间上界未以断言固定；当前通过受控语法、8192 字符、32 条语句、64 个组合 token、事务预算与 1000 条编辑 5 秒内测试限制资源使用。
 - SDK 隔离离线安装依赖已填充的 pnpm store 或一次联网补齐 peer 依赖，并在隔离目录显式声明匹配的 peer 版本；生产发布前需完成实际平台安装包与真实部署环境复核。

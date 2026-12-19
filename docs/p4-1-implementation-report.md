@@ -4,7 +4,28 @@
 
 本轮优先交付一名用户与受委托 Agent 在同一场景交替编辑、撤销重做、保存和恢复的工作流。保留多人加入、租约、修订、独立身份和角色校验。下文表格以旧协议 3 单人模式作兼容对照，新建单人 Studio 使用协议 4。
 
-两个仓库的基线分别为 DreamLoom `c0c9128a`、DreamBird `284347f5`。DreamBird 的修改已重新构建并打包为 `vendor/dreamerbird/dreamerbird-workbench-2.10.0-rc.1-studio.3.tgz`，同时更新 `pnpm-lock.yaml` 完整性；宿主不再使用 `pnpm.patchedDependencies` 修改 Workbench 包内容。
+两个仓库的基线分别为 DreamLoom `c0c9128a`、DreamBird `284347f5`。DreamBird 的修改已重新构建并打包为 `vendor/dreamerbird/dreamerbird-workbench-2.10.0-rc.1-studio.5.tgz`，同时更新 `pnpm-lock.yaml` 完整性；宿主不再使用 `pnpm.patchedDependencies` 修改 Workbench 包内容。
+
+## studio.5 增量
+
+- 双浏览器顺序执行 YZ 平面缩放、用户历史、Agent 重放和轴端等比缩放。修复前，服务端在第 48 版批准租约，视口的缩放分量始终为 1，客户端释放租约。three-stdlib 的轴端名称 `XYZX/XYZY/XYZZ` 不触发平面重选，导致后续拾取沿用 YZ 平面。DreamBird `3917ae754` 在轴变化时只更新等比缩放的拖动平面，保留原拾取、显示及领域提交逻辑。真实 TransformControls 覆盖三个轴端。
+- DreamBird `16784cded` 为 glTF、FBX 导入传入基准文件，按所选文件的相对路径解析缓冲区与贴图。按 File 对象复用和回收 URL。未提供目录信息时保留唯一文件名匹配，遇到同名歧义时报告解析失败。测试使用不同内容的同名文件和实际对象 URL 读取。
+- 宿主使用打包制品和锁文件。`scripts/verify-stage-sdk.mjs` 执行离线隔离安装，`apps/web/tsconfig.stage-e2e.json` 独立检查摄影棚端到端脚本。studio.5 沿用协议 4、WASM ABI 25 与 Worker 协议 26，无数据库迁移。
+
+## studio.4 增量
+
+从 DreamLoom `37b4a2cb` 和 DreamBird `64bc132d3` 继续开发。新建单人场景仍使用协议 4，多人权限、资源租约、修订和回执逻辑保持共用。
+
+| 问题 | 实现与验证 |
+| --- | --- |
+| 单人界面能改路径点、锚点和瞄准目标，Agent 缺少查询及写入 | `cameraStageResources.ts` 对接 SDK 的本地与委托资源 API。`cameraAgent.ts` 分页读取路径点和修订。重开时若视口尚未挂载，从已提交对象属性读取锚点父级和瞄准关系。生产 MCP 分别重放两种场景，比较全部点数据并验证重开和解绑。 |
+| 后台只注册五个建模工具 | `headlessCameraTools` 统一脚本契约、Web 桥和后台白名单，增加资源列表、动作、相机路径、座位接触查询及创建、更新相机。后台保留单场景绑定，禁止管理场景和导出。相机写入要求页面绑定修订，嵌套的轨道和路径修订也参与映射。 |
+| Agent 无法独立化实例或显式转换网格 | `sharedCameraAgent.ts` 从 SDK 计算的对象操作列表筛选可用动作。`sharedAgentModeling.ts` 复用建模目标摘要、WASM 预演及权威提交。错误动作和过期输入在写入前拒绝。旧协议沿用原有编辑器，不接受此新增命令。 |
+| Studio 撤销网格转换返回 BOUNDARY | DreamBird `d2a693457` 在 `domain.ts`、`authority.ts` 扩展对象历史，记录受影响的对象、注册项和轨道。恢复已有对象时按变化的属性合并，避免覆盖独立的材质修改。原生序列仍由逆操作及原有边界处理。测试覆盖序列化重开、授权用户撤销与重做、双人同对象材质保留。 |
+| 跨剧目导入后大纲缺失模型 | `stage/api.ts` 请求协议 4。`stage/publishing.ts` 在原有克隆组发布事务中复核来源修订与成员角色，写入独立权威和首个版本。失败沿用克隆组清理，旧请求保持协议 3。 |
+| 全局快照与新剧目没有原上传授权 | `authority/manager.ts` 校验已持久化引用的内容摘要，加载原场景固定的外置资产。新增导入命令仍须校验剧目的上传授权。迁移预检核对库条目与二进制依赖集合，错误在副本可见前返回。 |
+
+DreamLoom `255373e2` 更新制品及锁文件。生产升级和回滚须同步 Web、服务端与桌面端。先备份数据库、对象存储及原制品。旧服务端无法识别新操作的快照历史，回滚时恢复同一时间点备份，避免直接降级读取新增历史。历史保留的几何数据会增加存储量。
 
 ## 本轮修改与验证位置
 
@@ -126,16 +147,16 @@ Agent / Pipe ─┘             │
 
 完整命令、失败修复和性能数据见 [验收报告](p4-1-acceptance-report.md)。全量测试后修改的功能执行增量回归。
 
-- 服务端 122 个文件 1388 项通过。复制场景相关增量 29 项通过。
-- Web 启用生产资源验证后 211 个文件 2105 项通过。更新 SDK 后重新构建并验证 15 项安装和 Worker 测试。
-- script-core 438 项，stage-runtime 4 项，agent-runtime 119 项，agent-service 29 项和生产 MCP 1 项，桌面端 204 项和生产资源 1 项通过。
-- macOS Electron 首轮 25 项通过、2 项失败、1 项按既有项目条件跳过。修复后 4 项复测通过，包含两项原失败用例。
+- 服务端全量 122 个文件 1388 项通过。加入导入、权限和完整性测试后以 studio.5 复测摄影棚 16 个文件 118 项通过。
+- Web 启用生产资源验证后 211 个文件 2105 项通过。更新 SDK 后重新构建，制品与共享 Agent 两个文件 42 项通过。
+- script-core 442 项，stage-runtime 4 项，agent-runtime 119 项，agent-service 30 项含生产 MCP，桌面端 205 项含生产资源。DreamBird 场景 306 套件 2700 项通过。
+- macOS Electron 分两组实跑，27 项通过，1 项按已有项目条件跳过。双会话断流测试在内嵌 Agent 项目通过。
 - 四个真实浏览器脚本均退出码 0：协议 3 `stage-sharing.mts`、协议 4 `stage-protocol4.mts`、`p41-consistency.mts`、`p41-capabilities.mts`。
-- DreamBird `pnpm --filter @dreamerbird/workbench typecheck`、`build`、`build:scene`、`pack` 通过；DreamLoom Web Vite 生产构建、Web 与服务端 `tsc --noEmit`、桌面端 `pnpm --filter @dreamloom/desktop build` 通过；Web 生产资源 `kernel.wasm` 与 Worker 哈希和 SDK 制品一致。
+- DreamBird `pnpm --filter @dreamerbird/workbench typecheck`、`build`、`build:scene`、`pack` 通过；DreamLoom Web Vite 生产构建、Web 与服务端 `tsc --noEmit`、桌面端 `pnpm --filter @dreamloom/desktop build` 通过；Web 的 `kernel.wasm` 与 SDK 摘要相同。Vite 构建后的 Worker SHA-256 为 `694cd89da050605c38abd0c6b9b6bdda309e89dddf0bcfd391eebc11ffafeefe`，与归档中的未打包 Worker 分别校验。
 
 ## 兼容性、部署与回滚
 
-- SDK 制品：`vendor/dreamerbird/dreamerbird-workbench-2.10.0-rc.1-studio.3.tgz` 大小 45,186,217 字节，SHA-256 `ea2efe03f33a5e1f35f84d558637a18af99adb6b58edda3a4270bb6b5e851df2`，SHA-512 base64 `Uh+tc/ILWZnjWNIWMdsSV2i4Xokr4wRBzsmxcJJeZymfJ/t7ggbeDmHQBIhEpJ3Y7PbX/3Oe8/9h2mink3qTXg==`。包内 `dist/collaboration.mjs` SHA-256 `c631b24ef4531c851f0ce31113e34455877365b33eaa044745c84fdcb78811a4`，`dist/scene/modeling/kernel.wasm` SHA-256 `fc022e10fd895f3308e63cdd8e1bb61162e626d56b36d82e4c756764f8b2bd11`，`dist/scene/modeling/modeling.worker.js` SHA-256 `d67e4e0fdb1c89b349b186ae73ab3ac6ba8e0c55c44340231331e03591e7960e`；`pnpm-lock.yaml` 使用同一 SHA-512 完整性值。隔离目录离线安装需显式声明匹配的 peer 依赖版本（`react 19.2.8`、`react-dom 19.2.8`、`three 0.187.0`、`@react-three/fiber 9.8.2`、`@types/react 19.2.18`、`@types/react-dom 19.2.4`）并使用已填充的 pnpm store，空 store 需先联网填充一次依赖；本轮在该条件下安装成功且安装后文件哈希与归档一致。
+- SDK 制品：`vendor/dreamerbird/dreamerbird-workbench-2.10.0-rc.1-studio.5.tgz` 大小 45,188,248 字节，SHA-256 `cc16301daf7bf3b2e7204bbf6a33c25999be62d830b709026d0825943bfc1276`，SHA-512 base64 `oE8NzqgFvOKcOZqudfzAfMtHz+zOfwAsDup7nE1JzF9MNl/Sum3gD1SeSbQFSbcvn6+CCEeRzEqe0AzcCrZQyA==`。包内 `dist/collaboration.mjs` SHA-256 `2a33985262ca2756f8ff6919d34385273f7d8d9776e8b6d3401d61625cf38b22`，`dist/scene/modeling/kernel.wasm` SHA-256 `fc022e10fd895f3308e63cdd8e1bb61162e626d56b36d82e4c756764f8b2bd11`，`dist/scene/modeling/modeling.worker.js` SHA-256 `d67e4e0fdb1c89b349b186ae73ab3ac6ba8e0c55c44340231331e03591e7960e`；`pnpm-lock.yaml` 使用同一 SHA-512 完整性值。隔离目录离线安装需显式声明匹配的 peer 依赖版本（`react 19.2.8`、`react-dom 19.2.8`、`three 0.187.0`、`@react-three/fiber 9.8.2`、`@types/react 19.2.18`、`@types/react-dom 19.2.4`）并使用已填充的 pnpm store，空 store 需先联网填充一次依赖；本轮在该条件下安装成功且安装后文件哈希与归档一致。
 - 协议兼容：协议 3 场景保持旧版快照与协作开关路由，已通过 `stage-sharing.mts` 回归；协议 4 场景启用权威服务端、租约与修订号，已通过 `stage-protocol4.mts`、`p41-consistency.mts` 与 `p41-capabilities.mts`。激活后旧 PATCH、PUT、moves、协作切换均被拒绝，素材库中引用协议 4 场景的条目禁止 PUT 覆盖并返回 409 `ASSET_IN_USE`，封面写入带 `canWrite` 角色条件，旧版补丁文件不再由 pnpm 应用。
 - 数据库迁移：协议 3 使用 `0056_stage_collaboration`，协议 4 使用 `0057_stage_authority`、`0058_stage_authority_archive`、`0059_stage_archived_versions`，全部为增量迁移；已应用迁移文件不改写。
 - WASM 与 Worker：协议 4 需要 ABI 25 的 `kernel.wasm` 与 Worker 协议 26 配套。服务端优先读取 `DREAMLOOM_STAGE_KERNEL_PATH`，未设置时解析 `@dreamerbird/workbench/collaboration/kernel.wasm`；桌面端使用 `server-resources/stage-kernel.wasm`。部署时同步替换 Web 构建产物 `apps/web/dist/assets/kernel-*.wasm`、服务端依赖和桌面资源，避免混用旧 ABI。
@@ -145,10 +166,10 @@ Agent / Pipe ─┘             │
 
 ## 尚未解决的问题
 
-- 旧协议 3 场景保留本地执行器。六个新增结构化编辑操作要求先激活协议 4。旧 Pipe 在后续步骤失败时保留前序结果，协议 4 将持久化步骤一次提交，提交后的导出和播放失败不会撤销已提交事务。
+- 旧协议 3 场景保留本地执行器。`editGeometry`、`duplicateObject`、`setParent`、`updateProperty`、`transformModels`、`importModel` 和 `editTimelineKeys` 要求协议 4。旧 Pipe 在后续步骤失败时保留前序结果，协议 4 将持久化步骤一次提交，提交后的导出和播放失败不会撤销已提交事务。
 - 同一脚本未显式指定名称时，本地与协议 4 可能生成不同对象名。消费方应读取回执绑定。动态骨骼、动画绑定和不可逆世界变换下的重挂受领域校验限制。
-- 文件选择与转换由宿主完成。Agent 用授权摘要导入模型，无本地任意路径读取接口。关联资源按文件名解析，有同名文件的多层目录存在歧义。浏览器验证了同标签页刷新、重选、补传，未做公网长时间丢包压测。
+- 文件选择与转换由宿主完成。Agent 用授权摘要导入模型，无本地任意路径读取接口。如果宿主未提供目录信息，同名资源无法区分，导入会拒绝歧义项。浏览器验证了同标签页刷新、重选、补传，未做公网长时间丢包压测。
 - 环境为固定 RoomEnvironment。灯光支持内置 Key Light 与宿主注册属性。运动烘焙和匹配需要已有可采样轨道。
-- 真实浏览器覆盖关键工作流。Gizmo 拖拽、路径控制点、骨骼操控器、时间轴全部手势及烘焙、精修、匹配的组合尚未逐项从同一基线重放。
+- 真实浏览器覆盖关键工作流。路径点鼠标拖动、骨骼操控器、时间轴全部手势及烘焙、精修、匹配的组合尚未逐项从同一基线重放。
 - 已验收 macOS 本地构建的 Electron、后台 Chromium 和 MCP 工具。真实大模型对话、签名安装包及 Windows、Linux 的平台验收未执行。
 - 任意合法 Geometry recipe 的最坏运行时间上界未以断言固定；当前通过受控语法、8192 字符、32 条语句、64 个组合 token、事务预算与 1000 条编辑 5 秒内测试限制资源使用。
