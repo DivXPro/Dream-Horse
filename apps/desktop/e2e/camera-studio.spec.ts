@@ -23,6 +23,21 @@ function studioButton(page: Page, name: string) {
   return page.getByTestId('stage-editor').getByRole('button', { name, exact: true })
 }
 
+async function addCommand(page: Page, menu: string, kind: 'model' | 'camera' | 'anchor', label: string) {
+  await studioButton(page, menu).click()
+  const command = page.locator(`[data-command="add.${kind}"]`)
+  await expect(command).toContainText(label)
+  return command
+}
+
+async function verifyCameraMenu(page: Page) {
+  const camera = await addCommand(page, '添加', 'camera', '添加相机')
+  await expect(camera).toBeVisible()
+  await expect(camera).not.toContainText('Add camera')
+  await page.keyboard.press('Escape')
+  await expect(camera).toBeHidden()
+}
+
 test('macOS application menu omits File and Camera Studio', async () => {
   test.skip(process.platform !== 'darwin')
   const workDir = await mkdtemp(join(tmpdir(), 'dreamloom-menu-e2e-'))
@@ -37,10 +52,12 @@ test('macOS application menu omits File and Camera Studio', async () => {
   })
   try {
     await app.firstWindow()
-    const menu = await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.items.map(({ role, id }) => ({ role, id })))
-    expect(menu?.some(({ role }) => role === 'fileMenu')).toBe(false)
+    const menu = await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.items.map(({ role, id, submenu }) => ({
+      role: role?.toLowerCase(), id, commands: submenu?.items.map(item => item.role),
+    })))
+    expect(menu?.some(({ role }) => role === 'filemenu')).toBe(false)
     expect(menu?.some(({ id }) => id === 'camera-studio')).toBe(false)
-    expect(menu?.some(({ role }) => role === 'editMenu')).toBe(true)
+    expect(menu?.find(({ role }) => role === 'editmenu')?.commands).toEqual(expect.arrayContaining(['undo', 'redo']))
   } finally {
     await app.close()
     await rm(workDir, { recursive: true, force: true })
@@ -100,12 +117,13 @@ test('Camera Studio desktop restores snapshots, exports to the media library and
     await page.reload()
     await page.evaluate((hash) => { location.hash = hash }, stageHash)
 
-    await expect(studioButton(page, 'Add camera')).toBeVisible()
+    const addCamera = await addCommand(page, 'Add', 'camera', 'Add camera')
+    await expect(addCamera).toBeVisible()
     const studioAccent = () => page.getByTestId('stage-editor').evaluate(
       (editor) => getComputedStyle(editor).getPropertyValue('--cs-theme-accent').trim(),
     )
     await expect.poll(studioAccent).toBe('#eeeeec')
-    await studioButton(page, 'Add camera').click()
+    await addCamera.click()
     await expect.poll(async () => (await readScene()).revision).toBeGreaterThan(1)
     const original = await readScene()
     expect(original.state).toBeTruthy()
@@ -116,15 +134,23 @@ test('Camera Studio desktop restores snapshots, exports to the media library and
     await expect(studioButton(page, 'Export')).toBeEnabled()
     await expect.poll(studioAccent).toBe('#eeeeec')
     expect((await readScene()).state).toEqual(original.state)
-    await studioButton(page, 'Add model').click()
+    await (await addCommand(page, 'Add', 'model', 'Add model')).click()
     const modelPicker = page.getByRole('dialog')
+    const changeLanguage = async (close: string, locale: string) => {
+      await page.keyboard.press('Escape')
+      await expect(modelPicker).toBeHidden()
+      await studioButton(page, close).click()
+      await expect.poll(() => new URL(page.url()).hash).toBe(listHash)
+      await page.evaluate(language => localStorage.setItem('dreamloom-language', language), locale)
+      await page.reload()
+      await page.evaluate(hash => { location.hash = hash }, stageHash)
+    }
     await expect(modelPicker).toHaveAccessibleName('Add model')
     await expect(modelPicker.getByRole('searchbox', { name: 'Search folders or models' })).toBeVisible()
     if (process.platform === 'linux') await clickNativeMenu(app, 'camera-locale-ja')
     else {
-      await page.evaluate(() => localStorage.setItem('dreamloom-language', 'ja'))
-      await page.reload()
-      await studioButton(page, 'モデルを追加').click()
+      await changeLanguage('Close scene', 'ja')
+      await (await addCommand(page, '追加', 'model', 'モデルを追加')).click()
     }
     await expect(modelPicker).toHaveAccessibleName('モデルを追加')
     const japaneseSearch = modelPicker.getByRole('searchbox', { name: 'フォルダーまたはモデルを検索' })
@@ -133,30 +159,37 @@ test('Camera Studio desktop restores snapshots, exports to the media library and
     await expect(modelPicker.getByRole('button', { name: '椅子 21を配置' })).toBeVisible()
     await modelPicker.getByRole('button', { name: 'フォルダー一覧に戻る' }).click()
     await japaneseSearch.clear()
-    await expect(page.getByRole('switch', { name: 'マンガモード' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await studioButton(page, '表示').click()
+    await expect(page.getByRole('menuitemcheckbox', { name: 'マンガモード' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await (await addCommand(page, '追加', 'model', 'モデルを追加')).click()
     if (process.platform === 'linux') await clickNativeMenu(app, 'camera-locale-zh')
     else {
-      await page.evaluate(() => localStorage.setItem('dreamloom-language', 'zh-CN'))
-      await page.reload()
-      await studioButton(page, '添加模型').click()
+      await changeLanguage('シーンを閉じる', 'zh-CN')
+      await (await addCommand(page, '添加', 'model', '添加模型')).click()
     }
     await expect(modelPicker).toHaveAccessibleName('添加模型')
     await expect(modelPicker.getByRole('searchbox', { name: '搜索目录或模型' })).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(modelPicker).toBeHidden()
-    await expect(studioButton(page, '添加相机')).toBeVisible()
+    await verifyCameraMenu(page)
     await expect(studioButton(page, 'Add camera')).toHaveCount(0)
 
-    await studioButton(page, '画中画').click()
-    const preview = page.locator('.cs-preview-frame')
-    const manga = page.getByRole('switch', { name: '漫画模式' })
+    await studioButton(page, '相机视图').click()
+    const preview = page.locator('.cs-camera-frame')
+    await studioButton(page, '显示').click()
+    const manga = page.getByRole('menuitemcheckbox', { name: '漫画模式' })
     await expect(preview).toBeVisible()
-    await expect(manga.locator('svg circle')).toHaveCount(6)
+    await expect(manga.locator('svg[width="17"]')).toBeVisible()
+    await expect(manga).toHaveAttribute('aria-checked', 'false')
     await manga.click()
-    await expect(preview).toHaveAttribute('data-manga', '')
+    await expect(manga).toHaveAttribute('aria-checked', 'true')
     await manga.click()
-    await expect(preview).not.toHaveAttribute('data-manga')
-    await studioButton(page, '画中画').click()
+    await expect(manga).toHaveAttribute('aria-checked', 'false')
+    await page.keyboard.press('Escape')
+    await studioButton(page, '相机视图').click()
+    await expect(preview).toBeHidden()
 
     await app.evaluate(({ dialog }) => {
       dialog.showSaveDialog = async () => { throw new Error('Scene exports should use the media library') }
@@ -244,7 +277,7 @@ test('Camera Studio desktop restores snapshots, exports to the media library and
           ? Promise.resolve(Response.json({ error: { message: 'Camera save unavailable' } }, { status: 503 }))
           : nativeFetch(input, init)
     }, scenePath)
-    await studioButton(page, '添加锚点').click()
+    await (await addCommand(page, '添加', 'anchor', '添加锚点')).click()
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close())
     await expect(page.getByTestId('stage-save-status')).toHaveAttribute('data-save-status', 'error')
     expect(page.isClosed()).toBe(false)
@@ -262,17 +295,17 @@ test('Camera Studio desktop restores snapshots, exports to the media library and
 
     await page.evaluate((hash) => { location.hash = hash }, stageHash)
     await expect(page.getByText('编辑器加载中…', { exact: true })).toBeHidden()
-    await expect(studioButton(page, '添加相机')).toBeVisible()
+    await verifyCameraMenu(page)
     await expect(studioButton(page, '导出')).toBeEnabled()
     const anchors = page.getByRole('region', { name: '场景对象' })
       .getByRole('listitem').filter({ hasText: /^Anchor \d+$/ })
     await expect(anchors).toHaveCount(1)
     const beforeSwitch = await readScene()
-    await studioButton(page, '添加锚点').click()
+    await (await addCommand(page, '添加', 'anchor', '添加锚点')).click()
     await expect(anchors).toHaveCount(2)
     await page.evaluate((id) => { location.hash = `#/stage/${id}` }, nextSceneId)
     await expect(page.getByTestId('stage-editor')).toHaveAttribute('data-stage-editor', nextSceneId)
-    await expect(studioButton(page, '添加相机')).toBeVisible()
+    await verifyCameraMenu(page)
     await expect.poll(async () => (await readScene()).revision).toBeGreaterThan(beforeSwitch.revision)
     expect(browserErrors).toEqual([])
     await app.close()

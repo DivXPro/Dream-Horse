@@ -161,10 +161,13 @@ export async function bootstrap(): Promise<void> {
     startAutomaticUpdateChecks()
     const webOrigin = parseWebDevUrl(process.env.DREAMLOOM_WEB_DEV_URL) ?? 'http://127.0.0.1'
     mainWindow = await createStartupWindow(webOrigin, isWindows ? attachCloseToTray : undefined)
+    if (quitting || mainWindow.isDestroyed()) return
     runtime = await resolveRuntime()
-    if (mainWindow.isDestroyed()) return
+    if (quitting || mainWindow.isDestroyed()) return
     mainWindow = await createMainWindow(runtime, mainWindow)
   } catch (err) {
+    // Closing the startup window can abort loadFile before the first navigation completes.
+    if (quitting) return
     dialog.showErrorBox('梦马启动失败', err instanceof Error ? err.message : String(err))
     app.exit(1)
   }

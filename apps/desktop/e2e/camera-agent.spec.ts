@@ -182,11 +182,13 @@ test('Agent can inspect modeling access and create a mesh and a native solid dur
   const workDir = await mkdtemp(join(tmpdir(), 'dreamloom-stage-mesh-e2e-'))
   const script = 'part = solid("result = box(1, 2, 3)") | material("#e1f6ff", roughness=0.06, transmission=0.96, ior=1.52)'
   let revision = 0
+  let studioId = ''
   const model = await startModelServer((last) => {
     if (!last) return toolCall('create-scene', 'create_camera_studio_scene', { name: 'Mesh studio' })
     const response = JSON.parse(last.content)
     if (last.tool_call_id === 'create-scene') {
       expect(response).toMatchObject({ name: 'Mesh studio', sceneId: expect.any(String) })
+      studioId = response.sceneId
       return toolCall('open-scene', 'open_camera_studio_scene', { sceneId: response.sceneId })
     }
     const result = parseCameraAgentResult(response)
@@ -221,12 +223,20 @@ test('Agent can inspect modeling access and create a mesh and a native solid dur
   let app: ElectronApplication | undefined
   try {
     app = await launchCameraApp(workDir, model.baseUrl)
-    const { panel } = await openAgentStage(await app.firstWindow())
+    const page = await app.firstWindow()
+    const { panel, dramaId } = await openAgentStage(page)
     await panel.getByRole('textbox').fill('Create a new 3D scene named Mesh studio and add an empty mesh and a native solid.')
     await panel.getByRole('button', { name: 'Send', exact: true }).click()
     await expect.poll(async () => model.failures.length > 0 || await panel.getByText('Mesh created.').isVisible(),
       { timeout: 30_000 }).toBeTruthy()
     expect(model.failures).toEqual([])
+    const saved = await page.evaluate(async ({ dramaId, studioId }) => {
+      const response = await fetch(`/api/dramas/${dramaId}/scenes3d/${studioId}`)
+      if (!response.ok) throw new Error(await response.text())
+      return response.json()
+    }, { dramaId, studioId })
+    expect(saved).toMatchObject({ protocol: 4, collaboration: true, scene: { id: studioId } })
+    expect(saved.scene.revision).toBeGreaterThan(revision)
   } finally {
     await app?.close()
     await model.close()

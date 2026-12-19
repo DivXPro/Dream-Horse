@@ -251,7 +251,9 @@ function newMainWindow(): BrowserWindow {
     webPreferences: cameraWebPreferences(),
   })
 
-  win.once('ready-to-show', () => win.show())
+  win.once('ready-to-show', () => {
+    if (!win.isDestroyed()) win.show()
+  })
 
   return win
 }
