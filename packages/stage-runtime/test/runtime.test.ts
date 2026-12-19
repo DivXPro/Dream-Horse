@@ -1,5 +1,8 @@
+import {once} from 'node:events'
+import {createServer} from 'node:http'
+import {bindEdit, createSharedAuthority, type SharedRequest} from '@dreamerbird/workbench/collaboration'
 import {describe, expect, it} from 'vitest'
-import {createLocalStageSession, createRemoteStageSession, createStageTransport, prepareStageMigration} from '../src/index'
+import {createLocalStageSession, createRemoteStageSession, createRemoteStageTransport, createStageTransport, prepareStageMigration} from '../src/index'
 
 function scene() {
   return {
@@ -55,3 +58,47 @@ it('activates a never-saved scene and preserves legacy labels without mutating t
   }}}}})
   expect(objects).not.toHaveProperty('Workbench / Outline')
 })
+
+it('keeps the default write requests open longer than reads and respects explicit timeouts', async () => {
+  const host = createSharedAuthority({scene: 'slow', state: scene(), now: Date.now, ttl: 40_000})
+  const actor = {type: 'human', id: 'alice', scene: 'slow', session: 'alice'} as const
+  const server = createServer(async (req, res) => {
+    const chunks: Buffer[] = []
+    for await (const chunk of req) chunks.push(chunk)
+    const {request} = JSON.parse(Buffer.concat(chunks).toString()) as {request: SharedRequest}
+    const reply = setTimeout(() => {
+      const result = host.handle(actor, request)
+      res.setHeader('content-type', 'application/json')
+      res.end(JSON.stringify(result))
+    }, 10_250)
+    res.once('close', () => clearTimeout(reply))
+  })
+  try {
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error('Missing test server port')
+    const options = {url: 'http://127.0.0.1:' + address.port + '/protocol', token: '', sessionId: actor.session}
+    const transport = createRemoteStageTransport(options)
+    const limited = createRemoteStageTransport({...options, timeoutMs: 100})
+    const edit = bindEdit('box', {operation: 'place_primitive', args: ['box', [0, 0, 0]], options: {name: 'Box'}})
+    const request: SharedRequest = {
+      kind: 'acquire', base: 0, incarnation: host.record().incarnation, intent: {kind: 'edit', edits: [edit]},
+    }
+    const [acquired] = await Promise.all([
+      transport.send(request),
+      expect(transport.send({kind: 'inspect'})).rejects.toMatchObject({name: 'AbortError'}),
+      expect(limited.send(request)).rejects.toMatchObject({name: 'AbortError'}),
+    ])
+    if (!acquired.ok || !acquired.lease) throw new Error(JSON.stringify(acquired))
+    const {id, fence} = acquired.lease
+    expect(await transport.send({kind: 'commit', id, fence, requestId: 'slow-write'}))
+      .toMatchObject({ok: true, receipt: {revision: 1}})
+    expect(host.record().revision).toBe(1)
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close(error => error ? reject(error) : resolve())
+      server.closeAllConnections()
+    })
+  }
+}, 35_000)

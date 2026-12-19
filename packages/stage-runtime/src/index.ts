@@ -92,6 +92,9 @@ export function createRemoteStageTransport(options: {
 }): SharedTransport {
   // The host exposes polling and a separate event endpoint, not the SDK WebSocket.
   const transport = sharedHttp(options.url, options.token, options.sessionId, options.timeoutMs)
+  const writeTransport = options.timeoutMs === undefined
+    ? sharedHttp(options.url, options.token, options.sessionId, 30_000)
+    : transport
   const sceneUrl = options.url.endsWith('/protocol')
     ? options.url.slice(0, -'/protocol'.length)
     : options.url
@@ -103,16 +106,17 @@ export function createRemoteStageTransport(options: {
   }
   return {
     async send(request, signal) {
+      const protocol = request.kind === 'acquire' || request.kind === 'commit' ? writeTransport : transport
       const edits = requestEdits(request)
       if (
         !edits?.length ||
         edits.some((edit) => edit.upload !== undefined) ||
         directEdits(edits)
       )
-        return transport.send(request, signal)
+        return protocol.send(request, signal)
       try {
         const staged = await stageEdits(staging, request, edits, signal)
-        return await transport.send(staged, signal)
+        return await protocol.send(staged, signal)
       } catch (error) {
         if (error instanceof StageHttpError) {
           if (error.status === 401 || error.status === 403)
