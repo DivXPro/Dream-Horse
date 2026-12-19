@@ -89,7 +89,7 @@ function modelInput(sceneId: string, key: string, solid: Solid, materialize: boo
 }
 
 async function meshPlan(
-  sceneId: string, state: unknown, index: SceneIndex, op: Operation<'createMesh' | 'editMeshes' | 'editTopology' | 'editModifiers'>,
+  sceneId: string, state: unknown, index: SceneIndex, op: Operation<'createMesh' | 'editMeshes' | 'editTopology' | 'editModifiers' | 'editGeometry'>,
   signal: AbortSignal,
 ) {
   const { solve, edit } = await (kernel ??= loadKernel().catch(() => {
@@ -186,6 +186,12 @@ async function meshPlan(
     const next = preview()
     return { commands, operation: { type: op.type, results: pending.map(entry => report(next, entry)) } }
   }
+  if (op.type === 'editGeometry') {
+    const { uid } = target(op)
+    if (!index.items.get(uid)?.operations.includes(op.action)) return invalid()
+    commands.push({ uid, operation: op.action, args: [] })
+    return { commands, operation: { ...op, ...report(preview(), { uid }) } }
+  }
   if (op.type === 'editModifiers') {
     const { uid } = target(op)
     commands.push({ uid, operation: 'modeling', args: [JSON.stringify(op.ops)] })
@@ -258,7 +264,7 @@ export async function editSharedModeling(
     switch (op.type) {
       case 'transformGroup': plan = { commands: groupCommands(index, op), operation: op }; break
       case 'bakeModel': plan = await bake(shared, sceneId, base, op, signal, api); break
-      case 'createMesh': case 'editTopology': case 'editModifiers': case 'editMeshes':
+      case 'createMesh': case 'editTopology': case 'editModifiers': case 'editMeshes': case 'editGeometry':
         plan = await meshPlan(sceneId, state, index, op, signal)
         break
       default: return invalid()

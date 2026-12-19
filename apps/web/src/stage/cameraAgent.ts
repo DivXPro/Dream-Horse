@@ -1,4 +1,4 @@
-import { cameraPipePlan, editSharedCamera, editSharedStage, sharedCameraSnapshot, submitCameraEdits, type SharedCameraScene, type SharedMotionHost } from './sharedCameraAgent.js'
+import { availableGeometryActions, cameraPipePlan, editSharedCamera, editSharedStage, sharedCameraSnapshot, submitCameraEdits, type SharedCameraScene, type SharedMotionHost } from './sharedCameraAgent.js'
 import { pipeError } from './pipeError.js'
 import { withModelingAccess } from './modelingAccess.js'
 import { characterPathClipProgress, parseCharacterPathTimeline } from '@camera-sdk/characterPaths/timeline.js'
@@ -173,6 +173,7 @@ export async function runCameraAgentCommand(
       return parseCameraAgentResult({
         type: command.type, sceneId, objectId: objectId ?? command.objectId, revision: observed?.revision ?? revision, inputHash, stats,
         placementId, sourceId, sources, warnings,
+        ...(observed && { geometryActions: availableGeometryActions(observed.state, command.objectId) }),
         ...(command.faces && { offset, totalFaces, faces }),
         ...(mesh && topology && { topology: {
           generation: mesh.generation, offset, diagnostics: topology.diagnostics,

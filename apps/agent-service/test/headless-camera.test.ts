@@ -171,6 +171,31 @@ test.runIf(process.env.DREAMLOOM_TEST_WEB_DIST === '1')('MCP edits a bound scene
     expect(await inspectShared()).toMatchObject({
       inputHash: final.inputHash, topology: final.topology, stats: final.stats, modifiers: final.modifiers,
     })
+    const apply = await inspectShared()
+    expect(apply.geometryActions).toContain('applyModifiers')
+    const applyStack = { type: 'editGeometry', objectId: sharedId, action: 'applyModifiers', expectedInputHash: apply.inputHash }
+    await tool(edit, {
+      expectedRevision: apply.revision, operation: { ...applyStack, expectedInputHash: initial.inputHash },
+    }, 'REVISION_CONFLICT')
+    const applied = await tool(edit, { expectedRevision: apply.revision, operation: applyStack })
+    const mesh = await inspectShared()
+    expect(mesh.inputHash).toBe(applied.operation.inputHash)
+    expect(mesh.geometryActions).not.toContain('applyModifiers')
+    expect(mesh.geometryActions).not.toContain('restoreTopology')
+    expect(mesh.topology.vertices).toEqual(apply.topology.vertices)
+    expect(mesh.topology.faces).toEqual(apply.topology.faces)
+    const vertex = await tool(edit, {
+      expectedRevision: mesh.revision,
+      operation: {
+        type: 'editTopology', objectId: sharedId, expectedInputHash: mesh.inputHash, expectedGeneration: mesh.topology.generation,
+        ops: [{ op: 'createVertex', position: [3, 3, 3] }],
+      },
+    })
+    await camera.close()
+    camera = open()
+    const editedMesh = await inspectShared()
+    expect(editedMesh.inputHash).toBe(vertex.operation.inputHash)
+    expect(editedMesh.topology.totals.vertices).toBe(mesh.topology.totals.vertices + 1)
 
     const replayRig = async (protocol?: 4) => {
       await camera!.close()

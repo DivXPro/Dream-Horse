@@ -2,6 +2,22 @@ import { describe, expect, it } from 'vitest'
 import { cameraCommandTimeoutMs, matchesStageEdit, parseCameraAgentCommand, parseCameraAgentResult } from '../src/camera-agent.js'
 
 describe('Camera Studio Agent contract', () => {
+  it('binds geometry receipts to the requested action, mesh and source hash', () => {
+    const command = { type: 'editStage', sceneId: 'stage', expectedRevision: 6 }
+    const operation = { type: 'editGeometry', action: 'convertTopology', objectId: 'model:Panel', expectedInputHash: 'before' }
+    const request = parseCameraAgentCommand({ ...command, operation })
+    expect(cameraCommandTimeoutMs(request)).toBe(120_000)
+    const result = (patch: object) => parseCameraAgentResult({
+      type: command.type, sceneId: command.sceneId, revision: 7,
+      operation: { ...operation, ...patch, warnings: [], inputHash: 'after', stats: { vertices: 8, edges: 12, faces: 6, triangles: 12 } },
+    }, request)
+    expect(result({}).type).toBe('editStage')
+    for (const mismatch of [{ action: 'applyModifiers' }, { objectId: 'model:Twin' }, { expectedInputHash: 'other' }]) {
+      expect(() => result(mismatch)).toThrow()
+    }
+    expect(() => parseCameraAgentCommand({ ...command, operation: { ...operation, action: 'delete' } })).toThrow()
+  })
+
   it('checks point edits, generated IDs, anchor parenting and aim targets at both boundaries', () => {
     const command = { type: 'editStage', sceneId: 'stage', expectedRevision: 6 }
     const receipt = { type: 'editStage', sceneId: 'stage', revision: 7 }

@@ -282,6 +282,10 @@ const referenceFields = {
   firstSize: revision.optional(), selector: z.string().optional(),
 }
 const modifierHeader = { id: z.string().regex(/^op[1-9][0-9]{0,8}$/), enabled: z.boolean() }
+export const geometryActions = ['convertTopology', 'restoreTopology', 'applyModifiers', 'makeIndependent'] as const
+const editGeometry = z.object({
+  type: z.literal('editGeometry'), objectId: modelId, expectedInputHash: resourceId, action: z.enum(geometryActions),
+}).strict()
 const editModifiers = z.object({
   type: z.literal('editModifiers'), objectId: modelId, expectedInputHash: resourceId,
   ops: z.array(z.discriminatedUnion('op', [
@@ -406,7 +410,7 @@ const editActionKeys = z.object({ type: z.literal('editActionKeys'), objectId: m
   ]),
 }).strict()
 const stageOperation = z.discriminatedUnion('type', [
-  editPath, createAnchor, setAnchorParent, setCameraAim,
+  editPath, createAnchor, setAnchorParent, setCameraAim, editGeometry,
   duplicateObject, setParent, updateProperty, transformModels, importModel, editTimelineKeys,
   selectModels, bakeModel, editModifiers, createMesh, editTopology, editMeshes, setTrackBlend, setClipBlend, setActionCurve, editActionKeys,
   z.object({ type: z.literal('executePipe'), script: pipeScript }).strict(),
@@ -557,7 +561,7 @@ export function cameraCommandTimeoutMs(command: CameraAgentCommand) {
   if (command.type === 'exportStill' || command.type === 'exportVideo') return 15 * 60_000
   if (command.type === 'inspectModel') return 45_000
   if (command.type === 'editStage' &&
-      ['executePipe', 'bakeModel', 'editTopology', 'editMeshes', 'editModifiers', 'createMesh'].includes(command.operation.type)) {
+      ['executePipe', 'bakeModel', 'editTopology', 'editMeshes', 'editModifiers', 'editGeometry', 'createMesh'].includes(command.operation.type)) {
     return 120_000
   }
   return 30_000
@@ -605,6 +609,7 @@ const result = z.union([
     diagnostics,
   }).strict().optional(), sceneId, objectId: modelId, revision, inputHash: resourceId, stats: meshStats,
     placementId: resourceId.optional(), sourceId: resourceId.optional(), sources: sources.optional(), warnings,
+    geometryActions: z.array(z.enum(geometryActions)).optional(),
     faces: z.array(semanticFace).max(128).optional(), offset: revision.optional(), totalFaces: revision.optional(),
     modifiers: z.array(inspectedModifier),
   }).strict(),
@@ -694,6 +699,7 @@ const result = z.union([
         diagnostics: diagnostics.optional(), selection: elements.optional(), created: z.array(modelId).optional(),
         remap: z.record(z.string(), ids).optional(), remaps: z.array(z.record(z.string(), revision)).optional() }),
       editModifiers.extend({ warnings, inputHash: resourceId, stats: meshStats }),
+      editGeometry.extend({ warnings, inputHash: resourceId, stats: meshStats }),
       z.object({ type: z.literal('executePipe'), ...pipePlan, objects: z.record(z.string(), z.union([objectId, propertyId])),
         motion: z.array(z.object({ tool: resourceId, data: z.record(z.string(), z.unknown()) }).strict()).optional(),
         stripIds: z.array(resourceId), clipIds: z.array(resourceId), jobIds: z.array(resourceId) }).strict(),
@@ -749,6 +755,10 @@ export function matchesStageEdit(
   receipt: Extract<CameraAgentResult, { type: 'editStage' }>['operation'],
 ): boolean {
   if (receipt.type !== operation.type) return false
+  if (operation.type === 'editGeometry') {
+    return receipt.type === 'editGeometry' && operation.action === receipt.action &&
+      operation.objectId === receipt.objectId && operation.expectedInputHash === receipt.expectedInputHash
+  }
   if (operation.type === 'editPath' && receipt.type === 'editPath') {
     const { createdPointKey, pathDeleted, ...echo } = receipt
     const adds = operation.edit.kind === 'add' || operation.edit.kind === 'insert'

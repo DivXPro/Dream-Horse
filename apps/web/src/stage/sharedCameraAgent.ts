@@ -7,6 +7,7 @@ import { delegatedResources } from '@camera-sdk/agent/delegatedResources.js'
 import { delegatedTrack } from '@camera-sdk/agent/delegatedKeyframes.js'
 import { multiTopologyBatch } from '@camera-sdk/agent/commands/topology.js'
 import { readScene } from '@camera-sdk/collaboration/domainScene.js'
+import { geometryActions } from '@dreamloom/script-core/camera-agent'
 import { propertyTargets } from '@camera-sdk/collaboration/domainProperty.js'
 import { animation, editAnimation } from '@camera-sdk/collaboration/domainAnimation.js'
 import { findAnimationStrip } from '@camera-sdk/animationStrips/model.js'
@@ -184,6 +185,11 @@ export async function submitCameraEdits(
 ) {
   const receipt = await submitReceipt(shared, commands, base, signal, validateOnly)
   return receipt?.revision ?? base
+}
+
+export function availableGeometryActions(state: unknown, objectId: string) {
+  const item = [...readScene(state).items.values()].find(item => 'model:' + item.key === objectId)
+  return geometryActions.filter(action => item?.operations.includes(action))
 }
 
 export function resolver(state: unknown) {
@@ -1500,6 +1506,7 @@ export async function editSharedStage(
     case 'editMeshes':
     case 'editTopology':
     case 'editModifiers':
+    case 'editGeometry':
     case 'bakeModel':
     case 'transformGroup': {
       const { editSharedModeling } = await import('./sharedAgentModeling.js')

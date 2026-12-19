@@ -111,7 +111,7 @@ function jsonFields<T>(ops: T): JsonFields<T> {
 }
 
 async function runStageEdit(api: WorkbenchApi, project: IProject, { expectedRevision, operation }: EditStage, signal: AbortSignal, seek: (position: number) => void, readScene?: WorkbenchHandle['getCommittedSceneState']) {
-  if (operation.type === 'duplicateObject' || operation.type === 'setParent' || operation.type === 'importModel' ||
+  if (operation.type === 'editGeometry' || operation.type === 'duplicateObject' || operation.type === 'setParent' || operation.type === 'importModel' ||
       operation.type === 'updateProperty' || operation.type === 'transformModels' || operation.type === 'editTimelineKeys') {
     throw new CameraAgentError('INVALID_STAGE_EDIT')
   }
