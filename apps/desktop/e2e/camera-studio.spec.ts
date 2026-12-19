@@ -268,6 +268,9 @@ test('Camera Studio desktop restores snapshots, exports to the media library and
       }
     }
 
+    await page.mouse.move(12, 160)
+    await expect(page.locator('[data-sonner-toast]')).toHaveCount(0, { timeout: 10_000 })
+
     // Fail from the main process's storage request until the test restores it.
     await app.evaluate((_electron, path) => {
       const nativeFetch = globalThis.fetch
