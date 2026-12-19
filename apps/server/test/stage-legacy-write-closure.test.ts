@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createAgentDelegationSigner } from '@dreamloom/agent-runtime/delegation'
 import type { CameraAgentScope } from '@dreamloom/script-core'
-import { eq } from 'drizzle-orm'
+import { and, eq, exists } from 'drizzle-orm'
 import type { FastifyInstance, InjectOptions } from 'fastify'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { AgentSessionsStore } from '../src/agent/sessions.js'
@@ -13,11 +13,14 @@ import {
   dramaMembers,
   scene3dAuthorities,
   scene3dAuthorityVersions,
+  scene3dCloneGroups,
+  scene3dWriteOperations,
   scene3dPatchReceipts,
   scene3dScenes,
 } from '../src/db/schema.js'
 import { LOCAL_USER_ID } from '../src/identity.js'
 import { buildServer } from '../src/server.js'
+import { publishStageScene } from '../src/stage/publishing.js'
 import { createLocalObjectStorage } from '../src/storage/local.js'
 import { registerTestDramas } from './fixtures/register-dramas.js'
 
@@ -93,6 +96,20 @@ async function createLegacyScene() {
   expect(saved.statusCode, saved.body).toBe(200)
   return { id, url }
 }
+
+test('publishing rechecks membership at commit and cleans pending rows on denial', async () => {
+  const { id } = await createLegacyScene()
+  const { db } = app
+  const member = and(eq(dramaMembers.dramaId, 'w1'), eq(dramaMembers.userId, LOCAL_USER_ID))
+  const canWrite = exists(db.select().from(dramaMembers).where(and(member, eq(dramaMembers.role, 'owner'))))
+  const before = await db.select().from(scene3dWriteOperations)
+  await db.update(dramaMembers).set({ role: 'viewer' }).where(member)
+  await expect(publishStageScene(db, 'w1', id, { userId: LOCAL_USER_ID, canWrite }))
+    .rejects.toMatchObject({ statusCode: 403 })
+  expect(await db.select().from(scene3dCloneGroups)).toEqual([])
+  expect(await db.select().from(scene3dWriteOperations)).toEqual(before)
+  expect(await db.select({ id: scene3dScenes.id }).from(scene3dScenes)).toEqual([{ id }])
+})
 
 async function activateScene(url: string) {
   const response = await app.inject({
@@ -241,6 +258,30 @@ test('cover updates stay metadata-only while publish, import and duplicate clone
   const importedId = imported.json().scene.id as string
   expect(imported.json()).toMatchObject({ protocol: 3, collaboration: false, canEdit: true })
   expect(imported.json().scene).toMatchObject({ dramaId: 'w2', state: activeState, revision: 1 })
+  const importUrl = '/api/dramas/w2/scenes3d/import'
+  const invalid = await app.inject({
+    method: 'POST', url: importUrl, payload: { sourceSceneId: globalId, protocol: 5 },
+  })
+  expect(invalid.statusCode).toBe(400)
+  const studio = await app.inject({
+    method: 'POST', url: importUrl, payload: { sourceSceneId: globalId, protocol: 4 },
+  })
+  expect(studio.statusCode, studio.body).toBe(201)
+  expect(studio.json()).toMatchObject({
+    protocol: 4, collaboration: true, canEdit: true,
+    scene: { dramaId: 'w2', sourceSceneId: globalId, state: activeState, revision: 1 },
+  })
+  const studioId = studio.json().scene.id
+  const initialized = await snapshot(studioId)
+  expect(initialized.versions).toHaveLength(1)
+  expect(initialized.versions[0]!.recordJson).toMatchObject({ revision: 0, audit: [], histories: {}, requests: {} })
+  expect(initialized.versions[0]!.incarnation).not.toBe(afterCover.versions[0]!.incarnation)
+  const legacyWrite = await app.inject({
+    method: 'PUT', url: `/api/dramas/w2/scenes3d/${studioId}`,
+    payload: { name: 'Legacy overwrite', state: activeState, expectedRevision: 1 },
+  })
+  expect(legacyWrite.statusCode).toBe(409)
+  expect(await snapshot(studioId)).toEqual(initialized)
   expect(await snapshot(id)).toEqual(afterCover)
 
   const edited = await app.inject({

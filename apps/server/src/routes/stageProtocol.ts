@@ -258,4 +258,5 @@ export function stageProtocolRoutes(
   app.get(`${stageSceneRoute}/versions`, handle('versions'))
   app.post(`${stageSceneRoute}/restore`, handle('restore'))
   app.post(`${stageSceneRoute}/rollback`, handle('rollback'))
+  return manager.prepareImport
 }

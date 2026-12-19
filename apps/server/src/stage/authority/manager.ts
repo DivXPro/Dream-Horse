@@ -418,6 +418,9 @@ export function createStageManager(
       ))
     if (!grant)
       throw new StageError(403, 'Asset is not visible to this drama.')
+    return readVerifiedBlob(blobId)
+  }
+  async function readVerifiedBlob(blobId: string) {
     const [blob] = await db
       .select({ id: scene3dBlobs.id })
       .from(scene3dBlobs)
@@ -439,7 +442,11 @@ export function createStageManager(
       if (ids.size > 512)
         throw new StageError(409, 'Scene references too many external assets.')
     }
-    for (const blobId of ids) await loadExternalBlob(scene, blobId)
+    const pinned = new Set(scene.blobRefsJson.map(ref => ref.blobId))
+    for (const blobId of ids) {
+      if (pinned.has(blobId)) await readVerifiedBlob(blobId)
+      else await loadExternalBlob(scene, blobId)
+    }
   }
   async function resolveEdit(scene: SceneRow, edit: SharedEdit) {
     if (!edit.blobId) return edit
@@ -575,6 +582,14 @@ export function createStageManager(
   }
   return {
     stageBegin,
+    async prepareImport(source: SceneRow) {
+      const { record, refs } = await prepare(source, source.stateJson)
+      const blobs = new Set(source.blobRefsJson.map(ref => ref.blobId))
+      const entries = new Set(source.libraryEntryIdsJson)
+      if (refs.blobIds.some(id => !blobs.has(id)) || refs.entryIds.some(id => !entries.has(id)))
+        throw invalid()
+      return record.state
+    },
     stageChunk,
     stageStatus,
     stageCancel,

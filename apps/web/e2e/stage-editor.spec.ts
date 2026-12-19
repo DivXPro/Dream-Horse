@@ -69,7 +69,10 @@ async function expectImportedTexture(request: APIRequestContext, dramaId: string
   expect(model).toBeDefined()
   const response = await request.get(`${library}/blobs/${model!.blobId}`)
   expect(response.ok()).toBe(true)
-  const glb = await response.body()
+  expectTexture(await response.body())
+}
+
+function expectTexture(glb: Buffer) {
   expect(glb.toString('utf8', 0, 4)).toBe('glTF')
   const jsonLength = glb.readUInt32LE(12)
   expect(JSON.parse(glb.toString('utf8', 20, 20 + jsonLength))).toMatchObject({
@@ -124,6 +127,24 @@ async function importModel(
   const place = page.getByTestId(`native-model-entry-${entryId}`)
   await expect(place).toBeVisible({ timeout: 30_000 })
   await expect(place).toHaveAccessibleName(`放置 ${name}`)
+  await placeModel(stage, place, name, placement, page.getByRole('dialog'))
+}
+
+async function importProjectModel(page: Page, files: string | string[], name: string, placement: 'click' | 'drag') {
+  const stage = page.getByRole('region', { name: '摄影棚画布', exact: true })
+  await addFromToolbar(page, 'model')
+  const panel = page.locator('.cs-library-picker-model')
+  await expect(panel).toBeVisible()
+  const chooser = page.waitForEvent('filechooser')
+  await panel.getByRole('button', { name: '导入文件', exact: true }).click()
+  await (await chooser).setFiles(files)
+  const place = panel.locator('.cs-model-card').filter({ hasText: name })
+  await expect(place).toHaveAccessibleName(name, { timeout: 30_000 })
+  await placeModel(stage, place, name, placement, panel)
+}
+
+async function placeModel(stage: Locator, place: Locator, name: string, placement: 'click' | 'drag', picker: Locator) {
+  const page = stage.page()
   const canvas = stage.locator('canvas').first()
   if (placement === 'drag') {
     await place.hover()
@@ -131,6 +152,7 @@ async function importModel(
     expect(cardBox).not.toBeNull()
     await page.mouse.down()
     await page.mouse.move(cardBox!.x + cardBox!.width / 2 + 10, cardBox!.y + cardBox!.height / 2)
+    await expect(stage.getByText('在视口松手放置 · Esc 取消', { exact: true })).toBeVisible()
     await expect(page.getByRole('dialog')).toBeHidden()
     const dropPoint = await canvas.evaluate((element) => {
       const { left, top, width, height } = element.getBoundingClientRect()
@@ -147,8 +169,12 @@ async function importModel(
   } else {
     await place.click()
     await expect(stage.getByText(`${name} · 点击视口放置 · Esc 取消`, { exact: true })).toBeVisible()
+    await expect(page.getByRole('dialog')).toBeHidden()
+    if (await picker.isVisible()) await picker.locator('.cs-asset-head > button').last().click()
     await canvas.click({ position: { x: 480, y: 260 } })
   }
+  if (await picker.isVisible()) await picker.locator('.cs-asset-head > button').last().click()
+  await expect(picker).toBeHidden()
   await expect(sceneObject(page, name)).toBeVisible({ timeout: 30_000 })
 }
 
@@ -317,9 +343,19 @@ test('Stage editor: models, materials, native playback, persistence, publish and
   await expect(sceneObject(page, 'Thingy')).toHaveCount(0)
   await expect(page.getByTestId('add-primitive-box')).toHaveCount(0)
   await expect(page.getByTestId('open-model-library')).toHaveCount(0)
-  await importModel(page, fixtures.glb, 'stage-glb')
-  await importModel(page, fixtures.gltf, 'stage-gltf', 'drag')
-  await expectImportedTexture(request, sourceDramaId)
+  await importProjectModel(page, fixtures.glb, 'stage-glb', 'click')
+  await importProjectModel(page, fixtures.gltf, 'stage-gltf', 'drag')
+  const project = await getScene(request, sourceDramaId, sourceSceneId!)
+  const assets = (project.state as OnDiskState & { libraryAssets: { entry: ModelEntry; modelBytes: string }[] }).libraryAssets
+  const list = project.state!.sheetsById['Scene' as SheetId]!.staticOverrides.byObject['Placements' as ObjectAddressKey]!.list
+  for (const name of ['stage-glb', 'stage-gltf']) {
+    const model = assets.find(asset => asset.entry.name === name)!
+    expect(JSON.parse(String(list))).toContainEqual(expect.objectContaining({ key: name, libraryEntryId: model.entry.id }))
+    if (name === 'stage-gltf') {
+      expect(model.modelBytes).toMatch(/^raw:/)
+      expectTexture(Buffer.from(Array.from(model.modelBytes.slice(4), c => c.charCodeAt(0) - 256)))
+    }
+  }
 
   await sceneObject(page, 'stage-gltf').click()
   const expandTimeline = page.getByTitle('展开时间轴', { exact: true })
@@ -372,6 +408,10 @@ test('Stage editor: models, materials, native playback, persistence, publish and
   const importedSceneId = await page.getByTestId('stage-editor').getAttribute('data-stage-editor')
   expect(importedSceneId).toBeTruthy()
   expect(importedSceneId).not.toBe(sourceSceneId)
+  const imported = await request.get(`/api/dramas/${secondDrama.id}/scenes3d/${importedSceneId}`)
+  expect(await imported.json()).toMatchObject({ protocol: 4, collaboration: true, canEdit: true })
+  await expectRestoredScene(page, request, secondDrama.id, importedSceneId!)
+  await page.reload()
   await expectRestoredScene(page, request, secondDrama.id, importedSceneId!)
 })
 
@@ -418,6 +458,7 @@ test('Stage WebSocket reloads an idle tab and preserves edits in a saving tab', 
       other.waitForRequest((request) => request.method() === 'PATCH' && request.url().endsWith(path)),
       importModel(other, fixtures.gltf, 'stage-gltf'),
     ])
+    await expectImportedTexture(request, drama.id)
 
     await addFromToolbar(page, 'camera')
     await expect(sceneObject(page, 'Shot Camera')).toBeVisible()

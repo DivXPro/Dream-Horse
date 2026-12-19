@@ -29,6 +29,7 @@ import {
   stageCloneVisible,
 } from '../stage/blobs.js'
 import { importStageScene, publishStageScene } from '../stage/publishing.js'
+import { StageError } from '../stage/authority/manager.js'
 import { createAuthorityScene, initialAuthorityRows, isLegacyScene } from '../stage/authority/store.js'
 import { stageProtocolRoutes } from './stageProtocol.js'
 import { dramaRoleFor, requirePrincipal, requireTenant, stageSceneRoute as scenePath } from '../tenancy.js'
@@ -187,7 +188,7 @@ export function stageRoutes(app: FastifyInstance, options: {
       )))
   }
 
-  stageProtocolRoutes(app, readScene, canWrite)
+  const prepareImport = stageProtocolRoutes(app, readScene, canWrite)
 
   function receiptQuery(dramaId: string, sceneId: string, userId: string, commitId: string) {
     return db.select().from(scene3dPatchReceipts).where(and(
@@ -275,25 +276,38 @@ export function stageRoutes(app: FastifyInstance, options: {
     return reply.code(201).send(sceneResponse(copy, !shared, requireTenant(request).role !== 'viewer'))
   })
 
+  async function respondToClone(reply: FastifyReply, pending: ReturnType<typeof importStageScene>) {
+    try {
+      const result = await pending
+      if (!result.ok) return publishingError(reply, result)
+      const scene = result.value
+      return reply.code(201).send(sceneResponse(scene, !scene.collaboration, scene.scope === 'drama'))
+    } catch (error) {
+      if (!(error instanceof StageError)) throw error
+      return reply.code(error.statusCode).send({ error: { code: 'STAGE_AUTHORITY', message: error.message } })
+    }
+  }
+
   app.post('/api/dramas/:dramaId/scenes3d/:sceneId/publish', async (request, reply) => {
     const { dramaId, sceneId } = request.params as { dramaId: string; sceneId: string }
-    const result = await publishStageScene(db, dramaId, sceneId)
-    if (!result.ok) return publishingError(reply, result)
-    return reply.code(201).send(sceneResponse(result.value, true, false))
+    const { userId } = requireTenant(request)
+    return respondToClone(reply, publishStageScene(db, dramaId, sceneId, {
+      userId, canWrite: canWrite(dramaId, userId),
+    }))
   })
 
   app.post('/api/dramas/:dramaId/scenes3d/import', async (request, reply) => {
     const { dramaId } = request.params as { dramaId: string }
-    const body = request.body
-    const sourceSceneId = typeof body === 'object' && body !== null && 'sourceSceneId' in body
-      ? (body as { sourceSceneId: unknown }).sourceSceneId
-      : null
-    if (typeof sourceSceneId !== 'string' || sourceSceneId.length === 0) {
-      return badRequest(reply, 'sourceSceneId is required')
-    }
-    const result = await importStageScene(db, dramaId, sourceSceneId)
-    if (!result.ok) return publishingError(reply, result)
-    return reply.code(201).send(sceneResponse(result.value, true, requireTenant(request).role !== 'viewer'))
+    const parsed = z.object({
+      sourceSceneId: z.string().min(1),
+      protocol: z.union([z.literal(3), z.literal(4)]).optional(),
+    }).safeParse(request.body)
+    if (!parsed.success) return badRequest(reply, 'Expected sourceSceneId and optional protocol 3 or 4')
+    const { sourceSceneId, protocol } = parsed.data
+    const { userId } = requireTenant(request)
+    return respondToClone(reply, importStageScene(db, dramaId, sourceSceneId, {
+      userId, canWrite: canWrite(dramaId, userId),
+    }, protocol === 4 ? prepareImport : undefined))
   })
 
   app.get(cameraScenesRoute, async (request) => {

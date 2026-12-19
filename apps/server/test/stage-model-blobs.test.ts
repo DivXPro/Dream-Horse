@@ -198,8 +198,33 @@ test('protocol 4 imports a 5 MiB model by stable blob reference and keeps it thr
   })).json<SharedResult>()
   expect(moved.ok && moved.receipt?.revision).toBe(2)
 
+  const published = await app.inject({ method: 'POST', url: `${url}/publish` })
+  expect(published.statusCode, published.body).toBe(201)
+  const storage = createLocalObjectStorage(join(dir, 'assets'))
+  const importCopy = () => app.inject({
+    method: 'POST', url: '/api/dramas/w2/scenes3d/import',
+    payload: { sourceSceneId: published.json().scene.id, protocol: 4 },
+  })
+  await storage.put(`stage/${blobId}`, Buffer.from('truncated'), 'model/gltf-binary')
+  const rejected = await importCopy()
+  expect(rejected.statusCode, rejected.body).toBe(409)
+  expect(rejected.json().error.message).toContain('integrity')
+  expect((await app.inject({ method: 'GET', url: '/api/dramas/w2/scenes3d' })).json().scenes).toEqual([])
+  await storage.put(`stage/${blobId}`, data, 'model/gltf-binary')
+  const imported = await importCopy()
+  expect(imported.statusCode, imported.body).toBe(201)
+  const target = `/api/dramas/w2/scenes3d/${imported.json().scene.id}`
+
   await app.close()
   app = await openServer()
+  const copy = await protocol(target, await openSession(target), { kind: 'snapshot' })
+  expect(copy.statusCode, copy.body).toBe(200)
+  expect(copy.json()).toMatchObject({
+    ok: true, snapshot: { revision: 0, state: { libraryAssets: assets } },
+  })
+  const downloaded = await app.inject({ method: 'GET', url: `/api/dramas/w2/stage-library/blobs/${blobId}` })
+  expect(downloaded.statusCode).toBe(200)
+  expect(sha256(downloaded.rawPayload)).toBe(blobId)
   const resumed = await openSession(url, LOCAL_USER_ID, sessionId)
   const reopened = (await protocol(url, resumed, { kind: 'snapshot' })).json<SharedResult>()
   expect(reopened.ok && reopened.snapshot?.state).toMatchObject({

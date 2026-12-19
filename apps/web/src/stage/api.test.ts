@@ -98,6 +98,8 @@ test('publish and import return complete scene snapshots', async () => {
     revision: 1,
   })
   const imported = await importStageScene(options, published.id)
+  const reopened = await app.inject({ method: 'GET', url: `/api/dramas/w1/scenes3d/${imported.id}` })
+  expect(reopened.json()).toMatchObject({ protocol: 4, collaboration: true, canEdit: true })
   expect(imported).toMatchObject({
     sourceSceneId: published.id,
     scope: 'drama',

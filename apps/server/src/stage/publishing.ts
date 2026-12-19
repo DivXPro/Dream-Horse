@@ -1,6 +1,7 @@
-import { and, eq, inArray, or } from 'drizzle-orm'
+import { and, eq, exists, inArray, or, type SQL } from 'drizzle-orm'
 import { createId, remapStageLibraryReferences } from '@dreamloom/script-core'
 import type { StageBlobRef, StageLibraryEntry, StageScope } from '@dreamloom/script-core'
+import { writeDbBatch, type Db } from '../db/index.js'
 import { LOCAL_USER_ID } from '../identity.js'
 import {
   scene3dBlobRefs,
@@ -13,6 +14,8 @@ import {
 } from '../db/schema.js'
 import { stageCloneVisible } from './blobs.js'
 import type { StageDb } from './blobs.js'
+import { initialAuthorityRows } from './authority/store.js'
+import { StageError } from './authority/manager.js'
 
 type SceneRow = typeof scene3dScenes.$inferSelect
 type EntryRow = typeof scene3dLibraryEntries.$inferSelect
@@ -26,7 +29,11 @@ type CloneResult<T> = { ok: true; value: T } | CloneFailure
 type CloneTarget = {
   dramaId: string
   scope: StageScope
+  userId: string
 }
+
+type CloneAccess = { userId: string; canWrite: SQL }
+type PrepareImport = (source: SceneRow) => Promise<unknown>
 
 function failure(code: CloneFailure['code'], missing?: string[]): CloneFailure {
   return { ok: false, code, ...(missing === undefined ? {} : { missing }) }
@@ -56,7 +63,7 @@ async function cloneEntry(
   await db.insert(scene3dWriteOperations).values({
     id: operationId,
     dramaId: target.dramaId,
-    userId: LOCAL_USER_ID,
+    userId: target.userId,
     ownerType: 'library_entry',
     ownerId: id,
     cloneGroupId: groupId,
@@ -65,7 +72,7 @@ async function cloneEntry(
   if (source.blobRefsJson.length > 0) {
     await db.insert(scene3dBlobRefs).values(source.blobRefsJson.map((ref) => ({
       dramaId: target.dramaId,
-      userId: LOCAL_USER_ID,
+      userId: target.userId,
       ownerType: 'library_entry' as const,
       ownerId: id,
       blobId: ref.blobId,
@@ -79,7 +86,7 @@ async function cloneEntry(
   const rows = await db.insert(scene3dLibraryEntries).values({
     id,
     dramaId: target.dramaId,
-    userId: LOCAL_USER_ID,
+    userId: target.userId,
     kind: source.kind,
     name: source.name,
     scope: target.scope,
@@ -129,9 +136,11 @@ async function listMissingBlobIds(db: StageDb, refs: StageBlobRef[]) {
 }
 
 async function cloneScene(
-  db: StageDb,
+  db: Db,
   source: SceneRow,
   target: CloneTarget,
+  canWrite: SQL,
+  prepareImport: PrepareImport | undefined,
 ): Promise<CloneResult<SceneRow>> {
   const referenced = new Set(source.libraryEntryIdsJson)
   const availableEntries = await db.select().from(scene3dLibraryEntries).where(and(
@@ -153,7 +162,8 @@ async function cloneScene(
   if (missingBlobs.length > 0) return failure('STAGE_DEPENDENCY_MISSING', missingBlobs)
 
   const idMap = new Map([...referenced].map((id) => [id, createId('stageasset')]))
-  const publishedState = remapStageLibraryReferences(source.stateJson, idMap)
+  const state = prepareImport ? await prepareImport(source) : source.stateJson
+  const publishedState = remapStageLibraryReferences(state, idMap)
   const publishedDependencyIds = [...referenced].map((id) => idMap.get(id)!)
   const sceneId = createId('stage')
   const groupId = createId('stageclone')
@@ -164,7 +174,7 @@ async function cloneScene(
     await db.insert(scene3dCloneGroups).values({
       id: groupId,
       dramaId: target.dramaId,
-      userId: LOCAL_USER_ID,
+      userId: target.userId,
       createdAt: now,
     })
     for (const sourceEntryId of referenced) {
@@ -175,7 +185,7 @@ async function cloneScene(
     await db.insert(scene3dWriteOperations).values({
       id: operationId,
       dramaId: target.dramaId,
-      userId: LOCAL_USER_ID,
+      userId: target.userId,
       ownerType: 'scene',
       ownerId: sceneId,
       cloneGroupId: groupId,
@@ -184,7 +194,7 @@ async function cloneScene(
     if (source.blobRefsJson.length > 0) {
       await db.insert(scene3dBlobRefs).values(source.blobRefsJson.map((ref) => ({
         dramaId: target.dramaId,
-        userId: LOCAL_USER_ID,
+        userId: target.userId,
         ownerType: 'scene' as const,
         ownerId: sceneId,
         blobId: ref.blobId,
@@ -196,10 +206,11 @@ async function cloneScene(
     const rows = await db.insert(scene3dScenes).values({
       id: sceneId,
       dramaId: target.dramaId,
-      userId: LOCAL_USER_ID,
+      userId: target.userId,
       name: source.name,
       scope: target.scope,
       sourceSceneId: source.id,
+      collaboration: Boolean(prepareImport),
       coverVersion: source.coverVersion,
       coverLocked: source.coverLocked,
       coverJpeg: source.coverJpeg,
@@ -218,7 +229,7 @@ async function cloneScene(
     if (publishedDependencyIds.length > 0) {
       await db.insert(scene3dSceneLibraryEntries).values(publishedDependencyIds.map((entryId) => ({
         dramaId: target.dramaId,
-        userId: LOCAL_USER_ID,
+        userId: target.userId,
         sceneId,
         entryId,
         operationId,
@@ -237,14 +248,29 @@ async function cloneScene(
       eq(scene3dSceneLibraryEntries.sceneId, sceneId),
       eq(scene3dSceneLibraryEntries.operationId, operationId),
     ))
-    const committed = await db.update(scene3dCloneGroups).set({
+    const pending = and(eq(scene3dCloneGroups.id, groupId), eq(scene3dCloneGroups.state, 'pending'))
+    const unchanged = exists(db.select({ id: scene3dScenes.id }).from(scene3dScenes).where(and(
+      eq(scene3dScenes.id, source.id),
+      eq(scene3dScenes.revision, source.revision),
+      eq(scene3dScenes.dramaId, source.dramaId),
+      eq(scene3dScenes.scope, source.scope),
+    )))
+    const guard = db.select({ id: scene3dCloneGroups.id }).from(scene3dCloneGroups)
+      .where(and(pending, canWrite, unchanged))
+    const commit = db.update(scene3dCloneGroups).set({
       state: 'committed',
       committedAt: Date.now(),
-    }).where(and(
-      eq(scene3dCloneGroups.id, groupId),
-      eq(scene3dCloneGroups.state, 'pending'),
-    )).returning({ id: scene3dCloneGroups.id })
-    if (!committed[0]) throw new Error('clone group commit returned no row')
+    }).where(pending)
+    const committed = await writeDbBatch(db, guard, [
+      ...(prepareImport ? initialAuthorityRows(db, row) : []),
+      commit,
+    ])
+    if (!committed) {
+      const [allowed] = await db.select({ id: scene3dCloneGroups.id }).from(scene3dCloneGroups)
+        .where(and(pending, canWrite))
+      if (!allowed) throw new StageError(403, 'Scene write permission expired.')
+      throw new StageError(409, 'Source scene changed. Reload before retrying.')
+    }
     return { ok: true, value: row }
   } catch (error) {
     await db.delete(scene3dScenes).where(eq(scene3dScenes.id, sceneId))
@@ -263,9 +289,10 @@ async function cloneScene(
 }
 
 export async function publishStageScene(
-  db: StageDb,
+  db: Db,
   dramaId: string,
   sceneId: string,
+  access: CloneAccess,
 ): Promise<CloneResult<SceneRow>> {
   const source = await findSource(
     await db.select().from(scene3dScenes).where(and(
@@ -276,13 +303,16 @@ export async function publishStageScene(
     'drama',
   )
   if (!source.ok) return source
-  return cloneScene(db, source.value, { dramaId: 'global', scope: 'global' })
+  return cloneScene(db, source.value, { dramaId: 'global', scope: 'global', userId: access.userId },
+    access.canWrite, undefined)
 }
 
 export async function importStageScene(
-  db: StageDb,
+  db: Db,
   dramaId: string,
   sourceSceneId: string,
+  access: CloneAccess,
+  prepareImport: PrepareImport | undefined,
 ): Promise<CloneResult<SceneRow>> {
   const source = await findSource(
     await db.select().from(scene3dScenes).where(and(
@@ -293,7 +323,8 @@ export async function importStageScene(
     'global',
   )
   if (!source.ok) return source
-  return cloneScene(db, source.value, { dramaId, scope: 'drama' })
+  return cloneScene(db, source.value, { dramaId, scope: 'drama', userId: access.userId },
+    access.canWrite, prepareImport)
 }
 
 async function cloneSingleEntry(
@@ -321,7 +352,7 @@ async function cloneSingleEntry(
     await db.insert(scene3dCloneGroups).values({
       id: groupId,
       dramaId: target.dramaId,
-      userId: LOCAL_USER_ID,
+      userId: target.userId,
       createdAt: now,
     })
     const row = await cloneEntry(db, source.value, id, groupId, target, now)
@@ -347,6 +378,7 @@ export async function publishStageLibraryEntry(
   entryId: string,
 ) {
   return cloneSingleEntry(db, dramaId, entryId, 'drama', {
+    userId: LOCAL_USER_ID,
     dramaId: 'global',
     scope: 'global',
   })
@@ -358,6 +390,7 @@ export async function importStageLibraryEntry(
   sourceEntryId: string,
 ) {
   return cloneSingleEntry(db, dramaId, sourceEntryId, 'global', {
+    userId: LOCAL_USER_ID,
     dramaId,
     scope: 'drama',
   })

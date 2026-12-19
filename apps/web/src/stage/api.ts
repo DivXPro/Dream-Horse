@@ -188,7 +188,7 @@ export async function importStageScene(
     {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ sourceSceneId }),
+      body: JSON.stringify({ sourceSceneId, protocol: 4 }),
     },
   )
   return body.scene
