@@ -4,6 +4,10 @@ import {
   createSharedEditBus,
   createAgentEditApi,
   createDelegatedAgentApi,
+  geometryId,
+  maxTransactionChunkBytes,
+  maxTransactionChunkEdits,
+  maxTransactionChunks,
   sharedHttp,
   sharedCapabilities,
   sharedTargets,
@@ -13,6 +17,8 @@ import {
   type SharedDomainContext,
   type SharedTransport,
   type SharedResult,
+  type SharedEdit,
+  type SharedRequest,
   type AssetIssue,
 } from '@dreamerbird/workbench/collaboration'
 
@@ -86,7 +92,239 @@ export function createRemoteStageTransport(options: {
 }): SharedTransport {
   // The host exposes polling and a separate event endpoint, not the SDK WebSocket.
   const transport = sharedHttp(options.url, options.token, options.sessionId, options.timeoutMs)
-  return {send: transport.send}
+  const sceneUrl = options.url.endsWith('/protocol')
+    ? options.url.slice(0, -'/protocol'.length)
+    : options.url
+  const staging = {
+    sceneUrl,
+    token: options.token,
+    sessionId: options.sessionId,
+    timeoutMs: options.timeoutMs ?? 10_000,
+  }
+  return {
+    async send(request, signal) {
+      const edits = requestEdits(request)
+      if (
+        !edits?.length ||
+        edits.some((edit) => edit.upload !== undefined) ||
+        directEdits(edits)
+      )
+        return transport.send(request, signal)
+      try {
+        const staged = await stageEdits(staging, request, edits, signal)
+        return await transport.send(staged, signal)
+      } catch (error) {
+        if (error instanceof StageHttpError) {
+          if (error.status === 401 || error.status === 403)
+            return { ok: false, code: 'DENIED', message: 'Check membership or delegation' }
+          if (error.status === 423 || error.status === 429)
+            return { ok: false, code: 'LOCKED', message: 'Resource busy. Retry the staged edit later.' }
+          if ([400, 413, 422].includes(error.status))
+            return { ok: false, code: 'INVALID', message: 'Check the staged transaction contents.' }
+          if (error.status === 404 || error.status === 409)
+            return { ok: false, code: 'CONFLICT', message: 'Staged transaction is unavailable. Retry the edit.' }
+        }
+        throw error
+      }
+    },
+  }
+}
+
+const directEditCount = 64
+const directEditBytes = 512 * 1024
+const chunkTargetBytes = 512 * 1024
+
+type StagingOptions = {
+  sceneUrl: string
+  token: string
+  sessionId: string
+  timeoutMs: number
+}
+type StageEdit = {uid: string; source: string; blobId?: string}
+
+function requestEdits(request: SharedRequest) {
+  if (request.kind === 'commit') return request.edits
+  if (
+    (request.kind === 'acquire' || request.kind === 'preflight') &&
+    request.intent.kind === 'edit'
+  )
+    return request.intent.edits
+  return undefined
+}
+
+function directEdits(edits: SharedEdit[]) {
+  return (
+    edits.length <= directEditCount &&
+    JSON.stringify(edits).length <= directEditBytes
+  )
+}
+
+function strippedEdits(edits: SharedEdit[]): StageEdit[] {
+  return edits.map(({uid, source, blobId}) =>
+    blobId ? {uid, source, blobId} : {uid, source},
+  )
+}
+
+function editsDigest(edits: SharedEdit[]) {
+  return geometryId(
+    new TextEncoder().encode(JSON.stringify(strippedEdits(edits))),
+  )
+}
+
+function chunkEdits(edits: SharedEdit[]) {
+  const chunks: {digest: string; edits: StageEdit[]}[] = []
+  let current: StageEdit[] = []
+  let bytes = 0
+  const flush = () => {
+    if (!current.length) return
+    chunks.push({
+      digest: geometryId(
+        new TextEncoder().encode(JSON.stringify(current)),
+      ),
+      edits: current,
+    })
+    current = []
+    bytes = 0
+  }
+  for (const edit of strippedEdits(edits)) {
+    const size = JSON.stringify(edit).length + 1
+    if (
+      current.length &&
+      (current.length >= maxTransactionChunkEdits ||
+        bytes + size > Math.min(chunkTargetBytes, maxTransactionChunkBytes))
+    )
+      flush()
+    current.push(edit)
+    bytes += size
+  }
+  flush()
+  if (chunks.length > maxTransactionChunks)
+    throw new RangeError('Transaction exceeds the staged chunk budget')
+  return chunks
+}
+
+class StageHttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message)
+  }
+}
+
+function stageRequestSignal(signal: AbortSignal | undefined, timeoutMs: number) {
+  const timeout = AbortSignal.timeout(timeoutMs)
+  return signal ? AbortSignal.any([signal, timeout]) : timeout
+}
+
+function stageHeaders(options: StagingOptions) {
+  return {
+    'Content-Type': 'application/json',
+    Authorization: 'Bearer ' + options.token,
+    'X-Scene-Client': options.sessionId,
+  }
+}
+
+async function stageFetch(
+  options: StagingOptions,
+  method: string,
+  path: string,
+  body: unknown,
+  signal: AbortSignal | undefined,
+) {
+  let lastError: unknown
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const response = await fetch(options.sceneUrl + path, {
+        method,
+        redirect: 'error',
+        headers: stageHeaders(options),
+        ...(body === undefined ? {} : {body: JSON.stringify(body)}),
+        signal: stageRequestSignal(signal, options.timeoutMs),
+      })
+      if (response.ok) return await response.json() as unknown
+      const message = await response.text().catch(() => '')
+      if (response.status >= 500)
+        throw new StageHttpError(response.status, message)
+      throw new StageHttpError(
+        response.status,
+        message || response.statusText || 'Staged transaction rejected',
+      )
+    } catch (error) {
+      lastError = error
+      if (signal?.aborted) throw error
+      if (error instanceof StageHttpError && error.status < 500) throw error
+      if (attempt < 2)
+        await new Promise((resolve) => setTimeout(resolve, 100 * (attempt + 1)))
+    }
+  }
+  throw lastError
+}
+
+async function cancelStage(options: StagingOptions, id: string) {
+  try {
+    await fetch(
+      options.sceneUrl + '/transactions/' + encodeURIComponent(id),
+      {
+        method: 'DELETE',
+        redirect: 'error',
+        headers: stageHeaders(options),
+        signal: AbortSignal.timeout(2_000),
+      },
+    )
+  } catch {
+    // Expired manifests are removed by the authority without client cleanup.
+  }
+}
+
+async function stageEdits(
+  options: StagingOptions,
+  request: SharedRequest,
+  edits: SharedEdit[],
+  signal: AbortSignal | undefined,
+) {
+  const id = crypto.randomUUID()
+  const chunks = chunkEdits(edits)
+  try {
+    await stageFetch(
+      options,
+      'POST',
+      '/transactions',
+      {
+        id,
+        totalEdits: edits.length,
+        totalChunks: chunks.length,
+        digest: editsDigest(edits),
+      },
+      signal,
+    )
+    for (const [index, chunk] of chunks.entries())
+      await stageFetch(
+        options,
+        'PUT',
+        `/transactions/${id}/chunks/${index}`,
+        chunk,
+        signal,
+      )
+    let staged: SharedRequest
+    if (request.kind === 'commit') {
+      staged = {...request, edits: []}
+    } else if (
+      (request.kind === 'acquire' || request.kind === 'preflight') &&
+      request.intent.kind === 'edit'
+    ) {
+      staged = {
+        ...request,
+        intent: {...request.intent, edits: []},
+      }
+    } else {
+      throw new Error('Staged transactions require an edit request')
+    }
+    return {...staged, staged: id} as unknown as SharedRequest
+  } catch (error) {
+    await cancelStage(options, id)
+    throw error
+  }
 }
 
 export interface StageSession {
