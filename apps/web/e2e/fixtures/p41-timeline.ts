@@ -159,7 +159,7 @@ async function checkKeyDrag({ page, observer, edit, send, finish, read, undo, re
   await verify(after)
 }
 
-export async function checkTransformClip({ edit, read, send, restart }: GestureHarness) {
+export async function checkTransformClip({ edit, read, send, restart, undo, redo }: GestureHarness) {
   const name = 'AxisBox'
   const objectId = 'model:' + name
   await edit({ type: 'placePrimitive', name, kind: 'box', position: { x: 0, y: 0, z: 0 } })
@@ -177,7 +177,15 @@ export async function checkTransformClip({ edit, read, send, restart }: GestureH
   expect(resources.entries).toContainEqual(expect.objectContaining({
     trackKind: 'object', clips: [expect.objectContaining({ id: clipId })],
   }))
+  await undo()
+  expect(await tracks()).toEqual(original)
+  await redo()
+  expect(await tracks()).toEqual(remaining)
   await edit({ type: 'unpackTransform', objectId, clipId })
+  expect(await tracks()).toEqual(original)
+  await undo()
+  expect(await tracks()).toEqual(remaining)
+  await redo()
   expect(await tracks()).toEqual(original)
 }
 
