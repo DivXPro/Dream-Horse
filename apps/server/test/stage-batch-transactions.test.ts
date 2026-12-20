@@ -1,5 +1,6 @@
 import { createRemoteStageSession, createRemoteStageTransport } from '@dreamloom/stage-runtime'
 import {
+  bindEdit,
   geometryId,
   sharedTargets,
   type SharedEdit,
@@ -863,4 +864,31 @@ test('delegated commits reject leases from other sessions, wrong fences and out-
   await denied(narrowBudget.sessionId, 256)
   expect(await boxPosition()).toEqual([1, 0, 0])
   expect(await sceneRevision()).toBe(4)
+})
+
+test('restricts destructive delegations to the confirmed scene, asset and revision', async () => {
+  const sceneId = url.split('/').at(-1)!
+  const target = 'model-' + 'a'.repeat(64)
+  const confirmation = { sceneId, target, base: 0 }
+  const delegate = (fields: object, user = LOCAL_USER_ID) => app.inject({
+    method: 'POST', url: url + '/delegations', headers: { 'x-test-user': user },
+    payload: { operations: ['delete_asset'], resources: ['*'], maxEdits: 1, ttlMs: 30_000, ...fields },
+  })
+  await app.db.insert(dramaMembers).values({ dramaId: 'w1', userId: 'reader', role: 'viewer', createdAt: 1 })
+  expect((await delegate({ confirmation }, 'reader')).statusCode).toBe(403)
+  expect((await delegate({})).statusCode).toBe(400)
+  expect((await delegate({ confirmation, maxEdits: 2 })).statusCode).toBe(400)
+  expect((await delegate({ confirmation, operations: ['forget_scene'] })).statusCode).toBe(400)
+  expect((await delegate({ confirmation: { ...confirmation, sceneId: 'other' } })).statusCode).toBe(400)
+  expect((await delegate({ confirmation: { ...confirmation, base: 1 } })).statusCode).toBe(409)
+  const grant = await delegate({ confirmation })
+  expect(grant.statusCode, grant.body).toBe(200)
+  const other = bindEdit('model-' + 'b'.repeat(64), { operation: 'delete_asset', args: [] })
+  const sessionId = grant.json().sessionId
+  for (const kind of ['acquire', 'preflight'] as const) {
+    const denied = await protocol(sessionId, { kind, incarnation, base: 0, intent: { kind: 'edit', edits: [other] } })
+    expect(denied.statusCode).toBe(403)
+  }
+  const swapped = await protocol(sessionId, { kind: 'commit', id: 'other', fence: 1, requestId: 'substitute', edits: [other] })
+  expect(swapped.statusCode).toBe(403)
 })

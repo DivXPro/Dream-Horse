@@ -5,6 +5,7 @@ import { FullbodySolver } from '@dreamerbird/threeik/fullbody'
 import { and, eq } from 'drizzle-orm'
 import {
   availableEdits,
+  bindEdit,
   configureSharedIK,
   geometryId,
   maxTransactionChunkEdits,
@@ -69,9 +70,11 @@ function ready() {
 
 const stale = () => new StageError(409, 'Scene changed. Reload before retrying.')
 const invalid = () => new StageError(422, 'Scene or asset references require repair before migration.')
-type Grant = { operations: string[]; resources: string[]; maxEdits: number; ttlMs: number; history?: 'issuer' | undefined }
+type Confirmation = { sceneId: string; base: number; target: string }
+type Grant = { confirmation?: Confirmation | undefined; operations: string[]; resources: string[]; maxEdits: number; ttlMs: number; history?: 'issuer' | undefined }
 type Binding = {
   grant?: SharedActor['delegation']
+  confirmed?: { base: number; edit: SharedEdit }
   userId: string
   scene: string
   incarnation: string
@@ -619,7 +622,12 @@ export function createStageManager(
     },
     async health(scene: SceneRow) {
       const { context } = await loadCatalog(db, scene)
-      return { revision: scene.revision, issues: scanAssetHealth(scene.stateJson, context) }
+      if (!scene.collaboration) return { revision: scene.revision, issues: scanAssetHealth(scene.stateJson, context) }
+      const record = await read(scene)
+      return {
+        revision: scene.revision, incarnation: record.incarnation, authorityRevision: record.revision,
+        issues: scanAssetHealth(record.state, context),
+      }
     },
     async delegate(scene: SceneRow, userId: string, options: Grant) {
       expire()
@@ -636,6 +644,15 @@ export function createStageManager(
         ttlMs > 300000
       )
         throw new StageError(400, 'Invalid delegation scope.')
+      const destructive = operations.find(op => op === 'forget_scene' || op === 'delete_asset')
+      const { confirmation } = options
+      if (destructive || confirmation) {
+        if (!confirmation || !destructive || operations.length !== 1 || maxEdits !== 1 ||
+            confirmation.sceneId !== scene.id || (confirmation.target === 'scene:Scene') !== (destructive === 'forget_scene')) {
+          throw new StageError(400, 'Confirm a single scene or asset operation.')
+        }
+        if (confirmation.base !== revision) throw stale()
+      }
       const expires = Date.now() + ttlMs
       const sessionId = randomUUID()
       sessions.set(sessionId, {
@@ -643,6 +660,9 @@ export function createStageManager(
         scene: key(scene),
         incarnation,
         expires,
+        ...(confirmation && destructive && {
+          confirmed: { base: revision, edit: bindEdit(confirmation.target, { operation: destructive, args: [] }) },
+        }),
         grant: {
           from: userId,
           ...(options.history === 'issuer' && { issuerHistory: true as const }),
@@ -765,6 +785,16 @@ export function createStageManager(
         const expanded = staged
           ? completeStage(binding, sessionId, row, staged, request)
           : request
+        const confirmed = binding.confirmed
+        if (confirmed && (expanded.kind === 'acquire' || expanded.kind === 'preflight' || expanded.kind === 'commit')) {
+          const edits = expanded.kind === 'commit' ? expanded.edits ?? [confirmed.edit]
+            : expanded.intent.kind === 'edit' ? expanded.intent.edits : undefined
+          if ((expanded.kind !== 'commit' && expanded.base !== confirmed.base) ||
+              edits?.length !== 1 || edits[0]?.uid !== confirmed.edit.uid || edits[0].source !== confirmed.edit.source ||
+              edits[0].upload || edits[0].blobId) {
+            throw new StageError(403, 'Operation outside confirmed scope.')
+          }
+        }
         const result = await owner.handle(
           { scene: row, expires: binding.expires, ...(canEdit && auth ? { auth } : {}) },
           actor,

@@ -20,6 +20,10 @@ const sessionBody = z.object({ resume: session.optional() }).strict().optional()
 const maxDelegationResources = maxTransactionEdits * 4
 const delegationBody = z.object({
   history: z.literal('issuer').optional(),
+  confirmation: z.object({
+    sceneId: z.string().min(1).max(128), base: revision,
+    target: z.union([z.literal('scene:Scene'), z.string().regex(/^(model|animation|pose)-[a-f0-9]{64}$/)]),
+  }).strict().optional(),
   operations: z.array(z.string().refine(name => Object.hasOwn(sharedCapabilities, name))).min(1).max(1024),
   resources: z.array(z.string().regex(/\S/).max(1024)).min(1).max(maxDelegationResources),
   maxEdits: z.number().int().min(1).max(maxTransactionEdits),
@@ -155,6 +159,7 @@ export function stageProtocolRoutes(
           return await manager.session(scene, userId, canEdit, body.data?.resume)
         }
         if (action === 'delegate') {
+          if (!canEdit) return reject(reply, 403, 'DRAMA_WRITE_FORBIDDEN', 'drama editor role is required')
           const body = delegationBody.safeParse(request.body)
           if (!body.success) return reject(reply, 400, 'BAD_REQUEST', 'invalid delegation')
           return await manager.delegate(scene, userId, body.data)
