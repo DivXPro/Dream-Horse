@@ -18,6 +18,7 @@ export async function runGestures(...checks: ((harness: GestureHarness) => Promi
   const work = await mkdtemp(join(tmpdir(), 'p41-gestures-'))
   const toolNames = {
     inspect: 'inspect_camera_studio',
+    inspectModel: 'inspect_camera_studio_model',
     validatePipe: 'validate_camera_studio_pipe',
     editStage: 'edit_camera_studio_stage',
   }
@@ -103,7 +104,7 @@ export async function runGestures(...checks: ((harness: GestureHarness) => Promi
       const finish = async () => {
         await expect(page.getByText('Agent 正在编辑，仍可浏览场景', { exact: true })).toBeHidden()
       }
-      async function send(command: object) {
+      async function send(command: object, expectedError?: string) {
         const { type, ...params } = command as { type: keyof typeof toolNames }
         await expect.poll(() => editorId, { timeout: 30_000 }).toBeTruthy()
         const base = `/api/dramas/${dramaId}/agent`
@@ -120,7 +121,7 @@ export async function runGestures(...checks: ((harness: GestureHarness) => Promi
         const result = active.result
         active = undefined
         if (!result) throw new Error((await response.text()).slice(-1000))
-        expect(result).toMatchObject({ type, sceneId: id })
+        expect(result).toMatchObject(expectedError ? { error: { code: expectedError } } : { type, sceneId: id })
         await finish()
         return result as Record<string, any>
       }
@@ -195,7 +196,7 @@ export async function runGestures(...checks: ((harness: GestureHarness) => Promi
 export interface GestureHarness {
   page: Page
   observer: Page
-  send(command: object): Promise<any>
+  send(command: object, expectedError?: string): Promise<any>
   edit(operation: object): Promise<any>
   finish(): Promise<void>
   read(): Promise<any>
