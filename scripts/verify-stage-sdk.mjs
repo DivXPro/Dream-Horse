@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve, sep } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const root = resolve(import.meta.dirname, '..')
 const manifest = JSON.parse(await readFile(join(root, 'apps/web/package.json'), 'utf8'))
+const rootManifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
 const lock = await readFile(join(root, 'pnpm-lock.yaml'), 'utf8')
 const cwd = await mkdtemp(join(tmpdir(), 'stage-sdk-'))
 try {
@@ -16,8 +17,11 @@ try {
     const id = '@dreamerbird/' + name
     const version = manifest.dependencies['@dreamerbird/workbench']
     assert.match(version, /^\d+\.\d+\.\d+$/)
-    const entry = lock.split(`  '${id}@${version}':\n`)[1]?.split('\n')[0]
-    assert.match(entry ?? '', /integrity: sha512-[a-zA-Z0-9+/=]+/, id)
+    const marker = `  '${id}@${version}':\n    resolution: {integrity: `
+    const start = lock.indexOf(marker)
+    assert.notEqual(start, -1, id)
+    const integrity = lock.slice(start + marker.length).split('}', 1)[0]
+    assert.match(integrity, /^sha512-[a-zA-Z0-9+/=]+$/, id)
     packages[id] = version
   }
   const dependencies = {
@@ -33,8 +37,15 @@ try {
     if (id in overrides) assert.equal(overrides[id], version)
     overrides[id] = version
   }
+  const patchedDependencies = rootManifest.pnpm?.patchedDependencies ?? {}
+  for (const relativePath of Object.values(patchedDependencies)) {
+    const destination = join(cwd, relativePath)
+    await mkdir(dirname(destination), { recursive: true })
+    await copyFile(join(root, relativePath), destination)
+  }
   await writeFile(join(cwd, 'package.json'), JSON.stringify({
-    private: true, dependencies, pnpm: { overrides },
+    private: true, dependencies,
+    pnpm: { overrides, ...(Object.keys(patchedDependencies).length > 0 && { patchedDependencies }) },
   }))
   for (const mode of ['--lockfile-only', '--frozen-lockfile']) {
     execFileSync('pnpm', ['install', mode, '--offline', '--ignore-workspace', '--ignore-scripts'], {

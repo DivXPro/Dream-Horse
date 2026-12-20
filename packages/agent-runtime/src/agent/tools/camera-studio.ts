@@ -22,8 +22,8 @@ const DESCRIPTIONS = {
     en: 'Read a camera path binding, progress mode, progress, offset, influence, orientation, tilt, roll and scene revision.',
   },
   inspectContext: {
-    'zh-CN': '编辑前检查交互上下文、选区数量及 modeling.capabilities 返回的 modeling（后端、修改器、limits）和 topologyOperations。busy 时等待用户结束预览，再重新检查。',
-    en: 'Check viewport context, selection count, operators and modeling.capabilities (modeling backend, modifiers, limits and topologyOperations) before edits. If busy, wait for the user to finish previewing and inspect again.',
+    'zh-CN': '编辑前检查交互上下文、选区数量及 modeling.capabilities 返回的 modeling（后端、修改器、limits）和 topologyOperations。busy 时等待用户结束预览或拖动，或按 Esc 退出自由漫游（tool 为 "free-roam"），再重新检查。',
+    en: 'Check viewport context, selection count, operators and modeling.capabilities (modeling backend, modifiers, limits and topologyOperations) before edits. If busy, wait for the user to finish previewing or dragging, or to exit free roam (tool "free-roam") with Esc, then inspect again.',
   },
   inspectModel: {
     'zh-CN': 'modeling.inspect 返回 revision、inputHash、修改器、placementId、sourceId、sources 和警告。faces:true 读取语义面（最多 128），topology:true 读取稳定元素 ID、generation 和诊断（最多 256），offset 从 0 开始。incomplete 时不能判安全。',
@@ -97,8 +97,8 @@ const ERRORS = {
     en: 'Scene ID mismatch. Verify the target sceneId and inspect that scene again.',
   },
   CONTEXT_CHANGED: {
-    'zh-CN': '编辑器正在预览或上下文条件不匹配。用 inspect_camera_studio_context 复查，等待预览结束，再检查场景版本与已完成的编辑。',
-    en: 'A preview is active or the editor context no longer matches. Check inspect_camera_studio_context, wait for previews to finish, then inspect the revision and completed edits.',
+    'zh-CN': '编辑器正在预览、拖动或处于自由漫游，或者上下文条件不匹配。用 inspect_camera_studio_context 复查，等待交互结束或用户按 Esc 退出自由漫游，再检查场景版本与已完成的编辑。',
+    en: 'A preview or drag is active, free roam is on, or the editor context no longer matches. Check inspect_camera_studio_context, wait for the interaction to finish or the user to exit free roam with Esc, then inspect the revision and completed edits.',
   },
   EDITOR_UNAVAILABLE: {
     'zh-CN': '摄影棚暂时无法响应。请等当前场景加载完成。',

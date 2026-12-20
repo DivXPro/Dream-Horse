@@ -2,7 +2,15 @@
 
 ## 当前 SDK
 
-Dream Horse 0.2.65 使用 DreamBird 2.10.2 正式版，对应源码 187180945。Web、Server、stage-runtime 直接锁定 npm 版本，使用仓库锁文件中的 SHA-512 校验。生产安装不再依赖本地 SDK 归档。
+Dream Horse 0.2.66 使用 DreamBird 2.11.0 正式版，对应源码 e488bff8c。Web、Server、stage-runtime 直接锁定 npm 版本，使用仓库锁文件中的 SHA-512 校验。生产安装不再依赖本地 SDK 归档。
+
+## 2.11.0 变更
+
+Workbench 2.11.0 新增「导演自由漫游」视口交互。用户在摄影棚工具栏开启后，用 WASD 移动、Q/E 升降、鼠标观察，按住 Shift 加速、滚轮调速，按 Esc 或再次点击工具栏按钮退出。该模式临时隔离视口输入与编辑快捷键，只在本地改变观察位置，不写入场景、机位、时间轴、历史或协作事务，退出后视口停在当前漫游位置。
+
+2.11.0 相对 2.10.2 的公开导出和 Scene Pipe 命令没有新增项，导演自由漫游属于用户视口交互。Agent 的观察继续使用 `preview_camera_studio_frames` 的 `observe`、`view` 与 `cameraId`。用户处于自由漫游时，Workbench 的交互上下文返回 `busy: true` 与 `tool: "free-roam"`，宿主和 Agent 的写入按 busy 处理，等待用户退出自由漫游后再继续。摄影棚 Skill、工具描述与参考文档已同步该行为。
+
+宿主通过 `patches/@dreamerbird__workbench@2.11.0.patch` 保留 Agent 协作活动提示、对象锁标签、Agent 描边、轮廓透明度和资产库源列表快照等扩展，补丁文件 SHA-256 为 `62cb67642afe55ce0f8caea5da04892867087e85aedc640f494a2ce086317c62`。
 
 ## 2.10.0 候选阶段记录
 

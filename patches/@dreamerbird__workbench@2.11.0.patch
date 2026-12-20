@@ -282,7 +282,7 @@
  import { sharedUiEditing, useSharedUiEditing, } from './collaboration/sharedUiEditing';
  import { LockSimple, LockSimpleOpen } from '@phosphor-icons/react';
  import { flushSync } from 'react-dom';
-@@ -644,7 +644,7 @@
+@@ -684,7 +684,7 @@
   * UI 装配可配见 ./uiConfig:停靠框 portal 容器 / z-index 基准 / 语言
   * (宿主已包 I18nProvider 时语言以宿主为准,ui.locale 仅自包时生效)。
   */
@@ -291,16 +291,16 @@
      // WorkbenchViewport 本身在下面的 I18nProvider 外，单独订阅以更新直接渲染的文案。
      useSyncExternalStore(onLanguageChange, getLanguage, getLanguage);
      const t = useT();
-@@ -2522,7 +2522,7 @@
+@@ -2643,7 +2643,7 @@
      };
      return (React.createElement(SceneI18nRoot, null,
-         React.createElement("div", { ref: sceneRef, className: "cs-editor" },
+         React.createElement("div", { ref: sceneRef, className: "cs-editor", "data-free-roam": freeRoam || undefined },
 -            collaboration && !captureOnly && (React.createElement(SharedLabels, { shared: collaboration })),
 +            collaboration && !captureOnly && (React.createElement(SharedLabels, { shared: collaboration, activity: agentActivity })),
              posePrompt && (React.createElement(ModelDialog, { className: "cs-operator-menu cs-pose-name", focusInput: true, "aria-label": t('pg.lib.savePose'), onDismiss: () => setPosePrompt(undefined) },
                  React.createElement("form", { onSubmit: (event) => {
                          event.preventDefault();
-@@ -2921,7 +2921,8 @@
+@@ -3053,7 +3053,8 @@
                                      : 'original'
                                  : undefined, onPersisted: clearPending, selectLocked: !!placing, onObjectMenu: (key, x, y) => openMenu({ kind: 'object', target: { key, x, y } }) })),
                      collaboration && !captureOnly && (React.createElement(React.Fragment, null,
@@ -312,7 +312,7 @@
                              !!placing ||
 --- a/dist/scene/WorkbenchViewport.d.ts
 +++ b/dist/scene/WorkbenchViewport.d.ts
-@@ -16,7 +16,7 @@
+@@ -20,7 +20,7 @@
   * UI 装配可配见 ./uiConfig:停靠框 portal 容器 / z-index 基准 / 语言
   * (宿主已包 I18nProvider 时语言以宿主为准,ui.locale 仅自包时生效)。
   */
@@ -321,7 +321,7 @@
  /**
   * i18n 嵌套判定(spec §7):宿主树已包 studio 的 I18nProvider →
   * 原样渲染,语言以宿主为准(ui.locale 不生效);否则自包一层,
-@@ -33,4 +33,4 @@
+@@ -37,4 +37,4 @@
      flows: WorkbenchFlows;
      onFlows?: (f: WorkbenchFlows) => void;
  }): null;

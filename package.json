@@ -39,7 +39,7 @@
   },
   "pnpm": {
     "patchedDependencies": {
-      "@dreamerbird/workbench@2.10.2": "patches/@dreamerbird__workbench@2.10.2.patch"
+      "@dreamerbird/workbench@2.11.0": "patches/@dreamerbird__workbench@2.11.0.patch"
     },
     "onlyBuiltDependencies": [
       "better-sqlite3",

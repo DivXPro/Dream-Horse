@@ -347,6 +347,7 @@ test.each(['zh-CN', 'en'] as const)('models retain nested provenance and incompl
   const tools = buildAgentTools({ ...execution, locale, cameraStudio: vi.fn().mockResolvedValue(view) })
   expect(await callTool(tools, 'inspect_camera_studio_model', { sceneId, objectId, topology: true })).toEqual(view)
   expect(tools.inspect_camera_studio_context?.description).toContain('modeling.capabilities')
+  expect(tools.inspect_camera_studio_context?.description).toContain(locale === 'en' ? 'free roam' : '自由漫游')
   expect(tools.edit_camera_studio_stage?.description).toContain('modeling.applyMulti')
   expect(tools.validate_camera_studio_pipe?.description).toContain('meshKnife')
   expect(cameraStudioDirective(locale, true, true)).toContain('focus')
