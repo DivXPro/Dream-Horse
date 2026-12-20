@@ -579,3 +579,31 @@ it('binds transform scope, explicit baking consent and material slots to their r
   expect(() => parseCameraAgentResult(result({ ...unpack, allowBake: true }), parse(unpack))).toThrow('COMMAND_FAILED')
   expect(() => parseCameraAgentResult(result({ ...paint, slot: 0 }), parse(paint))).toThrow('COMMAND_FAILED')
 })
+
+describe('authority-only stage operations', () => {
+  const assetId = 'model-' + 'a'.repeat(64)
+  const edit = (operation: object) => parseCameraAgentCommand({
+    type: 'editStage', sceneId: 'studio', expectedRevision: 8, operation,
+  })
+  const clear = { type: 'clearScene', confirmSceneId: 'studio', confirm: 'clear-scene-and-history' }
+  const remove = { type: 'deleteSceneAsset', assetId, confirmAssetId: assetId, confirm: 'delete-unused-asset' }
+  it('requires explicit confirmation for the exact scene or unused asset', () => {
+    for (const operation of [clear, remove]) {
+      expect(edit(operation)).toMatchObject({ operation })
+      expect(() => edit({ ...operation, confirm: undefined })).toThrow()
+      expect(() => edit({ ...operation, force: true })).toThrow()
+    }
+    expect(() => edit({ ...clear, confirmSceneId: 'other' })).toThrow()
+    expect(() => edit({ ...remove, confirmAssetId: 'pose-' + 'f'.repeat(64) })).toThrow()
+  })
+  it('checks the exact operation and revision before and after a commit', () => {
+    const request = edit(remove)
+    const result = { type: 'editStage', sceneId: 'studio', revision: 8, operation: remove }
+    expect(parseCameraAgentResult(result, request, 'preflight')).toEqual(result)
+    expect(() => parseCameraAgentResult(result, request)).toThrow()
+    const committed = { ...result, revision: 9 }
+    expect(parseCameraAgentResult(committed, request)).toEqual(committed)
+    expect(() => parseCameraAgentResult(committed, request, 'preflight')).toThrow()
+    expect(() => parseCameraAgentResult({ ...committed, operation: { ...remove, assetId: 'pose-' + 'f'.repeat(64) } }, request)).toThrow()
+  })
+})

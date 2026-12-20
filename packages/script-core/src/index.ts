@@ -252,3 +252,5 @@ export type {
   CameraAgentResult,
   CameraAgentScope,
 } from './camera-agent.js'
+
+export { requiresStageAuthority, type AssetOperation, type SnapshotOperation } from './camera-agent.js'

@@ -1,3 +1,7 @@
+import { assetOperations, validAssetRepair } from './camera-asset-ops.js'
+import { snapshotOperations } from './camera-snapshot-ops.js'
+export type { AssetOperation } from './camera-asset-ops.js'
+export type SnapshotOperation = z.infer<(typeof snapshotOperations)[number]>
 import { z } from 'zod'
 
 const sceneId = z.string().regex(/^[\w-]{1,128}$/)
@@ -19,7 +23,7 @@ const previewView = z.object({ position: vector, target: vector, fov: z.number()
 export type CameraPreviewView = z.infer<typeof previewView>
 const safeText = z.string().min(1).regex(/^[^\u0000-\u001f\u007f]+$/)
 const resourceId = safeText.max(255)
-const resourceKind = z.enum(['model', 'pose', 'animation', 'path', 'poseControls', 'animationTracks', 'animationFrames', 'pathClips', 'timelineKeys', 'pathPoints', 'materialSlots'])
+const resourceKind = z.enum(['model', 'pose', 'animation', 'path', 'poseControls', 'animationTracks', 'animationFrames', 'pathClips', 'timelineKeys', 'pathPoints', 'materialSlots', 'sceneAssets', 'runtimeExtensions'])
 const progress = z.number().finite().min(0).max(100)
 const output = z.object({
   width: z.number().int().min(1).max(16_384),
@@ -437,8 +441,23 @@ const editActionKeys = z.object({ type: z.literal('editActionKeys'), objectId: m
     z.object({ kind: z.literal('delete') }).strict(),
   ]),
 }).strict()
+const authorityOperations = [
+  ...assetOperations, ...snapshotOperations,
+  z.object({
+    type: z.literal('deleteSceneAsset'), assetId: z.string().regex(/^(model|animation|pose)-[a-f0-9]{64}$/),
+    confirmAssetId: resourceId, confirm: z.literal('delete-unused-asset'),
+  }).strict(),
+  z.object({
+    type: z.literal('clearScene'), confirmSceneId: sceneId, confirm: z.literal('clear-scene-and-history'),
+  }).strict(),
+] as const
+type AuthorityOperation = z.infer<(typeof authorityOperations)[number]>
+export function requiresStageAuthority(op: { type: string }): op is AuthorityOperation {
+  return authorityOperations.some(schema => schema.shape.type.value === op.type)
+}
+
 const stageOperation = z.discriminatedUnion('type', [
-  editPath, createAnchor, setAnchorParent, setCameraAim, editGeometry,
+  ...authorityOperations, editPath, createAnchor, setAnchorParent, setCameraAim, editGeometry,
   duplicateObject, setParent, editOutline, updateProperty, transformModels, importModel, editTimelineKeys,
   selectModels, bakeModel, editModifiers, createMesh, editTopology, editMeshes, setTrackBlend, setClipBlend, setActionCurve, editActionKeys,
   z.object({ type: z.literal('executePipe'), script: pipeScript }).strict(),
@@ -449,6 +468,8 @@ const stageOperation = z.discriminatedUnion('type', [
   extendTimeline, seekTimeline,
 ]).refine(operation => operation.type !== 'packTransform' || operation.axis === undefined || operation.property !== undefined,
   { message: 'A transform axis requires a property.' }).refine(operation => {
+  if (operation.type === 'repairAsset') return validAssetRepair(operation)
+  if (operation.type === 'deleteSceneAsset') return operation.assetId === operation.confirmAssetId
   if (operation.type !== 'editTimelineKeys' || !operation.additionalTracks) return true
   const tracks = [operation, ...operation.additionalTracks]
   const ids = new Set(tracks.map(track => JSON.stringify([track.objectId, track.property])))
@@ -560,6 +581,7 @@ const command = z.discriminatedUnion('type', [
   if (value.type === 'inspectModel' && value.faces) return (value.limit ?? 64) <= 128
   return true
 }, { message: 'Semantic face pages contain at most 128 faces.' }).refine((value) => {
+  if (value.type === 'editStage' && value.operation.type === 'clearScene') return value.sceneId === value.operation.confirmSceneId
   if (value.type !== 'listResources') return true
   const { kind, objectId, poseAssetId, timeSeconds, animationAssetId, timesSeconds } = value
   if (kind === 'pathPoints') return !!value.pathId && !objectId && !value.property && !value.query && !value.rig &&
@@ -570,6 +592,7 @@ const command = z.discriminatedUnion('type', [
   if (value.property !== undefined) return false
   if (kind === 'animationFrames') return Boolean(animationAssetId && timesSeconds) && !objectId && !poseAssetId && timeSeconds === undefined
   if (animationAssetId !== undefined || timesSeconds !== undefined) return false
+  if (kind === 'sceneAssets' || kind === 'runtimeExtensions') return !value.rig && !objectId && !poseAssetId && timeSeconds === undefined
   if (kind === 'pose') return timeSeconds === undefined
   if (kind === 'poseControls') return Boolean(objectId) && timeSeconds !== undefined && !poseAssetId
   if (kind === 'materialSlots') return Boolean(objectId) && !value.query && !value.rig && !poseAssetId && timeSeconds === undefined
@@ -696,6 +719,7 @@ const result = z.union([
   }).strict(),
   z.object({
     type: z.literal('listResources'), sceneId, kind: resourceKind,
+    directory: z.object({ revision, offset: revision }).strict().optional(),
     track: z.object({ revision, objectId: modelId, property: timelineProperty, offset: revision }).strict().optional(),
     path: z.object({
       pathId, revision, offset: revision, closed: z.boolean(), progress: z.number().finite(),
@@ -712,6 +736,7 @@ const result = z.union([
       id: resourceId, label: z.string().max(255), rig: resourceId.optional(),
       durationSeconds: seconds.optional(), closed: z.boolean().optional(), bones: poseBones.optional(),
       position: vector.optional(), quaternion: ikQuaternion.optional(), canRotate: z.boolean().optional(),
+      details: z.record(z.string(), z.unknown()).optional(),
       slot: revision.optional(),
       ...trackBlend, trackKind: z.enum(['bone', 'object']).optional(),
       clips: z.array(z.object({ id: resourceId, assetId: resourceId, ...stripTiming, ...clipBlend,
@@ -728,6 +753,7 @@ const result = z.union([
   z.object({
     type: z.literal('editStage'), sceneId, revision,
     operation: z.discriminatedUnion('type', [
+      ...authorityOperations,
       bakeModel.extend({ assetId: resourceId, name: resourceId }),
       createMesh.extend({ objectId: modelId, inputHash: resourceId }),
       setTrackBlend, setClipBlend,
@@ -798,6 +824,7 @@ export function matchesStageEdit(
   receipt: Extract<CameraAgentResult, { type: 'editStage' }>['operation'],
 ): boolean {
   if (receipt.type !== operation.type) return false
+  if (requiresStageAuthority(operation)) return sameEditValue(operation, receipt)
   if (operation.type === 'editGeometry') {
     return receipt.type === 'editGeometry' && operation.action === receipt.action &&
       operation.objectId === receipt.objectId && operation.expectedInputHash === receipt.expectedInputHash
@@ -875,6 +902,12 @@ export function parseCameraAgentResult(
         !parsed.path || parsed.path.pathId !== request.pathId || parsed.path.offset !== (request.offset ?? 0) ||
         parsed.entries.some(entry => !entry.point)) throw new CameraAgentError('COMMAND_FAILED')
   }
+  if (request?.type === 'listResources' && (request.kind === 'sceneAssets' || request.kind === 'runtimeExtensions')) {
+    if (parsed.type !== 'listResources' || parsed.kind !== request.kind || parsed.sceneId !== request.sceneId ||
+        parsed.directory?.offset !== (request.offset ?? 0) || parsed.entries.some(entry => !entry.details)) {
+      throw new CameraAgentError('COMMAND_FAILED')
+    }
+  }
   if (request?.type === 'listResources' && request.kind === 'timelineKeys') {
     if (parsed.type !== 'listResources' || parsed.kind !== request.kind || parsed.sceneId !== request.sceneId ||
         !parsed.track || parsed.track.objectId !== request.objectId || parsed.track.property !== request.property ||
@@ -886,7 +919,7 @@ export function parseCameraAgentResult(
     if (parsed.type !== 'editStage' || !matchesStageEdit(request.operation, parsed.operation)) {
       throw new CameraAgentError('COMMAND_FAILED')
     }
-    if (request.operation.type === 'editTimelineKeys') {
+    if (request.operation.type === 'editTimelineKeys' || requiresStageAuthority(request.operation)) {
       const validRevision = phase === 'preflight'
         ? parsed.revision === request.expectedRevision
         : parsed.revision > request.expectedRevision
