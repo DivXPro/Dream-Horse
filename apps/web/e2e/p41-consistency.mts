@@ -331,9 +331,16 @@ try {
   expect(editable.inputHash).toBe(converted.operation.inputHash)
   expect(editable.inputHash).not.toBe(original.inputHash)
   expect((await panel('Twin')).inputHash).toBe(original.inputHash)
+  const waitForHistory = async (version: number) => {
+    for (const page of pages) {
+      await expect(page.getByTestId('stage-share-p4-status')).toContainText(`v${version} ·`, { timeout: 30_000 })
+    }
+  }
   await bob.getByRole('button', { name: '撤销我的操作' }).click()
+  await waitForHistory(editable.revision + 1)
   await expect.poll(async () => (await panel()).inputHash).toBe(original.inputHash)
   await bob.getByRole('button', { name: '重做我的操作' }).click()
+  await waitForHistory(editable.revision + 2)
   await expect.poll(async () => (await panel()).inputHash).toBe(editable.inputHash)
   await geometry('restoreTopology', await panel())
   expect(await panel()).toMatchObject({ inputHash: original.inputHash, topology: original.topology })

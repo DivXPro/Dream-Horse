@@ -390,6 +390,7 @@ export async function checkTouchIK({ page, observer, read, edit, send, commitStu
     for (let step = 1; step <= 6; step++) {
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: points(step * 6) })
     }
+    await page.mouse.move(start[0]!.x + 110, start[0]!.y + 100)
     expect(await state()).toEqual(initial)
     await cdp.send('Input.dispatchTouchEvent', { type: cancel ? 'touchCancel' : 'touchEnd', touchPoints: [] })
   }
