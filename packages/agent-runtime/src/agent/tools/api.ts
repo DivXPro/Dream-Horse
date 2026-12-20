@@ -1,6 +1,6 @@
 import { createHttpDramaStore } from '@dreamloom/script-core'
 import type { CharacterLookImageCommand, EntityImageJobCommand, ReplaceEntityImageCommand } from '@dreamloom/script-core'
-import type { CameraProductionDestination, CameraProductionExport, CameraProductionReceipt, Character, DramaMedium, DramaStore, EntityRelation, Set, Prop, StageSceneSummary, WorldbuildingSetting } from '@dreamloom/script-core'
+import type { CameraProductionDestination, CameraProductionExport, CameraProductionReceipt, Character, DramaMedium, DramaStore, EntityRelation, Set, Prop, StageCatalogChange, StageSceneSummary, WorldbuildingSetting } from '@dreamloom/script-core'
 import type { InteractivePluginRef, InteractiveTemplate } from '@dreamloom/script-core'
 import type { AgentLocale } from '../../i18n/locale.js'
 import { attachmentPath } from '../attachments/references.js'
@@ -55,6 +55,7 @@ export interface AgentApi {
   postScriptHistory(batches: unknown[]): Promise<ApiResult<null>>
   listStageScenes(): Promise<ApiResult<StageSceneSummary[]>>
   createStageScene(name: string, signal?: AbortSignal): Promise<ApiResult<StageSceneSummary>>
+  changeStageScene(sceneId: string, change: StageCatalogChange, signal?: AbortSignal): Promise<ApiResult<{ scene: StageSceneSummary } | null>>
   duplicateStageScene(sourceSceneId: string, name: string, signal?: AbortSignal): Promise<ApiResult<StageSceneSummary>>
   saveProductionExport(target: CameraProductionDestination, output: CameraProductionExport, signal: AbortSignal): Promise<ApiResult<CameraProductionReceipt>>
   listCharacters(): Promise<ApiResult<Character[]>>
@@ -169,6 +170,8 @@ export function createAgentApi(dramaId: string, fetchRoute: (path: string, init?
       await call<{ scene: StageSceneSummary }>('POST', '/scenes3d', { name, protocol: 4 }, signal),
       ({ scene }) => scene,
     ),
+    changeStageScene: (sceneId, change, signal) =>
+      call('POST', `/scenes3d/${encodeURIComponent(sceneId)}/catalog`, change, signal),
     duplicateStageScene: async (sourceSceneId, name, signal) => mapOk(
       await call<{ scene: StageSceneSummary }>('POST', `/scenes3d/${encodeURIComponent(sourceSceneId)}/duplicate`, { name, inheritProtocol: true }, signal),
       ({ scene }) => scene,

@@ -1,6 +1,6 @@
-import { CameraAgentError, cameraAgentInputs, parseCameraAgentCommand, parseCameraAgentResult } from '@dreamloom/script-core'
+import { CameraAgentError, cameraAgentInputs, stageCatalogChange, parseCameraAgentCommand, parseCameraAgentResult } from '@dreamloom/script-core'
 import { headlessCameraTools } from '@dreamloom/script-core/camera-agent'
-import type { CameraAgentCommand, CameraAgentExecutor, SaveCameraProductionExport } from '@dreamloom/script-core'
+import type { CameraAgentCommand, CameraAgentExecutor, SaveCameraProductionExport, StageCatalogChange } from '@dreamloom/script-core'
 import { tool } from 'ai'
 import type { Tool } from 'ai'
 import { z } from 'zod'
@@ -225,21 +225,56 @@ export function cameraStudioTools(
     })
   }
 
+  async function changeScene(sceneId: string, change: StageCatalogChange, signal: AbortSignal | undefined) {
+    try {
+      if (!agentApi || signal?.aborted) throw new CameraAgentError('ABORTED')
+      const result = await agentApi.changeStageScene(sceneId, change, signal)
+      if (!result.ok && result.status === 404) throw new CameraAgentError('SCENE_NOT_FOUND')
+      if (!result.ok && result.code === 'REVISION_CONFLICT') throw new CameraAgentError('REVISION_CONFLICT')
+      const value = apiValue(result, locale)
+      if (change.action === 'delete' && value === null) return { sceneId, name: change.expectedName, deleted: true }
+      if (change.action !== 'rename' || value?.scene.id !== sceneId) throw new CameraAgentError('COMMAND_FAILED')
+      return { sceneId, name: value.scene.name, revision: value.scene.revision }
+    } catch (error) { return toolError(signal?.aborted ? new CameraAgentError('ABORTED') : error) }
+  }
+
+  const [rename, remove] = stageCatalogChange.options
+  const sceneIdSchema = cameraAgentInputs.openStage.shape.sceneId
   return {
     ...(agentApi && {
       list_camera_studio_scenes: tool({
         description: pick({
-          'zh-CN': '列出当前剧目已有的 3D 摄影棚场景，返回每个场景的 ID 和名称。',
-          en: 'List existing Camera Studio scenes in the current drama with their IDs and names.',
+          'zh-CN': '列出当前剧目已有的 3D 摄影棚场景，返回每个场景的 sceneId、name 和目录版本 revision。',
+          en: 'List existing Camera Studio scenes in the current drama with sceneId, name and catalog revision.',
         }, locale),
         inputSchema: z.object({}).strict(),
         metadata: { impact: 'read', resource: 'camera-studio' } satisfies AgentToolMetadata,
         async execute() {
           try {
             const scenes = apiValue(await agentApi.listStageScenes(), locale)
-            return { scenes: scenes.map(({ id, name }) => ({ sceneId: id, name })) }
+            return { scenes: scenes.map(({ id, name, revision }) => ({ sceneId: id, name, revision })) }
           } catch (error) { return toolError(error) }
         },
+      }),
+      rename_camera_studio_scene: tool({
+        description: pick({
+          'zh-CN': '重命名整个 3D 布景台。用 list_camera_studio_scenes 的 sceneId、name、revision 作为 sceneId、expectedName、expectedRevision，name 填新名称。修改布景内容用 edit_camera_studio_stage。',
+          en: 'Rename a 3D scene. Use sceneId, name and revision from list_camera_studio_scenes as sceneId, expectedName and expectedRevision. Supply the new name as name. Use edit_camera_studio_stage for scene contents.',
+        }, locale),
+        inputSchema: rename.omit({ action: true }).extend({ sceneId: sceneIdSchema }),
+        metadata: { impact: 'write', resource: 'camera-studio' } satisfies AgentToolMetadata,
+        execute: ({ sceneId, name, expectedName, expectedRevision }, { abortSignal }) =>
+          changeScene(sceneId, { action: 'rename', name, expectedName, expectedRevision }, abortSignal),
+      }),
+      delete_camera_studio_scene: tool({
+        description: pick({
+          'zh-CN': '用户明确要求删除整个 3D 布景台时使用，会同时删除该场景的历史。用 list_camera_studio_scenes 核对唯一目标，将 name、revision 填入 expectedName、expectedRevision。删除场景内物件用 deleteObject。',
+          en: 'Delete an entire 3D scene and its history only when explicitly requested. Identify the unique target with list_camera_studio_scenes and pass its name and revision as expectedName and expectedRevision. For objects inside a scene use deleteObject.',
+        }, locale),
+        inputSchema: remove.omit({ action: true }).extend({ sceneId: sceneIdSchema }),
+        metadata: { impact: 'write', resource: 'camera-studio' } satisfies AgentToolMetadata,
+        execute: ({ sceneId, expectedName, expectedRevision }, { abortSignal }) =>
+          changeScene(sceneId, { action: 'delete', expectedName, expectedRevision }, abortSignal),
       }),
       create_camera_studio_scene: tool({
         description: pick({

@@ -73,6 +73,7 @@ const cameraRequests = [
   { method: 'POST', url: scenesUrl, payload: { name: 'Empty set' } },
   { method: 'GET', url: scenesUrl },
   { method: 'POST', url: `${scenesUrl}/stage/duplicate`, payload: { name: 'Copy' } },
+  { method: 'POST', url: `${scenesUrl}/stage/catalog`, payload: { action: 'delete', expectedName: 'Set A', expectedRevision: 1 } },
   { method: 'POST', url: exportUrl },
 ] as const
 
@@ -213,6 +214,12 @@ test('rechecks membership, write role, and session for an active Camera Studio t
   const member = eq(dramaMembers.dramaId, DRAMA)
   await app.db.update(dramaMembers).set({ role: 'viewer' }).where(member)
   expect((await app.inject({ url: scenesUrl, headers })).statusCode).toBe(200)
+  const change = await app.inject({
+    method: 'POST', url: `${scenesUrl}/stage/catalog`, headers,
+    payload: { action: 'delete', expectedName: 'Dock', expectedRevision: 1 },
+  })
+  expect(change.statusCode).toBe(403)
+  expect(change.json().error.code).toBe('DRAMA_WRITE_FORBIDDEN')
   const upload = await app.inject({ method: 'POST', url: exportUrl, headers })
   expect(upload.statusCode).toBe(403)
   expect(upload.json().error.code).toBe('DRAMA_WRITE_FORBIDDEN')
@@ -281,4 +288,33 @@ test('keeps MCP callbacks outside Camera Studio routes', async () => {
   const withTurn = delegatedHeaders(sign('mcp-app-api', turnScope))
   await expectCameraRoutesDenied(app, withTurn, 401, 'INVALID_AGENT_DELEGATION')
   expect(isCameraTurnActive).not.toHaveBeenCalled()
+})
+
+test.each([3, 4])('renames and deletes only the verified scene in protocol %i', async (protocol) => {
+  const { app, headers, activeTurns } = await cameraApp()
+  const create = async (url: string) => (await app.inject({
+    method: 'POST', url, headers: windowHeaders, payload: { name: 'Dock', protocol },
+  })).json().scene.id as string
+  const id = await create(scenesUrl)
+  const other = await create(`/api/dramas/${OTHER_DRAMA}/scenes3d`)
+  const change = (sceneId: string, payload: object) => app.inject({
+    method: 'POST', url: `${scenesUrl}/${sceneId}/catalog`, headers, payload,
+  })
+  const rename = { action: 'rename', expectedRevision: 1, expectedName: 'Dock', name: 'Harbor' }
+  expect((await change(other, rename)).statusCode).toBe(404)
+  expect((await change(id, { ...rename, state: {} })).statusCode).toBe(400)
+  const renamed = await change(id, rename)
+  expect(renamed.statusCode).toBe(200)
+  const revision = protocol === 4 ? 1 : 2
+  expect(renamed.json().scene).toMatchObject({ id, name: 'Harbor', revision })
+  const remove = { action: 'delete', expectedName: 'Harbor', expectedRevision: revision }
+  expect((await change(id, { ...remove, expectedName: 'Dock' })).statusCode).toBe(412)
+  expect((await change(id, { ...remove, expectedRevision: revision + 1 })).statusCode).toBe(412)
+  expect((await change(other, remove)).statusCode).toBe(404)
+  expect((await change(id, remove)).statusCode).toBe(204)
+  expect((await app.inject({ url: scenesUrl, headers })).json().scenes).toEqual([])
+  const remaining = await create(scenesUrl)
+  activeTurns.clear()
+  expect((await change(remaining, rename)).statusCode).toBe(403)
+  expect((await change(remaining, { action: 'delete', expectedName: 'Dock', expectedRevision: 1 })).statusCode).toBe(403)
 })

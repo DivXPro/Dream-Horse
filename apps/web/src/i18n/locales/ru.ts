@@ -780,6 +780,8 @@ export const ru: typeof zhCN = {
       listSessionAttachments: 'Список вложений',
       readAttachment: 'Прочитать вложение',
       loadAgentSkill: 'Прочитать навык',
+      cameraStudioRenameScene: 'Переименовать 3D-сцену',
+      cameraStudioDeleteScene: 'Удалить 3D-сцену',
       cameraStudioListScenes: 'Найти сцены киностудии',
       cameraStudioOpenForRoll: 'Открыть киностудию для ролика',
       cameraStudioInspect: 'Осмотреть 3D-сцену',

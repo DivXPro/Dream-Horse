@@ -1,3 +1,17 @@
+import { z } from 'zod'
+
+const sceneName = z.string().trim().min(1).max(120)
+const sceneTarget = z.object({
+  expectedName: sceneName,
+  expectedRevision: z.number().int().positive(),
+}).strict()
+
+export const stageCatalogChange = z.discriminatedUnion('action', [
+  sceneTarget.extend({ action: z.literal('rename'), name: sceneName }),
+  sceneTarget.extend({ action: z.literal('delete') }),
+])
+export type StageCatalogChange = z.infer<typeof stageCatalogChange>
+
 export const STAGE_STATE_VERSION = 1 as const
 export type StageScope = 'drama' | 'global'
 export type StageSceneSummary = {

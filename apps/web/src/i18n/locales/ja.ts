@@ -780,6 +780,8 @@ export const ja: typeof zhCN = {
       listSessionAttachments: '添付ファイル照会',
       readAttachment: '添付ファイルを読み取り',
       loadAgentSkill: 'スキルを読み取り',
+      cameraStudioRenameScene: '3D シーンの名前を変更',
+      cameraStudioDeleteScene: '3D シーンを削除',
       cameraStudioListScenes: '撮影スタジオのシーンを探す',
       cameraStudioOpenForRoll: 'ロールから撮影スタジオを開く',
       cameraStudioInspect: '3D シーンを確認',

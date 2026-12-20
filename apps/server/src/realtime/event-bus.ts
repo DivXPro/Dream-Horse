@@ -23,6 +23,7 @@ export type EntityChangeKind =
   | 'assets'
   | 'script'
   | 'imageJobs'
+  | 'stageScenes'
 
 export type EntitiesChangedEvent = {
   type: 'entities.changed'

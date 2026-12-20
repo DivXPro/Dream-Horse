@@ -6,10 +6,11 @@ import { imageSize } from 'image-size'
 import { z } from 'zod'
 import {
   STAGE_STATE_VERSION,
+  stageCatalogChange,
   collectStageLibraryReferences,
   createId,
 } from '@dreamloom/script-core'
-import type { StageSceneDocument, StageSceneSummary } from '@dreamloom/script-core'
+import type { StageCatalogChange, StageSceneDocument, StageSceneSummary } from '@dreamloom/script-core'
 import { moveStaticTarget } from '@dreamloom/script-core/p3'
 import { writeDbBatch } from '../db/index.js'
 import {
@@ -34,7 +35,7 @@ import { createAuthorityScene, initialAuthorityRows, isLegacyScene } from '../st
 import { stageProtocolRoutes } from './stageProtocol.js'
 import { dramaRoleFor, requirePrincipal, requireTenant, stageSceneRoute as scenePath } from '../tenancy.js'
 import type { StageSceneChangedEvent } from '../realtime/event-bus.js'
-import { cameraSceneDuplicateRoute, cameraScenesRoute } from '../agent/delegated-routes.js'
+import { cameraSceneCatalogRoute, cameraSceneDuplicateRoute, cameraScenesRoute } from '../agent/delegated-routes.js'
 
 const patchMediaType = 'application/json-patch+json'
 
@@ -253,7 +254,7 @@ export function stageRoutes(app: FastifyInstance, options: {
     ))
     const reference = { ...owner, operationId, cacheState: 'committed' as const }
     if (request.cameraTurnIsActive && !await request.cameraTurnIsActive()) {
-      return reply.code(403).send({ error: { code: 'AGENT_SCOPE_FORBIDDEN', message: 'Camera Studio turn is no longer active' } })
+      return inactiveTurn(reply)
     }
     const saved = await writeDbBatch(db, guard, [
       db.insert(scene3dScenes).values(copy),
@@ -377,7 +378,7 @@ export function stageRoutes(app: FastifyInstance, options: {
     const name = parseName(request.body)
     if (name === null) return badRequest(reply, 'name must be between 1 and 120 characters')
     if (request.cameraTurnIsActive && !await request.cameraTurnIsActive()) {
-      return reply.code(403).send({ error: { code: 'AGENT_SCOPE_FORBIDDEN', message: 'Camera Studio turn is no longer active' } })
+      return inactiveTurn(reply)
     }
     const now = Date.now()
     const protocol = (request.body as { protocol?: unknown }).protocol
@@ -789,7 +790,41 @@ export function stageRoutes(app: FastifyInstance, options: {
   app.put(scenePath, saveScene)
   app.patch(scenePath, saveScene)
 
-  app.delete(scenePath, async (request, reply) => {
+  function catalogTarget(change: StageCatalogChange) {
+    return and(
+      eq(scene3dScenes.name, change.expectedName),
+      eq(scene3dScenes.revision, change.expectedRevision),
+    )
+  }
+
+  app.post(cameraSceneCatalogRoute, async (request, reply) => {
+    const parsed = stageCatalogChange.safeParse(request.body)
+    if (!parsed.success) return badRequest(reply, 'invalid scene catalog change')
+    const { dramaId, userId } = requireTenant(request)
+    const { sceneId } = request.params as { sceneId: string }
+    const change = parsed.data
+    if (change.action === 'delete') return deleteScene(request, reply, change)
+    const current = await readRevision(dramaId, sceneId)
+    if (!current) return notFound(reply, 'scene not found')
+    if (!await request.cameraTurnIsActive?.()) return inactiveTurn(reply)
+    // Protocol 4 uses the scene revision as a pointer to the live document version.
+    const [row] = await db.update(scene3dScenes).set({
+      name: change.name, updatedAt: Date.now(),
+      revision: current.legacy ? change.expectedRevision + 1 : change.expectedRevision,
+    }).where(and(sceneScope(dramaId, sceneId), canWrite(dramaId, userId), catalogTarget(change))).returning(summaryColumns)
+    if (!row) return failedWrite(reply, dramaId, sceneId, userId)
+    if (current.legacy) app.stageEvents.publish({ type: 'stage.scene.changed', dramaId, sceneId, revision: row.revision })
+    app.events.publish({ type: 'entities.changed', dramaId, kinds: ['stageScenes'], sourceUserId: userId })
+    return { scene: sceneToSummary(row) }
+  })
+
+  function inactiveTurn(reply: FastifyReply) {
+    return reply.code(403).send({ error: { code: 'AGENT_SCOPE_FORBIDDEN', message: 'Camera Studio turn is no longer active' } })
+  }
+
+  app.delete(scenePath, (request, reply) => deleteScene(request, reply, undefined))
+
+  async function deleteScene(request: FastifyRequest, reply: FastifyReply, change: Extract<StageCatalogChange, { action: 'delete' }> | undefined) {
     const { dramaId, userId } = requireTenant(request)
     const { sceneId } = request.params as { sceneId: string }
     const previousRefs = await db
@@ -799,20 +834,21 @@ export function stageRoutes(app: FastifyInstance, options: {
         eq(scene3dBlobRefs.ownerType, 'scene'),
         eq(scene3dBlobRefs.ownerId, sceneId),
       ))
+    if (change && !await request.cameraTurnIsActive?.()) return inactiveTurn(reply)
     const rows = await db
       .delete(scene3dScenes)
       .where(and(
         sceneScope(dramaId, sceneId),
         canWrite(dramaId, userId),
-        isLegacyScene(db),
-        eq(scene3dScenes.collaboration, false),
+        change ? catalogTarget(change) : and(isLegacyScene(db), eq(scene3dScenes.collaboration, false)),
       ))
       .returning({ id: scene3dScenes.id })
     if (!rows[0]) {
+      if (change) return failedWrite(reply, dramaId, sceneId, userId)
       if (!await readRevision(dramaId, sceneId)) return notFound(reply, 'scene not found')
       return conflict(reply, 'COLLABORATION_ENABLED', 'disable collaboration before deleting this scene')
     }
-    app.events.publish({ type: 'entities.changed', dramaId, kinds: ['sets'], sourceUserId: userId })
+    app.events.publish({ type: 'entities.changed', dramaId, kinds: change ? ['sets', 'stageScenes'] : ['sets'], sourceUserId: userId })
     await db.delete(scene3dBlobRefs).where(and(
       eq(scene3dBlobRefs.ownerType, 'scene'),
       eq(scene3dBlobRefs.ownerId, sceneId),
@@ -823,5 +859,5 @@ export function stageRoutes(app: FastifyInstance, options: {
     ))
     await reapStageBlobs(db, app.storage, previousRefs.map((ref) => ref.blobId))
     return reply.code(204).send()
-  })
+  }
 }

@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { createContext, useEffect, useState } from 'react'
 import type { EntityRefreshKind, EntityStore } from '@dreamloom/script-core'
 import type { ImageJobStore } from '../imagegen/imageJobStore.js'
 
@@ -21,6 +21,8 @@ const KNOWN_KINDS = new Set<EntityRefreshKind>([
   'worldbuildingSettings',
 ])
 
+export const StageCatalogVersion = createContext(0)
+
 type EntitiesChangedPayload = { type?: unknown; kinds?: unknown }
 
 /**
@@ -33,7 +35,8 @@ export function useEntityEvents(
   eventsUrl: string,
   syncScript?: () => Promise<void>,
   imageJobs?: ImageJobStore | null,
-): void {
+): number {
+  const [catalogVersion, setCatalogVersion] = useState(0)
   useEffect(() => {
     const source = eventsUrl && typeof EventSource !== 'undefined' ? new EventSource(eventsUrl) : null
     let timer: ReturnType<typeof setTimeout> | null = null
@@ -122,6 +125,7 @@ export function useEntityEvents(
           return
         }
         if (payload?.type !== 'entities.changed' || !Array.isArray(payload.kinds)) return
+        if (payload.kinds.includes('stageScenes')) setCatalogVersion((value) => value + 1)
         if (payload.kinds.includes('script')) {
           scriptPending = true
           scheduleScript()
@@ -145,4 +149,5 @@ export function useEntityEvents(
       source?.close()
     }
   }, [entityStore, eventsUrl, syncScript, imageJobs])
+  return catalogVersion
 }

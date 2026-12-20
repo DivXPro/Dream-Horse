@@ -48,6 +48,8 @@ metadata:
 
 以本轮实际提供的摄影棚工具和输入参数为准。MCP 以 `tools/list` 为准。仅当服务显式绑定本会话的无头宿主，签名授权包含 drama:write 且当前成员为 owner 或 editor 时，才提供 inspect_camera_studio、inspect_camera_studio_context、inspect_camera_studio_model、validate_camera_studio_pipe 和 edit_camera_studio_stage。不能自动接管已打开的桌面或浏览器。胶片挂接和导出由桌面 Agent Chat 提供。用户明确要求交付文件或回存胶片时再导出。
 
+重命名整个布景台用 `rename_camera_studio_scene`，用户明确要求删除整个布景台及其历史时用 `delete_camera_studio_scene`。先从 `list_camera_studio_scenes` 核对唯一目标，传入 `sceneId`，将当前名称和目录版本分别填入 `expectedName`、`expectedRevision`。重命名时用 `name` 指定新名称。同名且无法区分时先询问。版本冲突时重新核对目标。仅删除物件时使用下方的 `deleteObject`。
+
 1. 操作当前布景台时先调用 `inspect_camera_studio`。用户说「画面的人」时，优先根据当前选中的角色或明确的角色名称选择。如果场景中只有一个可识别的人物，可直接使用其模型 ID。多个候选均符合时，请用户指定。
 2. 用 `edit_camera_studio_stage` 放置模型、变换、重命名或删除对象、编辑人物。使用 `placeModel` 或 `placePrimitive` 时，按[物件命名与编组](references/scene-layout.md)为新物件取名，并在创建请求中传入 `operation.name`。以查看结果的 `revision` 作为第一次修改的 `expectedRevision`。后续编辑按顺序逐条执行，每次用上一条回执的 `revision`。场景版本冲突时重新查看，检查已完成的修改，再处理待完成的步骤。
 3. 创建可编辑物体用原生 `solid`。需要入库时使用 `bakeModel` 保存当前模型的静态副本，按回执的 `assetId` 复用。详见[建模与入库](references/scene-pipe.md)。

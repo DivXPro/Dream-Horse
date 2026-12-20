@@ -773,6 +773,8 @@ const zhCNMessages = {
       listSessionAttachments: '查询附件',
       readAttachment: '读取附件',
       loadAgentSkill: '读取技能',
+      cameraStudioRenameScene: '重命名 3D 布景台',
+      cameraStudioDeleteScene: '删除 3D 布景台',
       cameraStudioListScenes: '查找摄影棚场景',
       cameraStudioOpenForRoll: '为胶片打开摄影棚',
       cameraStudioInspect: '查看 3D 场景',

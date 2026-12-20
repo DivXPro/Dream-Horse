@@ -779,6 +779,8 @@ export const en: typeof zhCN & Required<Pick<typeof zhCN, 'imageReferences'>> = 
       listSessionAttachments: 'List attachments',
       readAttachment: 'Read attachment',
       loadAgentSkill: 'Load skill',
+      cameraStudioRenameScene: 'Rename 3D scene',
+      cameraStudioDeleteScene: 'Delete 3D scene',
       cameraStudioListScenes: 'Find Camera Studio scenes',
       cameraStudioOpenForRoll: 'Open Camera Studio for roll',
       cameraStudioInspect: 'Inspect 3D scene',

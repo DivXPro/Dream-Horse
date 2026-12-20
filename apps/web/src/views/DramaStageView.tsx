@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Copy, Cube as Box, DotsThree as MoreHorizontal, Pencil, Plus, ArrowSquareOut as SquareArrowOutUpRight, Trash as Trash2, UploadSimple as Upload } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import type { AssetStore, EntityStore, Set, StageSceneDocument, StageSceneSummary } from '@dreamloom/script-core'
+import { StageCatalogVersion } from '../realtime/useEntityEvents.js'
 import { appConfig } from '../config.js'
 import { useHashRoute } from '../router.js'
 import {
@@ -68,6 +69,7 @@ async function waitForSceneSave() {
 }
 
 export function DramaStageView({ dramaId, entityStore, assetStore, fetchFn }: DramaStageViewProps) {
+  const catalogVersion = useContext(StageCatalogVersion)
   const { navigate } = useHashRoute()
   const { t, i18n } = useTranslation()
   const [entityVersion, setEntityVersion] = useState(0)
@@ -105,21 +107,24 @@ export function DramaStageView({ dramaId, entityStore, assetStore, fetchFn }: Dr
   }, [entityStore, entityVersion])
   const listFormat = new Intl.ListFormat(i18n.resolvedLanguage ?? i18n.language)
 
+  const loadVersion = useRef(0)
   const loadScenes = useCallback(async () => {
+    const version = ++loadVersion.current
     setLoading(true)
     setLoadError(null)
     try {
-      setScenes(await listStageScenes(apiOptions(dramaId, fetchFn)))
+      const next = await listStageScenes(apiOptions(dramaId, fetchFn))
+      if (version === loadVersion.current) setScenes(next)
     } catch (error) {
-      setLoadError(errorMessage(error, t))
+      if (version === loadVersion.current) setLoadError(errorMessage(error, t))
     } finally {
-      setLoading(false)
+      if (version === loadVersion.current) setLoading(false)
     }
   }, [fetchFn, dramaId, t])
 
   useEffect(() => {
     void loadScenes()
-  }, [loadScenes])
+  }, [loadScenes, catalogVersion])
 
   const create = async (name: string) => {
     const created = await createStageScene({ ...apiOptions(dramaId, fetchFn), protocol: 4 }, name)

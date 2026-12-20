@@ -15,6 +15,78 @@ async function verifyCameraCommand(page: Page) {
   await expect(command).toBeHidden()
 }
 
+test('Web Agent renames and deletes a verified 3D scene from the catalog', async ({ page, request }) => {
+  test.setTimeout(90_000)
+  const provider = `custom-${randomUUID()}`
+  const settings = '/api/settings/providers'
+  const modelName = 'stage-catalog-test'
+  const list = 'list_camera_studio_scenes'
+  const rename = 'rename_camera_studio_scene'
+  const remove = 'delete_camera_studio_scene'
+  const original = 'Temporary dock'
+  const renamed = 'Unused dock'
+  const answer = 'Removed the temporary scene.'
+  let sceneId: string
+  let dramaId: string | undefined
+  const model = await startModel((chat) => {
+    const last = lastToolMessage(chat)
+    if (!last) {
+      expect(chat.tools?.map(({ function: tool }) => tool.name)).toEqual(expect.arrayContaining([list, rename, remove]))
+      return toolCall(list, {})
+    }
+    const value = JSON.parse(last.content)
+    expect(value.error).toBeUndefined()
+    if (last.tool_call_id === list) {
+      const target = value.scenes.find((scene: { name: string }) => scene.name === original)
+      expect(target).toMatchObject({ sceneId, revision: 1 })
+      return toolCall(rename, { sceneId, expectedName: target.name, expectedRevision: target.revision, name: renamed })
+    }
+    if (last.tool_call_id === rename) {
+      expect(value).toMatchObject({ sceneId, name: renamed })
+      return toolCall(remove, { sceneId, expectedName: value.name, expectedRevision: value.revision })
+    }
+    expect(last.tool_call_id).toBe(remove)
+    expect(value).toEqual({ sceneId, name: renamed, deleted: true })
+    return { content: answer }
+  })
+  try {
+    await expect(await request.put(settings, { data: { agentLlm: { providers: {
+      [provider]: { added: true, protocol: 'openai', label: modelName, baseUrl: model.baseUrl, model: modelName, apiKey: 'test-key' },
+    } } } })).toBeOK()
+    const drama = await request.post('/api/dramas', { data: { name: 'Stage catalog' } })
+    await expect(drama).toBeOK()
+    dramaId = (await drama.json()).id
+    const root = `/api/dramas/${dramaId}/scenes3d`
+    const created = await request.post(root, { data: { name: original, protocol: 4 } })
+    await expect(created).toBeOK()
+    sceneId = (await created.json()).scene.id
+    await expect(await request.post(root, { data: { name: 'Keep', protocol: 4 } })).toBeOK()
+    await page.goto(`/#/dramas/${dramaId}/stage`)
+    const open = (name: string) => page.getByRole('button', { name: `Open scene ${name}`, exact: true })
+    await expect(open(original)).toBeVisible()
+    await page.getByRole('button', { name: 'DreamHorse', exact: true }).click()
+    const chat = page.getByTestId('pi-panel')
+    await chat.getByRole('combobox', { name: 'Choose model', exact: true }).click()
+    await page.getByRole('option', { name: modelName, exact: true }).click()
+    await chat.getByRole('textbox').fill(`Rename ${original} to ${renamed} and then delete that entire scene.`)
+    await chat.getByRole('button', { name: 'Send', exact: true }).click()
+    await expect.poll(() => {
+      if (model.failures.length) throw model.failures[0]
+      return chat.getByText(answer, { exact: true }).isVisible()
+    }, { timeout: 45_000 }).toBe(true)
+    await expect(open(original)).toHaveCount(0)
+    await expect(open(renamed)).toHaveCount(0)
+    await expect(open('Keep')).toBeVisible()
+    expect((await (await request.get(root)).json()).scenes.map((scene: { name: string }) => scene.name)).toEqual(['Keep'])
+  } finally {
+    await Promise.allSettled([
+      model.close(),
+      request.put(settings, { data: { agentLlm: { providers: { [provider]: { added: false } } } } }),
+      ...(dramaId ? [request.delete(`/api/dramas/${dramaId}`)] : []),
+    ])
+  }
+})
+
 for (const startPage of ['the scene catalog', 'another open scene']) {
   test(`Web Agent opens and edits a named scene copy in the same chat turn from ${startPage}`, async ({ page, request }, testInfo) => {
     test.setTimeout(90_000)
