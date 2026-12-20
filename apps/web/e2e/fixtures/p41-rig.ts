@@ -220,6 +220,11 @@ export function checkImportedRig(harness: GestureHarness) {
   return checkRigImport(harness, path, { name: 'ImportedXBot', skeleton: mixamo })
 }
 
+export function checkImportedYBot(harness: GestureHarness) {
+  const path = new URL('./assets/models/Y%20Bot.glb', import.meta.resolve('@dreamerbird/workbench/package.json'))
+  return checkRigImport(harness, path, { name: 'ImportedYBot', skeleton: mixamo })
+}
+
 export function checkImportedQuaterniusRig(harness: GestureHarness) {
   const path = new URL('./assets/quaternius.glb', import.meta.url)
   return checkRigImport(harness, path, { name: 'ImportedQuaternius', skeleton: { ...unreal, boneCount: 65 } })
@@ -259,21 +264,33 @@ async function checkRigImport(harness: GestureHarness, path: string | URL, model
   await checkRigMode(model, 'fullbody', (await send({ type: 'inspect' })).revision, harness)
 }
 
-export async function checkMultiTargetIK(harness: GestureHarness) {
+export function checkMultiTargetIK(harness: GestureHarness) {
+  return checkWrists(harness, mannyMix)
+}
+
+export function checkQuinnWrists(harness: GestureHarness) {
+  return checkWrists(harness, { asset: 'quinn', name: 'Quinn', skeleton: unreal })
+}
+
+async function checkWrists(harness: GestureHarness, model: Model) {
   const { page, observer, edit, send, read, undo, redo, reopen, drag } = harness
-  const { name } = mannyMix
-  await edit(placement(mannyMix))
+  const { name, skeleton } = model
+  await edit(placement(model))
   const clients = [page, observer]
   const arms = [
-    { id: 'armL', skeleton: mixamo },
-    { id: 'armR', skeleton: { ...mixamo, arm: 'mixamorigRightArm', hand: 'mixamorigRightHand', side: 'R' } },
+    { id: 'armL', skeleton },
+    { id: 'armR', skeleton: {
+      ...skeleton, side: 'R',
+      arm: skeleton === unreal ? 'upperarm_r' : 'mixamorigRightArm',
+      hand: skeleton === unreal ? 'hand_r' : 'mixamorigRightHand',
+    } },
   ] as const
   const inspect = (client: Page, arm: typeof arms[number]) => inspectRig(client, 'fullbody', arm.skeleton)
   const state = async () => (await read()).sheetsById.Scene.staticOverrides.byObject[name]
   async function openRig() {
     for (const client of clients) {
       await selectModel(client, name)
-      await enterRig(client, 'fullbody', mixamo)
+      await enterRig(client, 'fullbody', skeleton)
       await expect.poll(() => inspect(client, arms[1])).not.toBeNull()
     }
   }
@@ -288,7 +305,7 @@ export async function checkMultiTargetIK(harness: GestureHarness) {
     const [acquire] = await Promise.all([
       page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/protocol')
         && req.postDataJSON().request?.kind === 'acquire'),
-      drag({ x, y: y - 53 }, { x, y: y - 8 }),
+      drag({ x, y: y - 53 }, { x, y: y - 53 - skeleton.wristDirection * 45 }),
     ])
     const { edits } = acquire.postDataJSON().request.intent
     expect(edits).toHaveLength(1)
@@ -313,7 +330,7 @@ export async function checkMultiTargetIK(harness: GestureHarness) {
   const { pose, ...props } = moved
   expect(props).toEqual(initial)
   const { bones } = JSON.parse(pose)
-  expect(Object.keys(bones)).toHaveLength(mixamo.boneCount)
+  expect(Object.keys(bones)).toHaveLength(skeleton.boneCount)
   for (const arm of arms) {
     await expect.poll(async () => angle((await inspect(page, arm))!.rotation, bones[arm.skeleton.arm].rotation))
       .toBeLessThan(1e-5)
@@ -347,6 +364,77 @@ export async function checkMultiTargetIK(harness: GestureHarness) {
   await verify(moved, after)
   await reopen()
   await openRig()
+  await verify(moved, after)
+}
+
+export async function checkTouchIK({ page, observer, read, edit, send, commitStudio, undo, redo, reopen }: GestureHarness) {
+  const { name } = mannyMix
+  const placed = await edit(placement(mannyMix))
+  const clients = [page, observer]
+  const arms: Skeleton[] = [mixamo, { ...mixamo, side: 'R', arm: 'mixamorigRightArm', hand: 'mixamorigRightHand' }]
+  async function open() {
+    for (const client of clients) {
+      await selectModel(client, name)
+      await enterRig(client, 'fullbody', mixamo)
+    }
+  }
+  const views = (client: Page) => Promise.all(arms.map(async arm => (await inspectRig(client, 'fullbody', arm))!))
+  const state = async () => (await read()).sheetsById.Scene.staticOverrides.byObject[name]
+  await open()
+  const initial = await state()
+  const start = await views(page)
+  const cdp = await page.context().newCDPSession(page)
+  const points = (offset: number) => start.map(({ x, y }, index) => ({ id: index + 1, x, y: y + offset }))
+  async function gesture(cancel: boolean) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: points(0) })
+    for (let step = 1; step <= 6; step++) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: points(step * 6) })
+    }
+    expect(await state()).toEqual(initial)
+    await cdp.send('Input.dispatchTouchEvent', { type: cancel ? 'touchCancel' : 'touchEnd', touchPoints: [] })
+  }
+  async function verify(expected: typeof initial, reference: typeof start) {
+    expect(await state()).toEqual(expected)
+    for (const client of clients) {
+      await expect.poll(async () => Math.max(...(await views(client)).map((view, index) =>
+        view ? distance(view.wrist, reference[index]!.wrist) : Infinity))).toBeLessThan(1e-5)
+    }
+  }
+  await gesture(true)
+  await verify(initial, start)
+  expect((await send({ type: 'inspect' })).revision).toBe(placed.revision)
+  const [request] = await Promise.all([
+    page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/protocol')
+      && req.postDataJSON().request?.kind === 'acquire'),
+    commitStudio(() => gesture(false)),
+  ])
+  await cdp.detach()
+  const { edits } = request.postDataJSON().request.intent
+  expect(edits).toHaveLength(1)
+  const source: string = edits[0].source
+  expect(source).toMatch(/^target \| ik\("arm[LR]"/)
+  const encoded = /targets=(.*)\)$/.exec(source)![1]!
+  const targets = JSON.parse(encoded)
+  expect(JSON.parse(targets)).toEqual([[source.startsWith('target | ik("armL"') ? 'armR' : 'armL',
+    [expect.any(Number), expect.any(Number), expect.any(Number)]]])
+  const moved = await state()
+  const after = await views(page)
+  for (const [index, view] of after.entries()) {
+    expect(start[index]!.wrist[1]! - view.wrist[1]!).toBeGreaterThan(0.05)
+  }
+  await verify(moved, after)
+  await undo()
+  await verify(initial, start)
+  const script = 'actor = object("model:' + name + '")\n' + source.replace(/^target /, 'actor ').replace(encoded, targets)
+  await send({ type: 'validatePipe', script })
+  await verify(initial, start)
+  await edit({ type: 'executePipe', script })
+  await verify(moved, after)
+  await undo()
+  await verify(initial, start)
+  await redo()
+  await reopen()
+  await open()
   await verify(moved, after)
 }
 
