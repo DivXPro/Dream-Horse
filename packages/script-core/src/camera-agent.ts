@@ -184,14 +184,26 @@ const updatePathClip = z.object({ type: z.literal('updatePathClip'), objectId: m
 const removePathClip = z.object({ type: z.literal('removePathClip'), objectId: modelId, clipId: resourceId }).strict()
 const applyAnimation = z.object({ type: z.literal('applyAnimation'), objectId: modelId, assetId: resourceId }).strict()
 const stripTiming = {
-  startMs: milliseconds, sourceInMs: milliseconds, sourceOutMs: milliseconds,
+  startMs: milliseconds, sourceInMs: milliseconds, sourceOutMs: milliseconds.positive(),
   repeat: z.number().int().positive().safe(),
 }
+const playbackCoordinate = z.number().finite().min(0).max(1)
+const playbackCurve = z.tuple([playbackCoordinate, playbackCoordinate, playbackCoordinate, playbackCoordinate])
+  .describe('Playback Bézier control points [x1, y1, x2, y2] in the unit square. Pass [0, 0, 1, 1] for linear playback.')
 const createAnimationTrack = z.object({ type: z.literal('createAnimationTrack'), objectId: modelId }).strict()
 const removeAnimationTrack = z.object({ type: z.literal('removeAnimationTrack'), objectId: modelId, trackId: resourceId }).strict()
-const insertAnimationClip = z.object({ type: z.literal('insertAnimationClip'), objectId: modelId, trackId: resourceId, assetId: resourceId, ...stripTiming }).strict()
-const updateAnimationClip = z.object({ type: z.literal('updateAnimationClip'), objectId: modelId, clipId: resourceId, ...stripTiming }).strict()
-const moveAnimationClip = z.object({ type: z.literal('moveAnimationClip'), objectId: modelId, clipId: resourceId, trackId: resourceId }).strict()
+const insertAnimationClip = z.object({
+  type: z.literal('insertAnimationClip'), objectId: modelId, trackId: resourceId, assetId: resourceId,
+  ...stripTiming, playbackCurve: playbackCurve.optional(),
+}).strict()
+const updateAnimationClip = z.object(stripTiming).partial().extend({
+  type: z.literal('updateAnimationClip'), objectId: modelId, clipId: resourceId,
+  playbackCurve: playbackCurve.optional(),
+}).strict()
+const moveAnimationClip = z.object({
+  type: z.literal('moveAnimationClip'), objectId: modelId, clipId: resourceId, trackId: resourceId,
+  startMs: stripTiming.startMs.optional(),
+}).strict()
 const removeAnimationClip = z.object({ type: z.literal('removeAnimationClip'), objectId: modelId, clipId: resourceId }).strict()
 const boneAxis = z.number().finite()
 const boneRotation = z.array(boneAxis).length(4).refine((values) => {
@@ -362,6 +374,7 @@ const contextFields = { region: resourceId, mode: resourceId, tool: resourceId.n
   selectionCount: revision, busy: z.boolean(), operators: z.array(resourceId) }
 const pipePlan = {
   context: z.object(contextFields).strict().optional(), steps: z.number().int().min(0).max(128), assetIds: z.array(resourceId),
+  modelingPlans: z.array(z.record(z.string(), z.unknown())).max(128).optional(),
   features: z.array(z.record(z.string(), z.unknown())).optional(),
 }
 const weight = z.number().min(0).max(1)
@@ -450,8 +463,12 @@ const stageOperation = z.discriminatedUnion('type', [
 }).refine((operation) => operation.type !== 'transformGroup' || operation.translation !== undefined ||
   operation.rotation !== undefined || operation.scale !== undefined, {
   message: 'Provide a translation, rotation, or scale factor',
+}).refine((operation) => operation.type !== 'updateAnimationClip' || operation.startMs !== undefined ||
+  operation.sourceInMs !== undefined || operation.sourceOutMs !== undefined || operation.repeat !== undefined ||
+  operation.playbackCurve !== undefined, {
+  message: 'Provide at least one timing or playback curve field',
 }).refine((operation) => (operation.type !== 'insertAnimationClip' && operation.type !== 'updateAnimationClip') ||
-  operation.sourceOutMs > operation.sourceInMs, {
+  operation.sourceInMs === undefined || operation.sourceOutMs === undefined || operation.sourceOutMs > operation.sourceInMs, {
   message: 'sourceOutMs must exceed sourceInMs',
 })
 
@@ -568,8 +585,8 @@ export const headlessCameraTools = {
 export function cameraCommandTimeoutMs(command: CameraAgentCommand) {
   if (command.type === 'exportStill' || command.type === 'exportVideo') return 15 * 60_000
   if (command.type === 'inspectModel') return 45_000
-  if (command.type === 'editStage' &&
-      ['executePipe', 'bakeModel', 'editTopology', 'editMeshes', 'editModifiers', 'editGeometry', 'createMesh'].includes(command.operation.type)) {
+  if (command.type === 'validatePipe' || (command.type === 'editStage' &&
+      ['executePipe', 'bakeModel', 'editTopology', 'editMeshes', 'editModifiers', 'editGeometry', 'createMesh'].includes(command.operation.type))) {
     return 120_000
   }
   return 30_000
@@ -682,7 +699,9 @@ const result = z.union([
       durationSeconds: seconds.optional(), closed: z.boolean().optional(), bones: poseBones.optional(),
       position: vector.optional(), quaternion: ikQuaternion.optional(), canRotate: z.boolean().optional(),
       ...trackBlend,
-      clips: z.array(z.object({ id: resourceId, assetId: resourceId, ...stripTiming, ...clipBlend, baked: z.boolean().optional(), rootMotionMode: setRootMotion.shape.mode.optional() }).strict()).optional(),
+      clips: z.array(z.object({ id: resourceId, assetId: resourceId, ...stripTiming, ...clipBlend,
+        playbackCurve: playbackCurve.optional(), baked: z.boolean().optional(), rootMotionMode: setRootMotion.shape.mode.optional(),
+      }).strict()).optional(),
       pathId: z.string().regex(/^path:[^\u0000-\u001f\u007f]{1,248}$/).nullable().optional(),
       startMs: milliseconds.optional(), durationMs: milliseconds.positive().optional(), orient: z.boolean().nullable().optional(), progressCurve: progressCurve.optional(),
       parentId: resourceId.optional(),
@@ -802,9 +821,12 @@ export function matchesStageEdit(
       (operation.type !== 'editTopology' || (receipt.type === 'editTopology' && receipt.expectedGeneration === operation.expectedGeneration)) &&
       sameEditValue(operation.ops, receipt.ops)
   }
-  if (operation.type === 'updateMaterial') {
-    return receipt.type === 'updateMaterial' && receipt.objectId === operation.objectId &&
-      sameEditValue(operation, receipt)
+  if (operation.type === 'updateMaterial' || operation.type === 'updateAnimationClip' || operation.type === 'moveAnimationClip') {
+    return sameEditValue(operation, receipt)
+  }
+  if (operation.type === 'insertAnimationClip' && receipt.type === 'insertAnimationClip') {
+    const { clipId: _clipId, ...echo } = receipt
+    return sameEditValue(operation, echo)
   }
   if ('objectId' in operation && (!('objectId' in receipt) || receipt.objectId !== operation.objectId)) return false
   if ('groupId' in operation && (!('groupId' in receipt) || receipt.groupId !== operation.groupId)) return false

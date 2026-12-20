@@ -2,6 +2,73 @@ import { describe, expect, it } from 'vitest'
 import { cameraCommandTimeoutMs, matchesStageEdit, parseCameraAgentCommand, parseCameraAgentResult } from '../src/camera-agent.js'
 
 describe('Camera Studio Agent contract', () => {
+  it('preserves SDK modeling plans for both Scene Pipe validation and execution', () => {
+    const sceneId = 'stage'
+    const script = 'part = mesh() | bevel(0.04)'
+    const request = parseCameraAgentCommand({ type: 'validatePipe', sceneId, script })
+    const execute = parseCameraAgentCommand({
+      type: 'editStage', sceneId, expectedRevision: 6, operation: { type: 'executePipe', script },
+    })
+    const modelingPlans = [{
+      scope: 'scene', revision: 6, target: 'part', reason: 'object depends on earlier pipe writes',
+    }]
+    const plan = { steps: 2, assetIds: [], modelingPlans }
+    const validation = { type: request.type, sceneId, revision: 6, ...plan }
+    const receipt = { type: execute.type, sceneId, revision: 7, operation: {
+      type: 'executePipe', ...plan, objects: { part: 'model:Part' }, stripIds: [], clipIds: [], jobIds: [],
+    } }
+    expect(parseCameraAgentResult(validation, request)).toEqual(validation)
+    expect(parseCameraAgentResult(receipt, execute)).toEqual(receipt)
+    expect(() => parseCameraAgentResult({ ...validation, modelingPlans: ['invalid'] }, request)).toThrow()
+    expect(cameraCommandTimeoutMs(request)).toBe(120_000)
+    expect(cameraCommandTimeoutMs(execute)).toBe(cameraCommandTimeoutMs(request))
+  })
+
+  it('keeps partial animation timing, the playback curve and a moved clip start across the contract', () => {
+    const request = { type: 'editStage', sceneId: 'stage', expectedRevision: 6 }
+    const receipt = { type: 'editStage', sceneId: request.sceneId, revision: 7 }
+    const objectId = 'model:Actor'
+    const trackId = 'track'
+    const clipId = 'clip'
+    const update = { type: 'updateAnimationClip', objectId, clipId }
+    const insert = { type: 'insertAnimationClip', objectId, trackId, assetId: 'walk',
+      startMs: 0, sourceInMs: 100, sourceOutMs: 900, repeat: 1 }
+    const move = { type: 'moveAnimationClip', objectId, clipId, trackId }
+    const playbackCurve = [0.1, 0.3, 0.8, 1]
+    const changes = [{ startMs: 0 }, { sourceInMs: 100 }, { sourceOutMs: 900 }, { repeat: 2 },
+      { playbackCurve }, { playbackCurve: [0, 0, 1, 1] }]
+    for (const change of changes) {
+      const command = parseCameraAgentCommand({ ...request, operation: { ...update, ...change } })
+      const result = { ...receipt, operation: { ...update, ...change } }
+      expect(parseCameraAgentResult(result, command)).toEqual(result)
+      expect(() => parseCameraAgentResult({ ...receipt, operation: update }, command)).toThrow('COMMAND_FAILED')
+    }
+    const moveCommand = parseCameraAgentCommand({ ...request, operation: { ...move, startMs: 0 } })
+    const moveReceipt = { ...receipt, operation: { ...move, startMs: 0 } }
+    expect(parseCameraAgentResult(moveReceipt, moveCommand)).toEqual(moveReceipt)
+    expect(() => parseCameraAgentResult({ ...receipt, operation: move }, moveCommand)).toThrow('COMMAND_FAILED')
+    expect(parseCameraAgentCommand({ ...request, operation: move })).toMatchObject({ operation: move })
+
+    const insertCommand = parseCameraAgentCommand({ ...request, operation: { ...insert, playbackCurve } })
+    const insertReceipt = { ...receipt, operation: { ...insert, playbackCurve, clipId } }
+    expect(parseCameraAgentResult(insertReceipt, insertCommand)).toEqual(insertReceipt)
+    expect(() => parseCameraAgentResult({ ...receipt, operation: { ...insert, clipId } }, insertCommand)).toThrow('COMMAND_FAILED')
+    expect(parseCameraAgentCommand({ ...request, operation: insert })).toMatchObject({ operation: insert })
+
+    const { assetId, startMs, sourceInMs, sourceOutMs, repeat } = insert
+    const clip = { id: clipId, assetId, startMs, sourceInMs, sourceOutMs, repeat, playbackCurve }
+    const tracks = { type: 'listResources', sceneId: request.sceneId, kind: 'animationTracks',
+      entries: [{ id: trackId, label: 'Bone', clips: [clip] }] }
+    expect(parseCameraAgentResult(tracks)).toEqual(tracks)
+    for (const operation of [update, { ...update, sourceInMs: 2, sourceOutMs: 1 }, { ...update, sourceOutMs: 0 },
+      { ...update, repeat: 0 },
+      { ...update, playbackCurve: [0, 0, 1] }, { ...update, playbackCurve: [0, -0.1, 1, 1] },
+      { ...update, playbackCurve: [1.1, 0, 1, 1] }, { ...update, playbackCurve: [0, 0, Infinity, 1] },
+      { ...insert, sourceInMs: undefined }, { ...insert, sourceOutMs: 0 }, { ...move, startMs: -1 }]) {
+      expect(() => parseCameraAgentCommand({ ...request, operation })).toThrow()
+    }
+  })
+
   it('binds geometry receipts to the requested action, mesh and source hash', () => {
     const command = { type: 'editStage', sceneId: 'stage', expectedRevision: 6 }
     const operation = { type: 'editGeometry', action: 'convertTopology', objectId: 'model:Panel', expectedInputHash: 'before' }
