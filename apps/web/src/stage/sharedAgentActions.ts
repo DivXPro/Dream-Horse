@@ -1,4 +1,5 @@
 import { maxTransactionEdits, type EditCommand } from '@dreamerbird/workbench/collaboration'
+import { editSelection, selectionId } from '@camera-sdk/actionEditor/batch.js'
 import {
   channelId, sameKeyTime,
   type ActionEditorChannel, type ActionEditorChannelRef,
@@ -280,21 +281,21 @@ export function sharedActionCommands(uid: string, raw: unknown, op: ActionOperat
   const doc = animation(raw)
   const found = doc && findAnimationStrip(doc, op.clipId)
   const action = doc?.actions?.find(item => item.id === found?.strip.actionId)
-  if (!action) return invalid()
+  if (!action || !found) return invalid()
   const commands: EditCommand[] = []
   const options = { strip: op.clipId, ...(op.scope && { scope: op.scope }) }
+  const getChannel = (channel: ActionEditorChannelRef) => action.channels.find(c => channelId(c) === channelId(channel))
   function key(channel: ActionEditorChannelRef, timeMs: number) {
-    return action?.channels.find(c => channelId(c) === channelId(channel))?.keys.find(k => sameKeyTime(k.timeMs, timeMs))
+    return getChannel(channel)?.keys.find(k => sameKeyTime(k.timeMs, timeMs))
   }
-  function write(channel: string, timeMs: number, value: ActionEditorKey['value'], existing?: ActionEditorKey, copy?: ActionEditorKey) {
-    const source = existing ?? copy
+  function write(channel: string, timeMs: number, value: ActionEditorKey['value'], existing?: ActionEditorKey) {
     commands.push({
       uid, operation: 'action_key', args: [channel, timeMs / 1000, ...components(value)],
       options: {
         ...options, ...(!existing && { keyId: crypto.randomUUID() }),
-        ...(source?.interpolation && { interpolation: source.interpolation }),
-        ...(source?.handles && { handles: source.handles }),
-        ...(source?.componentCurves && { componentCurves: JSON.stringify(source.componentCurves) }),
+        ...(existing?.interpolation && { interpolation: existing.interpolation }),
+        ...(existing?.handles && { handles: existing.handles }),
+        ...(existing?.componentCurves && { componentCurves: JSON.stringify(existing.componentCurves) }),
       },
     })
   }
@@ -343,25 +344,37 @@ export function sharedActionCommands(uid: string, raw: unknown, op: ActionOperat
     write(channelId(channel), op.timeMs, value, key(channel, op.timeMs))
   } else if (op.type === 'editActionKeys') {
     const { edit } = op
-    const first = Math.min(...op.keys.map(k => k.timeMs))
-    const moving = edit.kind === 'move' || edit.kind === 'scale'
-    const steps = op.keys.map(({ channel, timeMs }) => {
+    const selection = op.keys.map(({ channel, timeMs }) => {
       const current = key(channel, timeMs)
       if (!current) return invalid()
-      const destination = edit.kind === 'delete' ? timeMs : edit.kind === 'scale'
-        ? edit.pivotMs + (timeMs - edit.pivotMs) * edit.factor
-        : edit.kind === 'copy' ? edit.toTimeMs + timeMs - first : timeMs + edit.deltaMs
-      const to = op.snapToFrame ? Math.round(destination * fps / 1000) * 1000 / fps : destination
-      return { channel: channelId(channel), current, timeMs, to }
+      return { ref: { ...channel, keyId: current.id }, key: current }
     })
-    // Move away from occupied slots first, so a shift by one frame is atomic.
-    if (moving) steps.sort((a, b) => Math.sign(a.to - a.timeMs) - Math.sign(b.to - b.timeMs) ||
-      (a.to > a.timeMs ? b.timeMs - a.timeMs : a.timeMs - b.timeMs))
-    for (const { channel, current, timeMs, to } of steps) {
-      if (edit.kind === 'delete') commands.push({ uid, operation: 'action_delete', args: [channel, timeMs / 1000], options })
-      else if (!moving) write(channel, to, current.value, undefined, current)
-      else if (!sameKeyTime(to, timeMs)) commands.push({ uid, operation: 'action_move', args: [channel, timeMs / 1000, to / 1000], options })
+    const active = selection.at(-1)
+    if (!active || new Set(selection.map(({ ref }) => selectionId(ref))).size !== selection.length) invalid()
+
+    const durationMs = found.strip.sourceDurationMs ?? found.strip.sourceOutMs
+    const snapTime = (time: number) => op.snapToFrame && time >= 0 && time <= durationMs
+      ? Math.min(durationMs, Math.round(time * fps / 1000) * 1000 / fps)
+      : time
+    let selectionEdit: Parameters<typeof editSelection>[4]
+    if (edit.kind === 'delete') {
+      selectionEdit = { kind: 'delete' }
+    } else if (edit.kind === 'scale') {
+      if (edit.pivotMs > durationMs) invalid()
+      selectionEdit = { kind: 'move', time: time => snapTime(edit.pivotMs + (time - edit.pivotMs) * edit.factor) }
+    } else {
+      if (edit.kind === 'copy' && edit.toTimeMs > durationMs) invalid()
+      const anchor = edit.kind === 'copy'
+        ? Math.min(...selection.map(({ key }) => key.timeMs))
+        : active.key.timeMs
+      const delta = snapTime(edit.kind === 'copy' ? edit.toTimeMs : anchor + edit.deltaMs) - anchor
+      const time = (timeMs: number) => timeMs + delta
+      selectionEdit = edit.kind === 'move' ? { kind: 'move', time }
+        : { kind: 'insert', time, newId: () => crypto.randomUUID() }
     }
+    const next = editSelection(action.channels, getChannel, selection, durationMs, selectionEdit)
+    if (!next?.channels.length) invalid()
+    commands.push(...actionDiffCommands(uid, options, action.channels, next.channels))
   } else {
     const args = [channelId(op.channel), op.timeMs / 1000]
     if (op.type === 'moveActionKeyframe') commands.push({ uid, operation: 'action_move', args: [...args, op.toTimeMs / 1000], options })
@@ -373,12 +386,11 @@ export function sharedActionCommands(uid: string, raw: unknown, op: ActionOperat
 
 function actionDiffCommands(
   uid: string,
-  stripId: string,
+  options: { strip: string; scope?: 'strip' | 'all' },
   beforeChannels: readonly ActionEditorChannel[],
   afterChannels: readonly ActionEditorChannel[],
 ) {
   const commands: EditCommand[] = []
-  const options = { strip: stripId, scope: 'strip' }
   const removed: EditCommand[] = []
   for (const channel of afterChannels) {
     const name = channelId(channel)
@@ -563,7 +575,7 @@ export function refineActionPlan(
     })
   }
   commands.push(
-    ...actionDiffCommands(uid, stripId, action.channels, nextChannels),
+    ...actionDiffCommands(uid, { strip: stripId, scope: 'strip' }, action.channels, nextChannels),
   )
   return { commands, report }
 }
