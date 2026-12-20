@@ -1,10 +1,17 @@
 # P4 单人 Studio 与 Agent 协作实现报告
 
+## studio.7.9 实现
+
+- DreamBird `c3a03bf91`、`7a5b5dc44` 按指针 ID 保存手脚目标的拖动平面与偏移。捕获的触点独立更新，忽略无关鼠标和额外触点。取消、失焦或回到起点恢复初始姿势。最后释放时提交一条全身 IK 编辑，有时间目标时沿用姿势键。
+- DreamBird `b2bfc8c2b` 将 blend_track 和 blend_strip 纳入对象快照与条件历史。原先切换自动交叉淡化会清空之前的个人撤销记录。现已覆盖七次连续撤销、Agent 批量重放和烘焙。
+- DreamLoom `faa4c745`、`1f6601aa`、`2fd90fb6` 增加配方、双腕、导入骨架和分层动画对照。复用原有建模与动画执行器。协议、表结构和迁移保持不变。
+- 部署使用 `15dec218` 所含 SDK 制品及锁文件，冻结安装后一起构建 Web、桌面端和服务端。回滚时恢复 DreamLoom `bc3e5135` 的依赖、制品和应用构建，SDK 源码对应 `6f6479ce3`。保留场景和资产备份，回滚后复核已保存的混合轨道与个人历史。
+
 ## 概述
 
 本轮优先交付一名用户与受委托 Agent 在同一场景交替编辑、撤销重做、保存和恢复的工作流。保留多人加入、租约、修订、独立身份和角色校验。下文表格以旧协议 3 单人模式作兼容对照，新建单人 Studio 使用协议 4。
 
-两个仓库的基线分别为 DreamLoom `c0c9128a`、DreamBird `284347f5`。DreamBird 的修改已重新构建并打包为 `vendor/dreamerbird/dreamerbird-workbench-2.10.0-rc.1-studio.7.6.tgz`，同时更新 `pnpm-lock.yaml` 完整性；宿主不再使用 `pnpm.patchedDependencies` 修改 Workbench 包内容。
+两个仓库的基线分别为 DreamLoom `c0c9128a`、DreamBird `284347f5`。DreamBird 的修改已重新构建并打包为 `vendor/dreamerbird/dreamerbird-workbench-2.10.0-rc.1-studio.7.9.tgz`，同时更新 `pnpm-lock.yaml` 完整性；宿主不再使用 `pnpm.patchedDependencies` 修改 Workbench 包内容。
 
 ## studio.7.6 增量
 
@@ -160,7 +167,7 @@ Agent / Pipe ─┘             │
 | 关键帧及曲线 | 支持 | 支持（分量曲线、多键事务、动作分叉、跨重开历史） | `timelineKeys` 分页查询姿势与变换轨。`editTimelineKeys` 按秒批量移动、复制、删除和调整曲线。 支持 `setActionKeyframe/moveActionKeyframe/deleteActionKeyframe/setActionCurve/editActionKeys`、定时姿势键与路径键 | `domainAnimation.ts`、`domainSequence.ts`、`sharedAgentActions.ts` | `p41ActionHistory.test.ts`、`sharedCameraAgent.test.ts`、`stage-real-rig.integration.test.ts`、`p41-capabilities.mts`  `p41-capabilities.mts` 实测姿势轨和旋转分量的批量操作、冲突回滚、用户撤销重做与重开。 | 单次原生键操作限定一个模型的一条轨道。`p41-gestures.mts` 覆盖单键拖动及 Shift 框选双键平移。曲线切线和跨轨道拖动待测。 |
 | 撤销、重做和冲突恢复 | 支持（含路径片段与 `path_orientation` 跨重开可逆历史） | 支持（含混合拓扑拆分、分片事务、双用户快捷键收敛） | Agent 通过独立身份提交，Studio 指定 `history: "issuer"` 后用户可撤销和重做受委托事务。 | `authority.ts`、`domainPathClip.ts`、`manager.ts`、`stage-runtime/index.ts` | `authority.test.ts`、`p41BatchGeometry.test.ts`、`stage-batch-transactions.test.ts`、`sharedPathClip.test.ts`、`p41-capabilities.mts` | 受委托代理不能直接撤销用户历史。恢复时检查资源依赖与修订。 |
 | Agent 命令及 Scene Pipe | 支持（单步失败保留已完成步骤） | 支持（`validatePipe` 无副作用；`executePipe` 一次权威事务；播放/导出提交后执行） | `cameraPipePlan` 负责预检与执行计划，支持复制、父级、属性、贴图。无效后序命令使整笔持久化编辑失败。 | `sharedCameraAgent.ts`、`sharedAgentActions.ts`、`domainPipe.ts`、`camera-agent.ts` | `sharedCameraAgent.test.ts`、`cameraAgent.test.ts`、`p41-capabilities.mts`（65 条 Agent Pipe 单修订）、协议 4 浏览器回归 | 旧协议 3 本地执行器保留已完成步骤。协议 4 的视图与导出副作用在持久化提交后执行。 |
-| Web、桌面端及后台 Agent 入口 | 支持（Web 单机 Agent） | 支持（Web 与桌面共享 Agent，经 IPC/进程边界） | 支持独立 Agent Service 无头相机；`headless-camera.test.ts` 条件实跑 1 项通过 | `cameraAgent.ts`、`apps/desktop/src/camera-agent`、`apps/agent-service`、`packages/script-core/src/camera-agent.ts` | Web 2105 项、桌面 205 项、Agent 服务 30 项、Agent Runtime 119 项及新增背压测试、Script Core 443 项。真实推理见 `live-camera.mts` | 未签名 macOS 应用 4 项通过。前台按键和全屏仍需解锁复测 |
+| Web、桌面端及后台 Agent 入口 | 支持（Web 单机 Agent） | 支持（Web 与桌面共享 Agent，经 IPC/进程边界） | 支持独立 Agent Service 无头相机；`headless-camera.test.ts` 条件实跑 1 项通过 | `cameraAgent.ts`、`apps/desktop/src/camera-agent`、`apps/agent-service`、`packages/script-core/src/camera-agent.ts` | Web 2105 项、桌面 205 项、Agent 服务 30 项、Agent Runtime 119 项及新增背压测试、Script Core 443 项。真实推理见 `live-camera.mts` | 未签名 macOS 应用 4 项通过。macOS 前台按键和全屏已复测通过 |
 
 ## 新增与修改的测试
 
@@ -201,7 +208,7 @@ Agent / Pipe ─┘             │
 
 ## 兼容性、部署与回滚
 
-- SDK 制品：`vendor/dreamerbird/dreamerbird-workbench-2.10.0-rc.1-studio.7.6.tgz` 大小 45,409,222 字节，SHA-256 `9b4a21b9ebf0af27072fb22d1bca87af4f0a4e9059f7f851417d87394eb765c2`，SHA-512 base64 `NbMSZuke6Crr6K0DGATPKK5eHKZsFo91cCiB2F/wB+ijwRe4Zz9xjrydSvonYIqMT9YA4e28PrM35gb/GxCP4A==`。包内 `dist/collaboration.mjs` SHA-256 `465c6a39130e807fc20c16a257673efa06ad00c1445b664a0c7261c00fe09b31`，`dist/scene/modeling/kernel.wasm` SHA-256 `fc022e10fd895f3308e63cdd8e1bb61162e626d56b36d82e4c756764f8b2bd11`，`dist/scene/modeling/modeling.worker.js` SHA-256 `d67e4e0fdb1c89b349b186ae73ab3ac6ba8e0c55c44340231331e03591e7960e`；`pnpm-lock.yaml` 使用同一 SHA-512 完整性值。隔离目录离线安装需显式声明匹配的 peer 依赖版本（`react 19.2.8`、`react-dom 19.2.8`、`three 0.187.0`、`@react-three/fiber 9.8.2`、`@types/react 19.2.18`、`@types/react-dom 19.2.4`）并使用已填充的 pnpm store，空 store 需先联网填充一次依赖；本轮在该条件下安装成功且安装后文件哈希与归档一致。
+- SDK 制品：`vendor/dreamerbird/dreamerbird-workbench-2.10.0-rc.1-studio.7.9.tgz` 大小 45,409,910 字节，SHA-256 `ffed175d7332a485415eff1cf889bff637c48df7dba52ff7164fead4b7f0d7db`，SHA-512 base64 `cuwEHJV3YCrgL0LmDM1kjryYIgF2J1hlIiHvbliGJDOe5ZWNxnCIqtPskcoLc61UHFHjCm79WswFTQDOCG8gGg==`。包内 `dist/collaboration.mjs` SHA-256 `b423b043a2d2f038ce1b3217bd81c35a84cc834fca433e494ab299262eabc06e`，`dist/scene/modeling/kernel.wasm` SHA-256 `fc022e10fd895f3308e63cdd8e1bb61162e626d56b36d82e4c756764f8b2bd11`，`dist/scene/modeling/modeling.worker.js` SHA-256 `d67e4e0fdb1c89b349b186ae73ab3ac6ba8e0c55c44340231331e03591e7960e`；`pnpm-lock.yaml` 使用同一 SHA-512 完整性值。隔离目录离线安装需显式声明匹配的 peer 依赖版本（`react 19.2.8`、`react-dom 19.2.8`、`three 0.187.0`、`@react-three/fiber 9.8.2`、`@types/react 19.2.18`、`@types/react-dom 19.2.4`）并使用已填充的 pnpm store，空 store 需先联网填充一次依赖；本轮在该条件下安装成功且安装后文件哈希与归档一致。
 - 协议兼容：协议 3 场景保持旧版快照与协作开关路由，已通过 `stage-sharing.mts` 回归；协议 4 场景启用权威服务端、租约与修订号，已通过 `stage-protocol4.mts`、`p41-consistency.mts` 与 `p41-capabilities.mts`。激活后旧 PATCH、PUT、moves、协作切换均被拒绝，素材库中引用协议 4 场景的条目禁止 PUT 覆盖并返回 409 `ASSET_IN_USE`，封面写入带 `canWrite` 角色条件，旧版补丁文件不再由 pnpm 应用。
 - 数据库迁移：协议 3 使用 `0056_stage_collaboration`，协议 4 使用 `0057_stage_authority`、`0058_stage_authority_archive`、`0059_stage_archived_versions`，全部为增量迁移；已应用迁移文件不改写。
 - WASM 与 Worker：协议 4 需要 ABI 25 的 `kernel.wasm` 与 Worker 协议 26 配套。服务端优先读取 `DREAMLOOM_STAGE_KERNEL_PATH`，未设置时解析 `@dreamerbird/workbench/collaboration/kernel.wasm`；桌面端使用 `server-resources/stage-kernel.wasm`。部署时同步替换 Web 构建产物 `apps/web/dist/assets/kernel-*.wasm`、服务端依赖和桌面资源，避免混用旧 ABI。
@@ -215,6 +222,6 @@ Agent / Pipe ─┘             │
 - 同一脚本未显式指定名称时，本地与协议 4 可能生成不同对象名。消费方应读取回执绑定。动态骨骼、动画绑定和不可逆世界变换下的重挂受领域校验限制。
 - 文件选择与转换由宿主完成。Agent 用授权摘要导入模型，无本地任意路径读取接口。如果宿主未提供目录信息，同名资源无法区分，导入会拒绝歧义项。浏览器验证了同标签页刷新、重选、补传，未做公网长时间丢包压测。
 - 环境为固定 RoomEnvironment。灯光支持内置 Key Light 与宿主注册属性。运动烘焙和匹配需要已有可采样轨道。
-- 已对照四套内置骨架和两套文件导入骨架、非零时间 FK 与 IK、路径切线、曲线手柄、跨对象多轨平移、步行接跑步和跑步接右转、烘焙、简化、平滑、时间重映射与首尾闭合。双腕测试由鼠标逐个采集目标，再由 Agent 一次求解，未执行多指同时拖动。
+- 已对照四套内置骨架和两套文件导入骨架、非零时间 FK 与 IK、路径切线、曲线手柄、跨对象多轨平移、步行接跑步和跑步接右转、烘焙、简化、平滑、时间重映射与首尾闭合。studio.7.9 新增 Y Bot 文件导入、Quinn 双腕目标以及 Chromium 双触点同时拖动与取消。
 - 已验收 macOS 本地构建的 Electron、后台 Chromium 和 MCP 工具。桌面独立 Agent 与本机 Qwen3 对话通过，外部 DeepSeek 返回 402。签名安装包及 Windows、Linux 的平台验收未执行。
 - 任意合法 Geometry recipe 的最坏运行时间上界未以断言固定；当前通过受控语法、8192 字符、32 条语句、64 个组合 token、事务预算与 1000 条编辑 5 秒内测试限制资源使用。

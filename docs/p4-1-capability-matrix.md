@@ -1,5 +1,18 @@
 # P4 单人 Studio 与 Agent 协作能力矩阵
 
+## studio.7.9 专项对照
+
+以下各行均为持久化编辑。触点、拖动预览与面板选择只存在于客户端，最终写入复用协议 4 的权限、租约和修订校验。
+
+| 功能 | 单人 Studio | 协作 | Agent | 实现位置 | 测试证据 | 边界 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 双腕拖动 | 双指移动，最后释放提交 | 双端同步一次提交，取消无写入 | 全身 IK 附加目标 | fullbodyControls.ts、PoseModeRig.tsx | p41-rig.ts 的 touch | CDP 触点，未测实体触屏 |
+| 复杂骨架 | Quinn、Y Bot | 双端恢复 | 同目标重算 | p41-rig.ts | complex | 局部 IK 保留可达范围误差 |
+| 扭转桥接 | 配方表单 | 无效配方整批回滚 | 预检与执行 | p41-recipes.ts、stage-gestures.ts | recipes | 闭合双环及开口反例 |
+| 图层与片段混合 | 七步设置与撤销 | 个人历史 | 同批写入再烘焙 | collaboration/domain.ts、editCapabilities.ts | p41-motion.ts 的 layers | 以左臂遮罩验证局部影响 |
+
+## 对照范围
+
 新建剧目场景默认由 Studio 客户端请求协议 4。单个用户与其 Agent 使用同一协作权威，其他用户可按原权限接入。下表的“单人”列保留旧协议 3 本地入口作兼容对照。当前单人工作流由“协作”列的协议 4 交互和“Agent”列共同描述。
 
 本文依据 DreamLoom 与 DreamBird Theatre/Workbench 当前工作区源码、命令注册表和已有测试，记录单人 Studio、协作 Studio（协议 4）与 Agent 三种入口的场景编辑能力。判定以显式命令、转换路径和测试断言为准，命令注册数量仅用于说明权威注册表规模。
@@ -148,7 +161,7 @@
 - `apps/agent-service/test/headless-camera.test.ts` 带 `test.runIf(process.env.DREAMLOOM_TEST_WEB_DIST === '1')`，默认跳过；本轮显式设置 `DREAMLOOM_TEST_WEB_DIST=1` 与 Chromium 可执行路径后实跑 1 项通过。该执行还需 Web 生产产物与 MCP 摄影棚绑定配置。
 - `apps/web/e2e/stage-sharing.mts` 属于协议 3，其单场景版本、静态盒体位置协作、冲突/离线/重连结论不计入协议 4 能力证据。
 - 桌面端实际平台安装包与跨平台发布验收仍属发布前事项，见 `docs/dreambird-integration.md`。桌面 Agent 的 IPC、后台进程与租约测试不替代安装包验收。
-- 浏览器已覆盖新场景人机交替编辑、失败事务、结构与灯光、相机路径键、Manny Mixamo FK/IK 和骨骼动画混合。已对照四套内置骨架和两套文件导入骨架、非零时间 FK 与 IK、路径切线、曲线手柄、跨对象多轨平移、步行接跑步和跑步接右转、烘焙、简化、平滑、时间重映射与首尾闭合。双腕测试由鼠标逐个采集目标，再由 Agent 一次求解，未执行多指同时拖动。
+- 浏览器已覆盖新场景人机交替编辑、失败事务、结构与灯光、相机路径键、Manny Mixamo FK/IK 和骨骼动画混合。已对照四套内置骨架和两套文件导入骨架、非零时间 FK 与 IK、路径切线、曲线手柄、跨对象多轨平移、步行接跑步和跑步接右转、烘焙、简化、平滑、时间重映射与首尾闭合。studio.7.9 新增 Y Bot 文件导入、Quinn 双腕目标以及 Chromium 双触点同时拖动与取消。
 - 批量规模分别为 65、256、1000。1000 条浏览器验收采用位置属性命令。
 
 ## 排除规则与一致性判据

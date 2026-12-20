@@ -1,5 +1,53 @@
 # P4 单人 Studio 与 Agent 协作验收报告
 
+## studio.7.9 验收
+
+本轮从 DreamLoom `bc3e5135`、DreamBird `6f6479ce3` 开始。最终 Workbench 为 `7a5b5dc44`，宿主制品提交为 `15dec218`。以下为 macOS arm64 上的分阶段结果。旧版结果按版本保留。
+
+### 专项结果
+
+两套独立 Chromium 上下文连接真实服务和临时数据库。Agent 通过固定工具输入重放。对照相同初始状态的业务字段，不比较会话标识、墙钟时间和请求 ID。修订号按每次提交的增量断言，动画时间不排除。
+
+| 用例 | 结果 |
+| --- | --- |
+| touch | 修复前只发出左腕目标。最终双触点取消无写入，混入鼠标移动后释放只提交一次。比对两端、Agent 重放、撤销重做与重开。耗时 17.984 秒 |
+| complex | Quinn 双腕误差分别为 0.004803 和 0.004805 米，耗时 15.130 秒。Y Bot 双蒙皮、65 骨骼，局部和全身 IK 残差分别为 0.104394 和 0.000011 米，耗时 25.143 秒。残差指末端与目标的距离 |
+| recipes | 双环桥接 cuts=2、twist=-1，封口后为 28 个三角形。核对实体诊断、拓扑、修改器、输入哈希和重开。开口反例在表单、预检和执行中拒绝，前置位移未持久化。耗时 15.822 秒 |
+| layers | 叠加、左臂遮罩、图层与片段权重、淡入淡出和自动交叉淡化逐步撤销，再以 Agent 两条命令同批重放。对照静音与非静音的 5 fps、51 帧烘焙，800 ms 左臂变化，左腿不变。最终修订 39，耗时 49.637 秒 |
+
+### 回归记录
+
+手势 10 组共 30 项分阶段通过。pose、ik 在开发期间执行，其余八组在固定 studio.7.9 后通过。motion 的匹配、烘焙及历史恢复耗时 143.572 秒，步行接跑步和跑步接右转耗时 16.223 秒，精修耗时 22.514 秒。以上为包含浏览器和服务往返的用例总时间。
+
+- SDK 在第一版多触点修改后通过 337 套、2989 项、8 个快照，54.553 秒，浏览器 10 项通过。混合历史修改后协作 414 项通过。指针隔离后姿势 159 项通过。最终版协作与姿势联合复测 70 套 573 项通过，耗时 15.423 秒。未观察到强制结束 Worker 警告。SDK 类型检查通过，ESLint 零错误，domain.ts 第 138 行有一处原有类型导入警告。
+- Stage Runtime 5、Script Core 443、Agent Runtime 120、Server 1390、Agent Service 30、Desktop 205 项通过。最终制品下协议与真实骨架再测 17 项通过。七个包和手势 E2E 类型检查通过。Workbench、Web、桌面生产构建通过，Web 仍提示大分块。离线冻结安装与独立 SDK 文件校验通过。生产包包含建模 Worker，kernel.wasm 的 SHA-256 与 SDK 一致，为 fc022e10fd895f3308e63cdd8e1bb61162e626d56b36d82e4c756764f8b2bd11。
+- Web 全量首轮通过 2101/2105。安装切换期间四项真实重定向测试读取 GLB 报 ENOENT，另有 Vite 库入口解析及 getProjectUserEditing 导出失败。固定依赖后复测 Web 26 个文件 220/220，含重定向全部 12 项。rigs 三项复测通过。撤销后立即检查曾遇到 REVISION_CONFLICT，现先等两端显示目标修订，再检查输入哈希。
+- 协议 3、4 浏览器脚本及 Web 应用 12 项通过。桌面首次长按 Command-Q 在 1.6 秒未见提示，单独复测及完整 36 项均通过，含失焦取消与全屏。最终未签名应用四项通过，耗时 22 秒。p41-consistency 与 p41-capabilities 复测通过，涵盖关联 glTF、FBX、断点续传、1000 条命令、几何转换、动画键与双端重开。
+- 本轮未配置 DREAMLOOM_TEST_INFERENCE_URL 或 DEEPSEEK_API_KEY，未运行实时模型对话。上版对话结果单列。多指输入由 Chromium CDP 生成。实体触屏、发行签名、Windows 与 Linux 未验收。
+
+### 复测命令
+
+在 DreamLoom 根目录运行，浏览器使用本机 Chrome。下列组名可分开运行，安装期间避免并发启动 Vite。
+
+```sh
+pnpm install --offline --lockfile-only
+pnpm install --offline --frozen-lockfile
+node scripts/with-temp-dir.mjs node scripts/verify-stage-sdk.mjs ../theatre/packages/workbench/dist
+pnpm --filter @dreamloom/web build
+pnpm --filter @dreamloom/desktop build
+pnpm --filter @dreamloom/web exec tsc -p tsconfig.stage-e2e.json --noEmit
+(cd apps/web && node ../../scripts/with-temp-dir.mjs vitest run src/stage test/reproducible-build.test.ts --maxWorkers=2)
+(cd apps/server && node ../../scripts/with-temp-dir.mjs vitest run test/stage-protocol.integration.test.ts test/stage-real-rig.integration.test.ts --maxWorkers=2)
+export DREAMLOOM_TEST_WEB_DIST=1
+export CHROMIUM_PATH='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+for name in stage-sharing stage-protocol4 p41-consistency p41-capabilities; do
+  node scripts/with-temp-dir.mjs node apps/server/node_modules/tsx/dist/cli.mjs --conditions=development apps/web/e2e/$name.mts
+done
+for group in pose rigs ik complex touch path timeline motion layers recipes; do
+  node scripts/with-temp-dir.mjs node apps/server/node_modules/tsx/dist/cli.mjs --conditions=development apps/web/e2e/p41-gestures.mts "$group"
+done
+```
+
 ## studio.7.6 验收
 
 起点为 DreamLoom `7abef701`、DreamBird `858cbf1d4`。最终 SDK 来自 DreamBird `6f6479ce3`。本轮在 macOS arm64、Node 24.15.0、pnpm 10.33.2 下执行。下文的旧版本记录保留当时结果。
@@ -639,7 +687,7 @@ node ../../scripts/with-temp-dir.mjs @playwright/test test camera-agent.spec.ts 
 - 同一脚本未显式指定名称时，本地与协议 4 可能生成不同对象名。消费方应读取回执绑定。动态骨骼、动画绑定和不可逆世界变换下的重挂受领域校验限制。
 - 文件选择与转换由宿主完成。Agent 用授权摘要导入模型，无本地任意路径读取接口。如果宿主未提供目录信息，同名资源无法区分，导入会拒绝歧义项。浏览器验证了同标签页刷新、重选、补传，未做公网长时间丢包压测。
 - 环境为固定 RoomEnvironment。灯光支持内置 Key Light 与宿主注册属性。运动烘焙和匹配需要已有可采样轨道。
-- 已对照四套内置骨架和两套文件导入骨架、非零时间 FK 与 IK、路径切线、曲线手柄、跨对象多轨平移、步行接跑步和跑步接右转、烘焙、简化、平滑、时间重映射与首尾闭合。双腕测试由鼠标逐个采集目标，再由 Agent 一次求解，未执行多指同时拖动。
+- 已对照四套内置骨架和两套文件导入骨架、非零时间 FK 与 IK、路径切线、曲线手柄、跨对象多轨平移、步行接跑步和跑步接右转、烘焙、简化、平滑、时间重映射与首尾闭合。studio.7.9 新增 Y Bot 文件导入、Quinn 双腕目标以及 Chromium 双触点同时拖动与取消。
 - 已验收 macOS 本地构建的 Electron、后台 Chromium 和 MCP 工具。桌面独立 Agent 与本机 Qwen3 对话通过，外部 DeepSeek 返回 402。签名安装包及 Windows、Linux 的平台验收未执行。
 - 任意合法 Geometry recipe 的最坏运行时间上界未以断言固定；当前通过受控语法、8192 字符、32 条语句、64 个组合 token、事务预算与 1000 条编辑 5 秒内测试限制资源使用。
 - SDK 隔离离线安装依赖已填充的 pnpm store 或一次联网补齐 peer 依赖，并在隔离目录显式声明匹配的 peer 版本；生产发布前需完成实际平台安装包与真实部署环境复核。
