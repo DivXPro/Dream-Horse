@@ -1,5 +1,18 @@
 # P4 单人 Studio 与 Agent 协作能力矩阵
 
+## studio.7.12 单人 Studio 与 Agent
+
+单人 Studio 采用协议 4。下列操作写入持久化场景。两个目录只读，播放头、预览、选择仍属于客户端。旧协议 3 保留原入口。
+
+| 编辑功能 | 单人 Studio | 协作底层 | Agent | 实现位置 | 测试证据 | 约束 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 模型替换与修复 | 原生资产菜单 | replace_model、retry_model、repair_asset | replaceModel、retryModel、repairAsset | sharedAgentAssets.ts、authority/recovery.ts | sharedAgentAssets.test.ts、checkAgentAssets、stage-model-blobs.test.ts | 仅当前场景可用版本，恢复来源需通过 SDK 检查 |
+| 手工骨骼映射 | 原生映射 | map_bones | mapBones、removeBoneMapping | camera-asset-ops.ts、sharedAgentAssets.ts | Manny Mixamo GLB、姿势、旧版本拒绝 | 新映射版本填 0，修改和删除使用目录版本 |
+| 快照粘贴 | 原生复制和粘贴 | paste_snapshot | pasteObjectSnapshot | sharedAgentSnapshots.ts | 两个模型的采样键、锚点、同对象拒绝 | 不兼容模板拒绝 |
+| 运行时扩展 | 已注册扩展 | runtime_extension | runRuntimeExtension、editRuntimeExtension | sharedAgentSnapshots.ts | checkAgentSnapshots、sharedAgentSnapshots.test.ts | 精确版本、独立事务、宿主授权 |
+| 删除资产与清场 | 有写权限的用户 | delete_asset、forget_scene | deleteSceneAsset、clearScene | stageProtocol.ts、authority/manager.ts | checkAgentAssets、stage-batch-transactions.test.ts | 引用中拒删，清场保留项目资产且清除场景编辑历史 |
+| 变换片段 | 原生打包和拆包 | 转换进入个人历史 | packTransform、unpackTransform | Workbench authority.ts、domain.ts | domainTransformConversion.test.ts、checkTransformClip | 其他作者已改动相关轨道时拒绝覆盖 |
+
 ## studio.7.11 源码复查
 
 检查范围包括 Workbench 的 Scene Pipe 执行器、协作命令校验、个人历史和授权，宿主的 Camera Agent 请求与回执、共享编辑转换、运行时分片和服务端资料目录。对照旧执行器的 59 个显式分支和 SDK 的 81 个协作操作时，同时检查了参数、失败分支和直接写入。通用前缀分派另行查看，例如 action_duplicate_keys 在共享侧由 action_*_keys 处理。

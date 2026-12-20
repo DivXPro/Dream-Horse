@@ -1,5 +1,51 @@
 # P4 单人 Studio 与 Agent 协作验收报告
 
+## studio.7.12 六项补齐验收
+
+DreamBird 6698007b5，DreamLoom 基线 54f43a2c。本节只记录本轮执行结果。协议 4 专项使用真实临时数据库、服务端和两个隔离 Chromium 上下文，工具输入由测试驱动。对照关键帧、对象引用、修订和重开后的状态。不同会话的会话 ID、请求 ID、时间戳不作跨会话相等比较。
+
+| 范围 | 结果 |
+| --- | --- |
+| SDK | Workbench 协作 424 项通过，类型检查、打包、离线冻结安装与独立消费者校验通过 |
+| 领域与协议 | Camera Agent 契约 45、工具 32、Stage Runtime 5、服务端 Stage 122 项通过。5、20、50 MiB 模型测试分别为 1.637、3.556、9.218 秒。增加版本隔离断言后单独复测 5 MiB 通过 |
+| Web 和后台 | 摄影棚与制品 234 项通过。最终相关 4 文件 82 项复测通过。独立 Agent MCP 真实无头 Chromium 通过，19.138 秒，使用目录修订继续编辑 |
+| 浏览器 | stage-sharing、stage-protocol4、p41-consistency、p41-capabilities 通过，含重连、丢回执、1000 条原子提交、真实骨架和混合拓扑。Web 应用 12/12，2.1 分钟。桌面两种进程模式 28/28，3.5 分钟 |
+| 构建 | 七个宿主包和手势测试类型检查通过。Script Core、Web 和桌面生产构建通过。kernel.wasm SHA-256 为 fc022e10fd895f3308e63cdd8e1bb61162e626d56b36d82e4c756764f8b2bd11，modeling.worker 为 694cd89da050605c38abd0c6b9b6bdda309e89dddf0bcfd391eebc11ffafeefe |
+
+- assets 用时 15.090 秒，完成 7 次提交。通过真实 blob 路由导入两份 GLB，验证目录存储版本、拒绝未知版本、恢复历史、替换、引用保护、清场、删除与重开。授权测试覆盖只读、目标偷换、混合范围和旧修订。真实数据库额外检查恢复来源按剧目和场景隔离。
+- snapshots 用时 13.347 秒，完成 11 次提交。核对采样、拒绝自粘贴、扩展目录、暂停、重放、烘焙值、历史与重开。timing 两例分别为 17.550、10.874 秒，验证服务重启后打包撤销和重做，以及拆包后的双向恢复。
+- 手工骨骼映射使用真实 manny-mixamo.glb 和项目姿势，在 SDK 权威集成层校验新增、旧版本拒绝和删除。损坏资产多引用替换也在该层验证。未逐项执行真实模型服务自然语言对话、其他操作系统验收或所有历史手势组。Web 应用和桌面回归在最后补入恢复来源及存储版本号前启动，最后改动复测覆盖服务端、双端专项、无头 MCP 和 Web 相关测试。
+
+### 失败与复测
+
+SDK 首跑被重复工作树的 Haste 模块干扰，排除重复目录后通过。类型检查发现后台目录返回类型和旧资源分支收窄遗漏，修复后通过。授权收紧后首次清场失败，修正为允许按既有租约提交，显式替换目标仍拒绝。无头测试新增函数与临时目录重名，改名后通过。并行 Web 服务出现端口复用和连接拒绝，首次应用 1/12，独立服务完整复跑通过。一致性脚本在重做后查询模型时曾收到 REVISION_CONFLICT，独立复跑原断言通过，未确定首次冲突根因。生产目录重建期间无头测试出现 EDITOR_UNAVAILABLE，构建完成后复跑通过。构建仍有大分块、浏览器模块外置及 CJS import.meta 警告。
+
+### 主要命令
+
+```sh
+pnpm install --offline --lockfile-only
+pnpm install --offline --frozen-lockfile
+node scripts/with-temp-dir.mjs node scripts/verify-stage-sdk.mjs ../theatre/packages/workbench/dist
+pnpm --filter @dreamloom/script-core build
+pnpm --filter @dreamloom/web build
+pnpm --filter @dreamloom/desktop build
+for pkg in script-core stage-runtime server agent-runtime agent-service desktop web; do pnpm --filter @dreamloom/$pkg exec tsc --noEmit; done
+pnpm --filter @dreamloom/web exec tsc -p tsconfig.stage-e2e.json --noEmit
+export NODE_OPTIONS=--no-experimental-webstorage
+(cd packages/script-core && node ../../scripts/with-temp-dir.mjs vitest run test/camera-agent.test.ts)
+(cd packages/stage-runtime && node ../../scripts/with-temp-dir.mjs vitest run)
+(cd packages/agent-runtime && node ../../scripts/with-temp-dir.mjs vitest run test/camera-studio.test.ts)
+(cd apps/server && node ../../scripts/with-temp-dir.mjs vitest run test/stage*.test.ts --maxWorkers=2)
+(cd apps/web && node ../../scripts/with-temp-dir.mjs vitest run src/stage test/reproducible-build.test.ts test/workbench-kernel.test.ts --maxWorkers=3)
+(cd apps/agent-service && node ../../scripts/with-temp-dir.mjs vitest run test/headless-camera.test.ts)
+for name in stage-sharing stage-protocol4 p41-consistency p41-capabilities; do
+  node scripts/with-temp-dir.mjs node apps/server/node_modules/tsx/dist/cli.mjs --conditions=development apps/web/e2e/$name.mts
+done
+node scripts/with-temp-dir.mjs node apps/server/node_modules/tsx/dist/cli.mjs --conditions=development apps/web/e2e/p41-gestures.mts assets snapshots timing
+CI=1 node scripts/with-temp-dir.mjs @playwright/test test -c playwright.app.config.ts stage-modeling.spec.ts agent-stage-copy.spec.ts stage-editor.spec.ts set-stage-create.spec.ts --reporter=line --retries=0
+(cd apps/desktop && node ../../scripts/with-temp-dir.mjs @playwright/test test camera-studio.spec.ts camera-agent.spec.ts --reporter=line)
+```
+
 ## studio.7.11 验收
 
 DreamBird 从 `7a5b5dc44` 到 `9b07a7f55`。DreamLoom 从 `2bc05506` 到 `e2bf0903`。同一套测试的全量结果与后续定向复测分列，不合并计数。

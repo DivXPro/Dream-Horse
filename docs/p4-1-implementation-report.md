@@ -1,5 +1,15 @@
 # P4 单人 Studio 与 Agent 协作实现报告
 
+## studio.7.12 实现
+
+上轮复查定位到五组 SDK 已有但 Agent 缺少的操作，以及打包和拆包形成的历史边界。DreamBird 6698007b5 将转换纳入现有对象和原生序列快照，恢复前检查其他作者的改动。DreamLoom 5e5dea4 同步归档和锁文件。
+
+新增操作沿用 editStage，按观察修订预检、申请短期委托和租约、提交、核对操作回显和递增修订。目录分页返回元数据。后台 Chromium 对目录中的协作修订执行会话转换，保留用于恢复的存储版本号。协议 3 不接受新增写操作。快照按源时间读取、目标时间写入。运行时只接收目录中的扩展及标量参数。
+
+服务端按剧目和场景读取活动版本。retry 查询持久化状态，cache 查询权威缓存，backup 查询前一存储版本，history 查询指定存储版本或前一版本。恢复计划按租约固定，单请求最多预取四个版本。权限、引用、完整性和恢复结果仍由权威检查。没有可用副本时返回失败。删除与清场要求精确确认目标、修订和单操作委托，提交省略 edits 时由 SDK 复用已核验的租约内容。确认字段属于调用参数，未增加独立人工审批界面。
+
+部署前备份版本库与对象存储，冻结安装并构建 Script Core、服务端、Web、桌面端和独立 Agent，配套更新。无数据库迁移。回滚时停止新写入，等待委托结束，将宿主和 SDK 一起退回本轮之前的 54f43a2c 与 9b07a7f55，重新冻结安装和构建。保留版本库，旧 SDK 不支持撤销新增的轨道转换历史。
+
 ## studio.7.11 增量
 
 本轮基线为 DreamLoom `2bc05506` 和 DreamBird `7a5b5dc44`。下文 studio.7.9 及更早的报告保留对应版本的结果。
@@ -22,7 +32,7 @@
 
 本轮优先交付一名用户与受委托 Agent 在同一场景交替编辑、撤销重做、保存和恢复的工作流。保留多人加入、租约、修订、独立身份和角色校验。下文表格以旧协议 3 单人模式作兼容对照，新建单人 Studio 使用协议 4。
 
-两个仓库的基线分别为 DreamLoom `c0c9128a`、DreamBird `284347f5`。DreamBird 的修改已重新构建并打包为 `vendor/dreamerbird/dreamerbird-workbench-2.10.0-rc.1-studio.7.11.tgz`，同时更新 `pnpm-lock.yaml` 完整性；宿主不再使用 `pnpm.patchedDependencies` 修改 Workbench 包内容。
+两个仓库的基线分别为 DreamLoom `c0c9128a`、DreamBird `284347f5`。DreamBird 的修改已重新构建并打包为 `vendor/dreamerbird/dreamerbird-workbench-2.10.0-rc.1-studio.7.12.tgz`，同时更新 `pnpm-lock.yaml` 完整性；宿主不再使用 `pnpm.patchedDependencies` 修改 Workbench 包内容。
 
 ## studio.7.6 增量
 
@@ -219,7 +229,7 @@ Agent / Pipe ─┘             │
 
 ## 兼容性、部署与回滚
 
-- SDK 制品：`vendor/dreamerbird/dreamerbird-workbench-2.10.0-rc.1-studio.7.11.tgz` 大小 45,410,948 字节，SHA-256 `fb0feaa67057f6dfd7675f26a26582a6e86c6b1952b2d3f365d4f50c22e333c7`，SHA-512 base64 `74yuFpX/cIAD45xoazaJFYU25rKRhul2dV+ddqOHHKhoFh2xNeFfEJGdO8hM8tShxK5vHRRm9UNJoU8yQ5f5PA==`。包内 `dist/collaboration.mjs` SHA-256 `4871708337d48411a484bc68f6076ba36cf02705271f275c874758bd58ac48f2`，`dist/scene/modeling/kernel.wasm` SHA-256 `fc022e10fd895f3308e63cdd8e1bb61162e626d56b36d82e4c756764f8b2bd11`，`dist/scene/modeling/modeling.worker.js` SHA-256 `d67e4e0fdb1c89b349b186ae73ab3ac6ba8e0c55c44340231331e03591e7960e`；`pnpm-lock.yaml` 使用同一 SHA-512 完整性值。隔离目录离线安装需显式声明匹配的 peer 依赖版本（`react 19.2.8`、`react-dom 19.2.8`、`three 0.187.0`、`@react-three/fiber 9.8.2`、`@types/react 19.2.18`、`@types/react-dom 19.2.4`）并使用已填充的 pnpm store，空 store 需先联网填充一次依赖；本轮在该条件下安装成功且安装后文件哈希与归档一致。
+- SDK 制品：`vendor/dreamerbird/dreamerbird-workbench-2.10.0-rc.1-studio.7.12.tgz` 大小 45,747,858 字节，SHA-256 `67ac3587e19fb9c81ea99c30f0c0bd759aaafd2ba13dd189fef23dc97757431e`，SHA-512 base64 `ckVRh9ve8Qj7iH3XIX6xHcvO1xLcwmYL6GPrufNCQftHi+H2SDV8FW06H3HJh8ZxNEKAq5K6FTfglb54uVN02A==`。包内 `dist/collaboration.mjs` SHA-256 `c88410a7d402d2e788d432c647e2dbef511dadee2dc38d154b8ea16a063d37dc`，`dist/scene/modeling/kernel.wasm` SHA-256 `fc022e10fd895f3308e63cdd8e1bb61162e626d56b36d82e4c756764f8b2bd11`，`dist/scene/modeling/modeling.worker.js` SHA-256 `d67e4e0fdb1c89b349b186ae73ab3ac6ba8e0c55c44340231331e03591e7960e`；`pnpm-lock.yaml` 使用同一 SHA-512 完整性值。隔离目录离线安装需显式声明匹配的 peer 依赖版本（`react 19.2.8`、`react-dom 19.2.8`、`three 0.187.0`、`@react-three/fiber 9.8.2`、`@types/react 19.2.18`、`@types/react-dom 19.2.4`）并使用已填充的 pnpm store，空 store 需先联网填充一次依赖；本轮在该条件下安装成功且安装后文件哈希与归档一致。
 - 协议兼容：协议 3 场景保持旧版快照与协作开关路由，已通过 `stage-sharing.mts` 回归；协议 4 场景启用权威服务端、租约与修订号，已通过 `stage-protocol4.mts`、`p41-consistency.mts` 与 `p41-capabilities.mts`。激活后旧 PATCH、PUT、moves、协作切换均被拒绝，素材库中引用协议 4 场景的条目禁止 PUT 覆盖并返回 409 `ASSET_IN_USE`，封面写入带 `canWrite` 角色条件，旧版补丁文件不再由 pnpm 应用。
 - 数据库迁移：协议 3 使用 `0056_stage_collaboration`，协议 4 使用 `0057_stage_authority`、`0058_stage_authority_archive`、`0059_stage_archived_versions`，全部为增量迁移；已应用迁移文件不改写。
 - WASM 与 Worker：协议 4 需要 ABI 25 的 `kernel.wasm` 与 Worker 协议 26 配套。服务端优先读取 `DREAMLOOM_STAGE_KERNEL_PATH`，未设置时解析 `@dreamerbird/workbench/collaboration/kernel.wasm`；桌面端使用 `server-resources/stage-kernel.wasm`。部署时同步替换 Web 构建产物 `apps/web/dist/assets/kernel-*.wasm`、服务端依赖和桌面资源，避免混用旧 ABI。

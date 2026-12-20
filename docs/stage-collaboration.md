@@ -1,5 +1,11 @@
 # 摄影棚单人 Studio、Agent 与多人协作
 
+## Agent 资产与运行时操作
+
+协议 4 的 listResources 支持 sceneAssets 和 runtimeExtensions。每页最多 8 项，使用 nextOffset 翻页。directory.revision 用作 editStage.expectedRevision。资产目录还返回 directory.storedRevision，供后续 repairAsset 的 history 操作选取历史版本。骨骼映射从源骨骼 ID 指向目标骨骼 ID，空字符串表示跳过。运行时目录列出扩展版本、参数范围、实例状态和采样数。
+
+只有用户明确要求时才调用 deleteSceneAsset 或 clearScene。前者要求 confirmAssetId 与 assetId 相同且 confirm 为 delete-unused-asset。后者要求 confirmSceneId 与当前 sceneId 相同且 confirm 为 clear-scene-and-history。两者各自使用单命令委托。服务端在签发、预检、获取租约及提交时约束目标，禁止借同一委托改动其他资产。清场不会删除项目库。
+
 ## 新建、复制与导入
 
 Web 和桌面 Studio、Camera Agent 新建剧目场景时都发送 `protocol: 4`。服务端在同一数据库事务中写入场景、权威状态和初始版本。单个用户进入后即可委托 Agent 编辑。增加其他成员时沿用同一协议、成员校验、资源租约和冲突处理。复制场景时客户端传 `inheritProtocol: true`，协议 4 副本获得独立的修订号、历史和会话。旧调用方省略这些字段时保留旧行为。
@@ -27,7 +33,7 @@ Web 和桌面 Studio、Camera Agent 新建剧目场景时都发送 `protocol: 4`
 
 ## 手势与历史
 
-`p41-gestures.mts` 默认执行全部用例，也可在命令后追加一个或多个组名 `pose rigs ik complex touch path timeline motion layers recipes timing material outline timing material outline`。全身 IK 同时拖动多个末端时，最后一个触点释放后才提交。取消或失焦会还原整次拖动。各组创建独立的场景。播放头、框选和拖动预览留在本地。修改已有姿势时，先按原时间及毫秒显示值匹配原键，再对新位置吸附。已有姿势轨可在指定时间执行 FK、局部及全身 IK。骨骼烘焙片段驱动姿势期间，先撤销烘焙或移除该片段再改下层姿势键。仅烘焙对象变换时仍可编辑姿势。独立 Agent 的对话开始流式响应后，切换页面不会停止该轮，主动停止仍会中断执行。
+`p41-gestures.mts` 默认执行全部用例，也可在命令后追加一个或多个组名 `pose rigs ik complex touch path timeline motion layers recipes timing material outline assets snapshots`。全身 IK 同时拖动多个末端时，最后一个触点释放后才提交。取消或失焦会还原整次拖动。各组创建独立的场景。播放头、框选和拖动预览留在本地。修改已有姿势时，先按原时间及毫秒显示值匹配原键，再对新位置吸附。已有姿势轨可在指定时间执行 FK、局部及全身 IK。骨骼烘焙片段驱动姿势期间，先撤销烘焙或移除该片段再改下层姿势键。仅烘焙对象变换时仍可编辑姿势。独立 Agent 的对话开始流式响应后，切换页面不会停止该轮，主动停止仍会中断执行。
 
 `match_motion`、`bake_motion`、`refine_action` 可分别预检。独占烘焙仍要求完整场景授权，拒绝基于烘焙前修订的写入。仅单独提交且有可逆快照的烘焙可以连续撤销至前一项编辑，历史冲突检查仍生效。编辑和分片合并后共用一个回执。远程申请租约和提交默认各等待 30 秒，读取和分片默认 10 秒。确认丢失时按原请求 ID 核对回执。
 
