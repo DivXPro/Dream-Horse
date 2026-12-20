@@ -331,7 +331,8 @@ describe('createServerRuntime:数据目录与存储', () => {
           names.push(name)
         }
         const input = name === 'duplicate_camera_studio_scene' ? { sourceSceneId: source.id, name: 'Rainy dock' }
-          : name === 'open_camera_studio_scene' || name === 'inspect_camera_studio' ? { sceneId: copyId }
+          : name === 'open_camera_studio_scene' ? { sceneId: copyId, showInUI: true }
+          : name === 'inspect_camera_studio' ? { sceneId: copyId }
           : name === 'edit_camera_studio_stage' ? { sceneId: copyId, expectedRevision: 1, operation } : {}
         return { stream: simulateReadableStream({ chunks: [
           ...(name ? [{ type: 'tool-call', toolCallId: name, toolName: name, input: JSON.stringify(input) } as const] : []),
@@ -378,7 +379,7 @@ describe('createServerRuntime:数据目录与存储', () => {
       await vi.waitFor(() => expect(editorId).toBeTruthy())
       const chat = await rt.app.inject({
         method: 'POST', url: `${base}/agent/chat`, headers: { ...origin, [editorHeader]: editorId },
-        payload: { sessionId: session.id, messages: [{ id: 'copy-web', role: 'user', parts: [{ type: 'text', text: 'Copy Dock and edit the copy' }] }] },
+        payload: { sessionId: session.id, messages: [{ id: 'copy-web', role: 'user', parts: [{ type: 'text', text: 'Copy Dock, open the copy on screen and edit it' }] }] },
       })
       await Promise.all(pending)
       expect(names).toHaveLength(5)

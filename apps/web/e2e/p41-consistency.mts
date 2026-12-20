@@ -333,7 +333,7 @@ try {
   expect((await panel('Twin')).inputHash).toBe(original.inputHash)
   const waitForHistory = async (version: number) => {
     for (const page of pages) {
-      await expect(page.getByTestId('stage-share-p4-status')).toContainText(`v${version} ·`, { timeout: 30_000 })
+      await expect(page.getByTestId('stage-share-p4-status')).toContainText(`· v${version}`, { timeout: 30_000 })
     }
   }
   await bob.getByRole('button', { name: '撤销我的操作' }).click()

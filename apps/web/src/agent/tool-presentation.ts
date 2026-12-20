@@ -235,6 +235,7 @@ const TOOL_LABEL_KEYS: Record<string, string> = {
   rename_camera_studio_scene: 'agent.tool.cameraStudioRenameScene',
   delete_camera_studio_scene: 'agent.tool.cameraStudioDeleteScene',
   list_camera_studio_scenes: 'agent.tool.cameraStudioListScenes',
+  open_camera_studio_scene: 'agent.tool.cameraStudioSelectScene',
   open_camera_studio_for_roll: 'agent.tool.cameraStudioOpenForRoll',
   inspect_camera_studio_context: 'agent.tool.cameraStudioInspect',
   inspect_camera_studio_model: 'agent.tool.cameraStudioInspect',

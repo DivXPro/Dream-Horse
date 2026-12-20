@@ -201,7 +201,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
       if (!viewer) registerModelPicker((props) => (
         <DreamLoomModelPicker {...props} onImportFiles={(files) => importModels(files, () => {
           if (!active || !opened || closeInFlight) throw new CameraAgentError('EDITOR_UNAVAILABLE')
-          if (takeover.locked()) throw new UiError('stage.editor.agentEditing')
+          if (takeover.locked()) throw new UiError(client ? 'stage.editor.share.agentCollaborating' : 'stage.editor.agentEditing')
         }, mounted?.connection())} />
       ))
       editor = await mounted.open()
@@ -341,6 +341,7 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
   }, [sceneId, dramaId, sceneUrl, libraryBaseUrl, ipc, i18n, openAttempt, returnHash, destination, onSaveExport, finishExport])
 
   const collaboration = ready && collab && <DesktopCollaboration {...collab} disabled={agentEditing || status !== 'saved'} />
+  const showAgentEditingNotice = agentEditing && !collab?.connection
   return (
     <main
       ref={frame}
@@ -350,10 +351,10 @@ export function DesktopStageEditor({ sceneId, dramaId, libraryBaseUrl, ipc, retu
       data-testid="stage-editor"
     >
       {shareSlot && !collab?.connection ? createPortal(collaboration, shareSlot) : collaboration}
-      {(exportStatus || hasSaveIssue || agentEditing) && (
+      {(exportStatus || hasSaveIssue || showAgentEditingNotice) && (
         <div className="stage-editor-status">
           {exportStatus}
-          {agentEditing && <span role="status">{t('stage.editor.agentEditing')}</span>}
+          {showAgentEditingNotice && <span role="status">{t('stage.editor.agentEditing')}</span>}
           {hasSaveIssue && (
             <>
               <span role="status" data-testid="stage-save-status" data-save-status={status}>{t(`stage.editor.saveStatus.${status}`)}</span>

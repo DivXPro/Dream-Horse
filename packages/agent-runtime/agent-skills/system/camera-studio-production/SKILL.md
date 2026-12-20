@@ -7,7 +7,9 @@ metadata:
 
 # 3D 摄影棚
 
-场景开启双人协作时，只允许有编辑权限的用户提交静态物体绝对位置。不要接管编辑器、关闭协作、改用旧保存接口或绕到后台执行。工具提示编辑器不可用时先核实场景状态，保留用户草稿，等待用户结束协作后重新读取场景版本。
+默认在后台编辑、检查和预览。指定目标时直接用 `sceneId` 调用 `inspect_camera_studio`。目标已打开时复用当前编辑器。只有用户明确要求打开或展示场景时，才在 `open_camera_studio_scene` 或 `open_camera_studio_for_roll` 中传 `showInUI: true`。后台操作失败时保留当前页面并说明原因。
+
+旧版场景开启仅支持位置同步的双人协作时，只允许有编辑权限的用户提交静态物体绝对位置。不要接管编辑器、关闭协作、改用旧保存接口或绕到后台执行。工具提示编辑器不可用时先核实场景状态，保留用户草稿，等待用户结束协作后重新读取场景版本。
 
 视觉检查优先一次调用 `preview_camera_studio_frames({sceneId, observe:"scene"})` 获取自动多视图拼图。建模时用 `observe:"object model:ID"` 隔离四视图，替换为实际完整模型 ID。默认每格 512×512。快速布景用 `quality:"draft"`，细节不清时对局部用 `quality:"high"`。仅 observe 支持 quality。最终构图使用真实 cameraId。
 
@@ -63,19 +65,19 @@ metadata:
 
 ## 新建空白 3D 场景
 
-用 `create_camera_studio_scene` 传入场景名称 `name`。需要继续搭建时，用回执中的 `sceneId` 调用 `open_camera_studio_scene`，再用 `inspect_camera_studio` 读取初始版本。如果打开失败，沿用已创建的场景 ID 重试打开，避免重复创建。
+用 `create_camera_studio_scene` 传入场景名称 `name`。需要继续搭建时，用回执中的 `sceneId` 调用 `inspect_camera_studio` 读取初始版本。如果加载失败，沿用已创建的场景 ID 重试，避免重复创建。
 
 ## 从基础场景搭建剧情画面
 
 1. 在 Web 或桌面端，可从当前剧目工作区直接开始。用 `list_camera_studio_scenes` 按名称查找指定的基础场景。按名称无法唯一确定时，请用户指明是哪一个基础场景。
 2. 用 `duplicate_camera_studio_scene` 传入基础场景的 `sourceSceneId` 和副本的 `name`。优先用用户给出的名称，否则取能识别剧情或画面的简短名称。副本继承已保存的布景、机位和时间轴，复用素材。
-3. 用回执里的副本 `sceneId` 调用 `open_camera_studio_scene`，等副本的编辑器就绪。如果复制成功但打开失败，沿用同一个副本 ID 重试打开。桌面端需要挂接制片胶片时，使用下一节的胶片流程，并传入副本 ID。
-4. 在同一轮对话中，对已打开的副本调用 `inspect_camera_studio`，用副本的 `sceneId`、对象 ID 和 `revision` 继续搭建。道具摆放、走位、动作和机位的变化都落在副本中。
+3. 用回执里的副本 `sceneId` 调用 `inspect_camera_studio`。如果复制成功但加载失败，沿用同一个副本 ID 重试。桌面端需要挂接制片胶片时，使用下一节的胶片流程，并传入副本 ID。
+4. 在同一轮对话中，用副本的 `sceneId`、对象 ID 和 `revision` 继续搭建。道具摆放、走位、动作和机位的变化都落在副本中。
 
 ## 已有场景与制片胶片
 
 1. 确认目标胶片。用户说「当前胶片」时使用聊天上下文中的 `rollId`。按场次查找胶片时调用 `get_production_rolls_by_scene`，这里的 `sceneId` 是剧本场次 ID。多个候选都符合时，向用户确认。
-2. 调用 `list_camera_studio_scenes`，从当前剧目的名单确认已有摄影棚。用返回的 **3D 场景 ID** 和目标 `rollId` 调用 `open_camera_studio_for_roll`。收到打开回执后再操作编辑器。用相同的场景和胶片重试时会复用现有挂接。
+2. 调用 `list_camera_studio_scenes`，从当前剧目的名单确认已有摄影棚。用返回的 **3D 场景 ID** 和目标 `rollId` 调用 `open_camera_studio_for_roll`。收到挂接回执后再操作编辑器。用相同的场景和胶片重试时会复用现有挂接。
 3. 从场景查看结果确认机位 ID。用 `add_camera_studio_camera` 新建机位，或用 `update_camera_studio_camera` 调整已有机位并传入 `expectedRevision`。位置使用世界坐标，旋转使用 XYZ 欧拉角，单位为弧度。用 `activate_camera_studio_camera` 选择 Agent 预览和导出使用的机位。仅调整当前场景机位时可从这一步开始。
-4. 回存胶片时调用 `export_camera_studio_still` 或 `export_camera_studio_video`，显式传入打开回执中的 `sceneId` 和 `rollId`，可同时指定 `cameraId`。
+4. 回存胶片时调用 `export_camera_studio_still` 或 `export_camera_studio_video`，显式传入挂接回执中的 `sceneId` 和 `rollId`，可同时指定 `cameraId`。
 5. 看到 `status: saved` 和 `production.rollId`、`production.nodeId` 后才能报告已添加到胶片。看到 `PRODUCTION_DESTINATION_UNAVAILABLE` 时重新确认场景和胶片的关系。

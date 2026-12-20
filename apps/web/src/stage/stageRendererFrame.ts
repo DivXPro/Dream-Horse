@@ -1,5 +1,6 @@
 import type { WorkbenchApi, WorkbenchHandle } from '@dreamerbird/workbench'
 import { CameraAgentError, type CameraAgentCommand } from '@dreamloom/script-core'
+import type { openBrowserStageEditor } from './browserStageEditorFrame.js'
 import { adjustCharacterPose } from './cameraStagePose.js'
 import { listCameraStageResources } from './cameraStageAgent.js'
 import { waitForCameraModels } from './cameraAgent.js'
@@ -21,6 +22,7 @@ type PoseRequest = Extract<CameraAgentCommand, { type: 'listResources' }> |
   Extract<Extract<CameraAgentCommand, { type: 'editStage' }>['operation'], { type: 'adjustPose' }>
 
 export type StageRenderer = {
+  openBackgroundStage: typeof openBrowserStageEditor
   pose(command: PoseRequest, signal: AbortSignal): Promise<Awaited<ReturnType<typeof listCameraStageResources>> | { value: string }>
   initialize(config: StageRendererConfig, snapshot: unknown): Promise<void>
   applySceneState(snapshot: unknown): Promise<void>
@@ -46,6 +48,10 @@ export function installStageRenderer() {
   }
 
   window.dreamloomStageRenderer = {
+    async openBackgroundStage(dramaId, sceneId, signal) {
+      const { openBrowserStageEditor } = await import('./browserStageEditorFrame.js')
+      return openBrowserStageEditor(dramaId, sceneId, signal)
+    },
     async initialize({ projectId, dramaId, libraryBaseUrl, captureOnly }, snapshot) {
       editor = await mountStageStudio(container, {
         project: projectId,

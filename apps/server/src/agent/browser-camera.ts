@@ -9,6 +9,7 @@ import { z } from 'zod'
 import { requireTenant } from '../tenancy.js'
 
 type PendingCommand = {
+  background: boolean
   command: CameraAgentCommand
   sceneId: string
   finish(outcome: CameraAgentResult | CameraAgentError): void
@@ -83,7 +84,7 @@ export function createBrowserCamera() {
         function available(turnId?: string) {
           return editors.get(editorId) === editor && socket.readyState === socket.OPEN && (!takeover || takeover.id === turnId)
         }
-        function execute(command: CameraAgentCommand, sceneId: string, signal?: AbortSignal, turnId?: string): Promise<CameraAgentResult> {
+        function execute(command: CameraAgentCommand, sceneId: string, background: boolean, signal: AbortSignal | undefined, turnId: string | undefined): Promise<CameraAgentResult> {
           if (signal?.aborted) throw new CameraAgentError('ABORTED')
           const id = ++sequence
           return new Promise((resolve, reject) => {
@@ -100,7 +101,7 @@ export function createBrowserCamera() {
             }
             const abort = () => cancel()
             const timer = setTimeout(() => cancel('EDITOR_UNAVAILABLE'), cameraCommandTimeoutMs(command))
-            pending.set(id, { command, sceneId, finish })
+            pending.set(id, { command, sceneId, background, finish })
             signal?.addEventListener('abort', abort, { once: true })
             socket.send(JSON.stringify({ type: 'command', request: { id, dramaId, sceneId, turnId, command } }), (error?: Error) => {
               if (error) finish(new CameraAgentError('EDITOR_UNAVAILABLE'))
@@ -110,35 +111,47 @@ export function createBrowserCamera() {
         function bind(lifetime?: AbortSignal): CameraAgentExecutor {
           const id = lifetime ? randomUUID() : undefined
           let boundSceneId = editor.sceneId
+          let background = false
+          let queue = Promise.resolve()
           const release = () => {
             if (takeover?.id !== id) return
             takeover = undefined
             lifetime?.removeEventListener('abort', release)
             if (socket.readyState === socket.OPEN) socket.send(JSON.stringify({ type: 'turnEnded', turnId: id }))
           }
-          return async (command, signal) => {
+          const run: CameraAgentExecutor = async (command, signal) => {
             const abort = signal && lifetime ? AbortSignal.any([signal, lifetime]) : signal ?? lifetime
             if (abort?.aborted) throw new CameraAgentError('ABORTED')
             if (!available(id) || !supportsEditorCommand(command)) throw new CameraAgentError('EDITOR_UNAVAILABLE')
-            const target = command.type === 'openStage' ? command.sceneId : boundSceneId
+            const target = command.sceneId ?? boundSceneId
             if (!target) throw new CameraAgentError('SCENE_NOT_OPEN')
-            if (command.sceneId !== undefined && command.sceneId !== target) throw new CameraAgentError('SCENE_MISMATCH')
             const scene = await readScene(dramaId, target)
             if (!scene) throw new CameraAgentError('SCENE_NOT_FOUND')
             if (scene.collaboration && scene.legacy) throw new CameraAgentError('EDITOR_UNAVAILABLE')
             if (abort?.aborted) throw new CameraAgentError('ABORTED')
-            if (!available(id) || [...pending.values()].some(({ command }) => command.type === 'openStage') ||
-                (command.type === 'openStage' && pending.size > 0)) throw new CameraAgentError('EDITOR_UNAVAILABLE')
-            if (editor.sceneId !== boundSceneId && (command.type !== 'openStage' || editor.sceneId !== command.sceneId)) {
-              throw new CameraAgentError('SCENE_MISMATCH')
+            if (!available(id)) throw new CameraAgentError('EDITOR_UNAVAILABLE')
+            if (!command.sceneId && !background && editor.sceneId !== target) throw new CameraAgentError('SCENE_MISMATCH')
+            const select = background || target !== boundSceneId || editor.sceneId !== target
+            if (!id && (select || (command.type === 'openStage' && command.background))) {
+              throw new CameraAgentError('EDITOR_UNAVAILABLE')
             }
             if (id && !takeover) {
               takeover = { id, release }
               lifetime?.addEventListener('abort', release, { once: true })
             }
-            const result = await execute(command, target, abort, id)
-            if (result.type === 'openStage') boundSceneId = result.sceneId
-            return result
+            if (command.type === 'openStage' || select) {
+              const open = command.type === 'openStage' ? command : { type: 'openStage' as const, sceneId: target, background: true }
+              const result = await execute(open, target, !!open.background, abort, id)
+              boundSceneId = target
+              background = !!open.background && editor.sceneId !== target
+              if (command.type === 'openStage') return result
+            }
+            return execute(command, target, background, abort, id)
+          }
+          return (command, signal) => {
+            const next = queue.then(() => run(command, signal))
+            queue = next.then(() => {}, () => {})
+            return next
           }
         }
         const editor: Editor = { dramaId, userId, sceneId: null, origin: sameOrigin(request)!, sceneAnnouncement: 0, bind, pending }
@@ -184,7 +197,10 @@ export function createBrowserCamera() {
           if (parsed.type !== pending.command.type || parsed.sceneId !== pending.sceneId) {
             throw new CameraAgentError('COMMAND_FAILED')
           }
-          if (editor.sceneId !== pending.sceneId) return reply.code(409).send()
+          if (parsed.type === 'openStage' && !!parsed.background !== pending.background) {
+            throw new CameraAgentError('COMMAND_FAILED')
+          }
+          if (!pending.background && editor.sceneId !== pending.sceneId) return reply.code(409).send()
           pending.finish(parsed)
         } catch (cause) {
           pending.finish(cause instanceof CameraAgentError ? cause : new CameraAgentError('COMMAND_FAILED'))

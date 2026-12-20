@@ -9,8 +9,16 @@ import {
 import { FullbodySolver } from '@dreamerbird/threeik/fullbody'
 import { runCameraAgentCommand } from './cameraAgent.js'
 import { parseCameraAgentCommand, type CameraAgentCommand } from '@dreamloom/script-core'
+import {
+  currentAgentCollaborationActivity,
+  resetAgentCollaborationActivityBus,
+  type AgentCollaborationActivity,
+} from './agentCollaborationActivity.js'
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  resetAgentCollaborationActivityBus()
+  vi.unstubAllGlobals()
+})
 
 const adjustedPose = JSON.stringify({ kind: 'custom', bones: {
   mixamorigHead: { position: [0, 0, 0], rotation: [0, 0, 0.8, 0.6] },
@@ -40,9 +48,18 @@ async function setup(
     return authority.handle(user, request)
   } } })
   expect(await client.join()).toMatchObject({ ok: true })
-  const fault = { dropCommitResponse: false, invalidateGrant: false }
+  const fault = {
+    dropCommitResponse: false,
+    invalidateGrant: false,
+    onProtocolRequest: undefined as ((request: {
+      kind: string
+      activity: AgentCollaborationActivity
+      leaseTargets: readonly string[]
+    }) => void) | undefined,
+  }
   const actors = new Map<string, SharedActor>()
   const grants: SharedActor['delegation'][] = []
+  let leaseTargets: readonly string[] = []
   const request = vi.fn(async (url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body))
     if (url === '/stage/delegations') {
@@ -55,8 +72,19 @@ async function setup(
     }
     const actor = actors.get(new Headers(init.headers).get('X-Scene-Client')!)
     if (!actor || url !== '/stage/protocol' || body.protocol !== 4) return new Response(null, { status: 403 })
-    if (body.request.kind === 'leave') actors.delete(actor.session)
+    if (init.signal?.aborted) throw new DOMException('The operation was aborted', 'AbortError')
+    const kind = body.request.kind as string
+    fault.onProtocolRequest?.({
+      kind,
+      activity: currentAgentCollaborationActivity(scene),
+      leaseTargets,
+    })
     const result = authority.handle(actor, body.request)
+    if (kind === 'leave') actors.delete(actor.session)
+    if (result.ok) {
+      if (kind === 'commit' || kind === 'release' || kind === 'leave') leaseTargets = []
+      else if (result.lease) leaseTargets = result.lease.targets
+    }
     if (body.request.kind === 'commit' && fault.dropCommitResponse) {
       fault.dropCommitResponse = false
       throw new Error('response lost')
@@ -66,9 +94,9 @@ async function setup(
   vi.stubGlobal('fetch', request)
   const editor = { api: {}, sceneProps: {}, flushState: vi.fn() }
   const address = { sceneId: scene, dramaId: 'drama' }
-  const execute = (command: CameraAgentCommand, turnId = 'turn') => runCameraAgentCommand(editor as never, {
+  const execute = (command: CameraAgentCommand, turnId = 'turn', signal = new AbortController().signal) => runCameraAgentCommand(editor as never, {
     ...address, name: 'Stage', shared: { client, sceneUrl: '/stage' },
-  }, { ...address, id: 1, turnId, command }, vi.fn(), new AbortController().signal, { timeSeconds: 0 })
+  }, { ...address, id: 1, turnId, command }, vi.fn(), signal, { timeSeconds: 0 })
   let historySerial = 0
   async function history(kind: 'undo' | 'redo') {
     const previous = grants.at(-1)
@@ -146,6 +174,71 @@ test('viewer and missing turn cannot request a delegation', async () => {
   } finally { await client.close() }
 })
 
+test('publishes editing targets, real lease locks and clears Agent activity after commit', async () => {
+  const { execute, client, authority, fault } = await setup()
+  const events: Array<{
+    kind: string
+    activity: AgentCollaborationActivity
+    leaseTargets: readonly string[]
+  }> = []
+  fault.onProtocolRequest = (event) => events.push(event)
+  try {
+    await execute({ type: 'editStage', sceneId: 'stage', expectedRevision: 0, operation: {
+      type: 'executePipe', script: 'box = primitive("box", name="Block")',
+    } })
+    expect(currentAgentCollaborationActivity('stage')).toEqual({ editing: false, targets: [], locked: [] })
+    events.length = 0
+
+    await execute({
+      type: 'validatePipe', sceneId: 'stage', script: 'box = object("model:Block")\nbox | position(2, 0, 0)',
+    })
+    expect(events).toEqual([])
+    expect(currentAgentCollaborationActivity('stage')).toEqual({ editing: false, targets: [], locked: [] })
+
+    await execute({ type: 'editStage', sceneId: 'stage', expectedRevision: 1, operation: {
+      type: 'transformModel', objectId: 'model:Block', transform: { position: { x: 2, y: 0, z: 0 } },
+    } })
+    expect(currentAgentCollaborationActivity('stage')).toEqual({ editing: false, targets: [], locked: [] })
+
+    const acquire = events.find((event) => event.kind === 'acquire')
+    expect(acquire?.leaseTargets).toEqual([])
+    const targetUid = acquire?.activity.targets[0]
+    expect(targetUid).toBeTruthy()
+    expect(readScene(authority.record().state).items.get(targetUid!)?.key).toBe('Block')
+    expect(acquire?.activity).toEqual({ editing: true, targets: [targetUid], locked: [] })
+
+    const commit = events.find((event) => event.kind === 'commit')
+    expect(commit?.leaseTargets).toEqual([targetUid])
+    expect(commit?.activity).toEqual({
+      editing: true,
+      targets: [targetUid],
+      locked: [targetUid],
+    })
+    expect(commit?.activity.locked).toEqual(commit?.leaseTargets)
+
+    expect(events.at(-1)?.kind).toBe('leave')
+    expect(events.at(-1)?.activity).toEqual({ editing: false, targets: [], locked: [] })
+  } finally {
+    await client.close()
+  }
+})
+
+test('clears Agent activity when an edit is aborted after acquiring a lease', async () => {
+  const { execute, client, actors, fault } = await setup()
+  const controller = new AbortController()
+  fault.onProtocolRequest = ({ kind }) => {
+    if (kind === 'acquire') queueMicrotask(() => controller.abort())
+  }
+  try {
+    await expect(execute({ type: 'createCamera', sceneId: 'stage' }, 'turn', controller.signal))
+      .rejects.toMatchObject({ code: 'ABORTED' })
+    expect(currentAgentCollaborationActivity('stage')).toEqual({ editing: false, targets: [], locked: [] })
+    expect(actors.size).toBe(0)
+  } finally {
+    await client.close()
+  }
+})
+
 test('submits a Pipe solid and a wall using a real host WASM kernel', async () => {
   configureSharedModeling(new WebAssembly.Instance(new WebAssembly.Module(
     readFileSync(createRequire(import.meta.url).resolve('@dreamerbird/workbench/collaboration/kernel.wasm')),
@@ -211,10 +304,12 @@ test('recovers a lost Agent receipt without duplicating a write and closes a sta
     fault.dropCommitResponse = true
     await expect(execute({ type: 'createCamera', sceneId: 'stage' })).resolves.toMatchObject({ revision: 1 })
     expect(authority.record().audit).toHaveLength(1)
+    expect(currentAgentCollaborationActivity('stage')).toEqual({ editing: false, targets: [], locked: [] })
     fault.invalidateGrant = true
     await expect(execute({ type: 'createCamera', sceneId: 'stage' })).rejects.toMatchObject({ code: 'REVISION_CONFLICT' })
     expect(authority.record().audit).toHaveLength(1)
     expect(actors.size).toBe(0)
+    expect(currentAgentCollaborationActivity('stage')).toEqual({ editing: false, targets: [], locked: [] })
   } finally { await client.close() }
 })
 

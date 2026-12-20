@@ -27,6 +27,7 @@ import { editStageResource } from './cameraStageResources.js'
 import { pipeActionCommands, refineActionPlan, sharedActionCommands } from './sharedAgentActions.js'
 import type { WorkbenchApi } from '@dreamerbird/workbench'
 import { pipeError } from './pipeError.js'
+import { beginAgentCollaborationActivity, endAgentCollaborationActivity, setAgentCollaborationLease } from './agentCollaborationActivity.js'
 
 export type SharedCameraScene = { client: SharedClient; sceneUrl: string }
 type Edit = Extract<CameraAgentCommand, { type: 'editStage' }>
@@ -132,7 +133,8 @@ async function submitReceipt(
   shared: SharedCameraScene, commands: EditCommand[], base: number, signal: AbortSignal, validateOnly = false, confirmedSceneId?: string,
 ) {
   const { client, sceneUrl } = shared
-  const { incarnation } = sharedCameraSnapshot(shared, base)
+  const observed = sharedCameraSnapshot(shared, base)
+  const { incarnation } = observed
   assertCameraAgentActive(signal)
   if (!client.view().status?.canEdit || !commands.length || commands.length > maxTransactionEdits) return unavailable()
   const edits = commands.map(command => bindEdit(command.uid, command))
@@ -159,7 +161,13 @@ async function submitReceipt(
       return transport.send(request, abort ? AbortSignal.any([signal, abort]) : signal)
     },
   } })
+  const token = grant.sessionId
+  let stopLease = () => {}
+  beginAgentCollaborationActivity(observed.scene, token, commands.map(command => command.uid))
   try {
+    stopLease = delegated.client.subscribe(() => {
+      setAgentCollaborationLease(observed.scene, token, delegated.client.view().lease?.targets ?? [])
+    })
     if (grant.incarnation !== incarnation || grant.revision !== base) conflict()
     assertCameraAgentActive(signal)
     checked(await delegated.join())
@@ -176,6 +184,8 @@ async function submitReceipt(
     await client.refresh()
     return receipt
   } finally {
+    stopLease()
+    endAgentCollaborationActivity(token)
     // Leave invalidates the binding server-side. Explicitly revoke if leave failed.
     const left = await delegated.close().catch(() => undefined)
     if (!left?.ok) await fetch(sceneUrl + '/delegations/' + encodeURIComponent(grant.sessionId), {

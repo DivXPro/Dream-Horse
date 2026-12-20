@@ -47,12 +47,17 @@ function sceneSnapshot(scene: StoredScene): CameraSceneSnapshot {
     ...(scene.coverVersion && { coverVersion: scene.coverVersion, coverLocked: !!scene.coverLocked }),
   }
 }
+
+function isSceneReadOnly(scene: StoredScene) {
+  return scene.canEdit === false || (scene.collaboration && scene.protocol !== 4)
+}
 type SceneCommit = { id: string; snapshot: string }
 type Session = {
   address: SceneAddress
   scene: StoredScene
   writes: Promise<void>
   boundTurns: number
+  keepBackgroundWarm?: boolean
   background?: BackgroundEditor
   takeover?: { id: string; view: CameraAgentViewState; release(): void }
   pending?: SceneCommit
@@ -73,6 +78,7 @@ type PendingAgentCommand = {
   target: WebContents
   settled: Promise<void>
   startedHostOperation: boolean
+  destination?: CameraProductionDestination
   saveProductionExport?: SaveCameraProductionExport
   controller: AbortController
   receipt?: CameraExportReceipt
@@ -96,6 +102,9 @@ const backgroundCloseRetryMs = 5_000
 const backgroundCloseAttempts = 3
 
 class CameraCommandTimeout extends Error {}
+class SceneRequestError extends Error {
+  constructor(readonly status: number, message: string) { super(`[${status}] ${message}`) }
+}
 
 type PendingStageOpen = {
   dramaId: string
@@ -136,9 +145,22 @@ async function sceneRequest(runtime: DesktopRuntime, address: SceneAddress, init
   if (!response.ok) {
     const body = await response.json().catch(() => null) as { error?: { message?: string } } | null
     const message = body?.error?.message ?? 'Camera Studio scene request failed'
-    throw new Error(`[${response.status}] ${message}`)
+    throw new SceneRequestError(response.status, message)
   }
   return response
+}
+
+async function loadStoredScene(runtime: DesktopRuntime, address: SceneAddress, signal?: AbortSignal): Promise<StoredScene> {
+  const response = await sceneRequest(runtime, address, signal ? { signal } : undefined)
+  const { scene, protocol, canEdit, collaboration } = await response.json() as {
+    scene: StoredScene; protocol?: 3 | 4; canEdit?: boolean; collaboration?: boolean
+  }
+  return {
+    ...scene,
+    ...(protocol !== undefined && { protocol }),
+    ...(canEdit !== undefined && { canEdit }),
+    ...(collaboration !== undefined && { collaboration }),
+  }
 }
 
 export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime, createBackgroundWindow: () => BrowserWindow) {
@@ -148,7 +170,7 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime, cre
   let closingVisible = false
   const scenes = new Map<string, Session>()
   const backgrounds = new Map<WebContents, BackgroundEditor>()
-  let transition: { session: Session | undefined; ready: Promise<void>; finish(): void } | undefined
+  let transition: { key: string; ready: Promise<void>; finish(): void } | undefined
   let loading = false
   let rendererGeneration = 0
   let requestId = 0
@@ -216,17 +238,19 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime, cre
     handles.push(channel)
   }
 
-  function beginTransition(session: Session | undefined, release = () => {}) {
+  function beginTransition(key: string, release = () => {}) {
     let resolve!: () => void
     const ready = new Promise<void>((done) => { resolve = done })
     const step = {
-      session,
+      key,
       ready,
       finish() {
         if (transition !== step) return
         transition = undefined
         release()
         resolve()
+        const session = scenes.get(key)
+        if (session) reclaimUnusedScene(session)
       },
     }
     transition = step
@@ -318,7 +342,7 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime, cre
 
   function reclaimUnusedScene(session: Session) {
     const key = sceneKey(session.address)
-    const unused = () => !disposing && transition?.session !== session &&
+    const unused = () => !disposing && transition?.key !== key &&
       session.boundTurns === 0 && scenes.get(key) === session &&
       ![...agentCommands.values()].some((command) => command.session === session)
     if (!unused()) return
@@ -351,11 +375,43 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime, cre
         }
       })
     }
-    if (editor.closeFailures > 0 || active === session) {
+    if (editor.closeFailures > 0 || active === session || session.keepBackgroundWarm) {
       editor.reclaimTimer = setTimeout(reclaim, editor.closeFailures ? backgroundCloseRetryMs : backgroundIdleMs)
     } else {
       reclaim()
     }
+  }
+
+  function registerScene(address: SceneAddress, scene: StoredScene) {
+    const session: Session = { address, scene, writes: Promise.resolve(), boundTurns: 0, revisionOffset: 0, minimumRevision: 0 }
+    scenes.set(sceneKey(address), session)
+    return session
+  }
+
+  async function readAgentScene(address: SceneAddress, generation: number, signal: AbortSignal | undefined) {
+    const deadline = AbortSignal.timeout(30_000)
+    const scene = await loadStoredScene(runtime, address, signal ? AbortSignal.any([signal, deadline]) : deadline).catch((error: unknown) => {
+      if (signal?.aborted) throw new CameraAgentError('ABORTED')
+      if (error instanceof SceneRequestError && error.status === 404) throw new CameraAgentError('SCENE_NOT_FOUND')
+      throw new CameraAgentError('EDITOR_UNAVAILABLE')
+    })
+    if (signal?.aborted) throw new CameraAgentError('ABORTED')
+    if (disposing || rendererGeneration !== generation) throw new CameraAgentError('EDITOR_UNAVAILABLE')
+    if (scene.id !== address.projectId.slice(6) || scene.dramaId !== address.dramaId) throw new CameraAgentError('SCENE_MISMATCH')
+    if (isSceneReadOnly(scene)) throw new CameraAgentError('EDITOR_UNAVAILABLE')
+    return scene
+  }
+
+  async function refreshAgentScene(session: Session, generation: number, turnId: string | undefined, signal: AbortSignal | undefined) {
+    const before = session.scene.revision
+    const scene = await readAgentScene(session.address, generation, signal)
+    if (session.takeover && session.takeover.id !== turnId) throw new CameraAgentError('EDITOR_UNAVAILABLE')
+    if (session.scene.revision !== before || session.pending || (session === active && visible)) return
+    if (session.background && (scene.protocol !== session.scene.protocol ||
+        (scene.revision !== before && JSON.stringify(scene.state) !== JSON.stringify(session.scene.state)))) {
+      await stopBackground(session)
+    }
+    if (session.scene.revision === before && !session.pending && !(session === active && visible)) session.scene = scene
   }
 
   handle(cameraChannels.loadScene, async (value) => {
@@ -363,7 +419,7 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime, cre
     if (loading || visible || disposing) throw new Error('Close the current Camera Studio scene first')
     const key = sceneKey(address)
     const session = scenes.get(key)
-    const step = beginTransition(session)
+    const step = beginTransition(key)
     loading = true
     const generation = rendererGeneration
     let loaded = false
@@ -373,20 +429,11 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime, cre
         await session.writes
         if (session.pending) await commitSnapshot(session, session.pending)
       }
-      const response = await sceneRequest(runtime, address)
-      const body = await response.json() as { scene: StoredScene; protocol?: 3 | 4; canEdit?: boolean; collaboration?: boolean }
-      const scene: StoredScene = {
-        ...body.scene,
-        ...(body.protocol !== undefined && { protocol: body.protocol }),
-        ...(body.canEdit !== undefined && { canEdit: body.canEdit }),
-        ...(body.collaboration !== undefined && { collaboration: body.collaboration }),
-      }
+      const scene = await loadStoredScene(runtime, address)
       if (generation !== rendererGeneration) throw new Error('Camera Studio renderer disconnected')
       const previous = active
-      active = session ?? { address, scene, writes: Promise.resolve(), boundTurns: 0, revisionOffset: 0, minimumRevision: 0 }
+      active = scenes.get(key) ?? registerScene(address, scene)
       active.scene = scene
-      scenes.set(key, active)
-      step.session = active
       visible = true
       loaded = true
       if (previous && previous !== active) {
@@ -396,10 +443,7 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime, cre
       return sceneSnapshot(scene)
     } finally {
       if (generation === rendererGeneration) loading = false
-      if (!loaded) {
-        step.finish()
-        if (session) reclaimUnusedScene(session)
-      }
+      if (!loaded) step.finish()
     }
   })
 
@@ -428,11 +472,14 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime, cre
   handle(cameraChannels.editorMounted, (input, role, target) => {
     const { projectId, revision } = parseCameraEditorMounted(input)
     const session = requireScene(projectId, target)
-    const previous = session.lastRevision
+    const previous = session.scene.protocol === 4 ? undefined : session.lastRevision
     if (previous) {
       const current = previous.value + (previous.storageRevision === session.scene.revision ? 0 : 1)
       session.revisionOffset = current - revision
       session.minimumRevision = current
+    } else {
+      session.revisionOffset = 0
+      session.minimumRevision = 0
     }
     if (role === 'background') session.background?.finish()
     else if (!closingVisible) {
@@ -514,6 +561,7 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime, cre
     const { projectId, state } = parseCameraSave(value)
     const session = requireScene(projectId, target)
     if (session.scene.protocol === 4) throw new Error('Protocol 4 scenes cannot be saved as snapshots')
+    if (isSceneReadOnly(session.scene)) throw new CameraAgentError('EDITOR_UNAVAILABLE')
     const snapshot = JSON.stringify(state)
     const commit = session.writes.then(async () => {
       if (session.pending) await commitSnapshot(session, session.pending)
@@ -574,7 +622,7 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime, cre
       throw new CameraAgentError('SCENE_MISMATCH')
     }
     command.startedHostOperation = true
-    const destination = command.session.destination
+    const destination = command.destination
     const { command: exportCommand } = command.request
     if ('rollId' in exportCommand && exportCommand.rollId) {
       if (!destination || destination.rollId !== exportCommand.rollId || !command.saveProductionExport) {
@@ -605,7 +653,7 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime, cre
     const session = requireScene(projectId)
     if (!closingVisible) {
       closingVisible = true
-      beginTransition(session, keepAgentRendering())
+      beginTransition(sceneKey(session.address), keepAgentRendering())
     }
     return drainAgentCommands(contents)
   })
@@ -703,7 +751,8 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime, cre
             delete view.cameraId
           }
         }
-        if ('revision' in result) {
+        if (result.type === 'inspect') result.name = pending.session.scene.name
+        if ('revision' in result && pending.session.scene.protocol !== 4) {
           result.revision += pending.session.revisionOffset
           pending.session.lastRevision = { value: result.revision, storageRevision: pending.session.scene.revision }
         }
@@ -724,58 +773,47 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime, cre
     })
   }
 
+  function agentRenderer(session: Session, turnId: string | undefined, signal?: AbortSignal): WebContents | Promise<void> {
+    if (signal?.aborted) throw new CameraAgentError('ABORTED')
+    if (disposing) throw new CameraAgentError('SCENE_NOT_OPEN')
+    const key = sceneKey(session.address)
+    if (scenes.get(key) !== session) throw new CameraAgentError('SCENE_MISMATCH')
+    if (session.takeover && session.takeover.id !== turnId) throw new CameraAgentError('EDITOR_UNAVAILABLE')
+    if (transition?.key === key) return waitForRenderer(transition.ready, signal)
+    if (active === session && visible) return contents
+    if (isSceneReadOnly(session.scene)) throw new CameraAgentError('EDITOR_UNAVAILABLE')
+    const editor = startBackground(session)
+    if (editor.stopping) return waitForRenderer(editor.stopping, signal)
+    cancelBackgroundReclaim(editor)
+    if (editor.mounted) return editor.target
+    return waitForRenderer(editor.ready, signal).catch((error: unknown) => {
+      if (transition?.key !== key || signal?.aborted) throw error
+    })
+  }
+
   async function executeAgent(
-    session: Session | undefined,
+    session: Session,
     scope: CameraAgentScope,
     command: CameraAgentCommand,
     signal?: AbortSignal,
     saveProductionExport?: SaveCameraProductionExport,
     turnId?: string,
     reserve?: () => void,
+    boundDestination?: CameraProductionDestination,
   ): Promise<CameraAgentResult> {
-    if (!session || session.address.dramaId !== scope.dramaId) {
-      throw new CameraAgentError('SCENE_NOT_OPEN')
-    }
     const { id: sceneId } = session.scene
-    let target: WebContents
-    while (true) {
-      if (signal?.aborted) throw new CameraAgentError('ABORTED')
-      if (!active || disposing) throw new CameraAgentError('SCENE_NOT_OPEN')
-      if (scenes.get(sceneKey(session.address)) !== session ||
-          (active !== session && session.boundTurns === 0) ||
-          (command.sceneId !== undefined && command.sceneId !== sceneId)) {
-        throw new CameraAgentError('SCENE_MISMATCH')
-      }
-      if (session.takeover && session.takeover.id !== turnId) throw new CameraAgentError('EDITOR_UNAVAILABLE')
-      if (transition?.session === session) {
-        await waitForRenderer(transition.ready, signal)
-        continue
-      }
-      if (active === session && visible) {
-        target = contents
-        break
-      }
-      const editor = startBackground(session)
-      if (editor.stopping) {
-        await waitForRenderer(editor.stopping, signal)
-        continue
-      }
-      cancelBackgroundReclaim(editor)
-      if (editor.mounted) {
-        target = editor.target
-        break
-      }
-      try {
-        await waitForRenderer(editor.ready, signal)
-      } catch (error) {
-        if (transition?.session !== session || signal?.aborted) throw error
-      }
+    if (command.sceneId !== undefined && command.sceneId !== sceneId) throw new CameraAgentError('SCENE_MISMATCH')
+    let target = agentRenderer(session, turnId, signal)
+    while (target instanceof Promise) {
+      await target
+      target = agentRenderer(session, turnId, signal)
     }
+    const destination = boundDestination ?? session.destination
     if (isAgentExport(command.type) && 'rollId' in command && command.rollId &&
-        (session.destination?.rollId !== command.rollId || !saveProductionExport)) {
+        (destination?.rollId !== command.rollId || !saveProductionExport)) {
       throw new CameraAgentError('PRODUCTION_DESTINATION_UNAVAILABLE')
     }
-    if ('expectedRevision' in command && command.expectedRevision !== undefined) {
+    if (session.scene.protocol !== 4 && 'expectedRevision' in command && command.expectedRevision !== undefined) {
       if (command.expectedRevision < session.minimumRevision) throw new CameraAgentError('REVISION_CONFLICT')
       command = { ...command, expectedRevision: command.expectedRevision - session.revisionOffset }
     }
@@ -797,6 +835,7 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime, cre
         session, target,
         settled: new Promise<void>((resolve) => { settle = resolve }),
         startedHostOperation: false,
+        ...(destination && { destination }),
         controller: new AbortController(),
         ...(saveProductionExport ? { saveProductionExport } : {}),
         finish(outcome) {
@@ -854,7 +893,13 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime, cre
     bindAgent(scope, lifetime) {
       const generation = rendererGeneration
       const turnId = lifetime && randomUUID()
-      let session = active
+      let navigationSession = active
+      let session = active?.address.dramaId === scope.dramaId ? active : undefined
+      let commandOrder = 0
+      let bindingOrder = 0
+      const uses = new Map<Session, number>()
+      const destinations = new Map<string, CameraProductionDestination>()
+      const destinationKey = (sceneId: string, rollId: string) => JSON.stringify([sceneId, rollId])
 
       function releaseTakeover(target: Session) {
         if (!turnId || target.takeover?.id !== turnId) return
@@ -868,52 +913,112 @@ export function attachCameraIpc(win: BrowserWindow, runtime: DesktopRuntime, cre
         } catch {}
       }
 
-      function detach() {
-        if (!session || !turnId || session.address.dramaId !== scope.dramaId) return
-        releaseTakeover(session)
-        session.boundTurns -= 1
-        reclaimUnusedScene(session)
+      function retain(target: Session) {
+        const count = uses.get(target) ?? 0
+        uses.set(target, count + 1)
+        if (count > 0) return
+        target.boundTurns += 1
+        cancelBackgroundReclaim(target.background)
+      }
+
+      function release(target: Session) {
+        const count = uses.get(target)!
+        if (count > 1) {
+          uses.set(target, count - 1)
+          return
+        }
+        uses.delete(target)
+        releaseTakeover(target)
+        target.boundTurns -= 1
+        reclaimUnusedScene(target)
+      }
+
+      function select(target: Session, order: number) {
+        if (order < bindingOrder) return
+        bindingOrder = order
+        if (session === target) return
+        if (turnId) {
+          retain(target)
+          if (session) release(session)
+        }
+        session = target
       }
 
       if (lifetime && !lifetime.aborted) {
-        if (session?.address.dramaId === scope.dramaId) {
-          session.boundTurns += 1
-          cancelBackgroundReclaim(session.background)
-        }
-        lifetime.addEventListener('abort', detach, { once: true })
+        if (session) retain(session)
+        lifetime.addEventListener('abort', () => {
+          for (const target of uses.keys()) releaseTakeover(target)
+          if (session) release(session)
+        }, { once: true })
       }
 
       return async (input, signal, saveProductionExport) => {
-        if (generation !== rendererGeneration) throw new CameraAgentError('EDITOR_UNAVAILABLE')
+        if (generation !== rendererGeneration || disposing) throw new CameraAgentError('EDITOR_UNAVAILABLE')
         const command = parseCameraAgentCommand(input)
         const abort = lifetime && signal ? AbortSignal.any([lifetime, signal]) : lifetime ?? signal
         if (abort?.aborted) throw new CameraAgentError('ABORTED')
-        const target = session
-        if (command.type !== 'openProductionStage' && command.type !== 'openStage') {
-          return executeAgent(target, scope, command, abort, saveProductionExport, turnId, () => {
-            if (target && turnId && !target.takeover) {
-              target.takeover = { id: turnId, view: { timeSeconds: 0 }, release: () => releaseTakeover(target) }
-            }
-          }).finally(() => { if (target) reclaimUnusedScene(target) })
-        }
-        if (active !== target) throw new CameraAgentError('SCENE_MISMATCH')
+        const order = ++commandOrder
+        const opening = command.type === 'openProductionStage' || command.type === 'openStage'
         const destination = command.type === 'openProductionStage'
           ? { sceneId: command.sceneId, rollId: command.rollId, episodeId: command.episodeId, scriptSceneId: command.scriptSceneId }
           : undefined
-        if (target?.address.dramaId === scope.dramaId) {
-          if (target.takeover && target.takeover.id !== turnId) throw new CameraAgentError('EDITOR_UNAVAILABLE')
-          if (target.scene.id !== command.sceneId || (destination && !sameDestination(target.destination, destination))) {
-            releaseTakeover(target)
+        if (opening && command.background !== true) {
+          if (active !== navigationSession) throw new CameraAgentError('SCENE_MISMATCH')
+          if (active?.takeover && active.takeover.id !== turnId) throw new CameraAgentError('EDITOR_UNAVAILABLE')
+          const opened = await openStage(scope.dramaId, command.sceneId, abort, destination)
+          if (abort?.aborted) throw new CameraAgentError('ABORTED')
+          navigationSession = opened
+          select(opened, order)
+          if (destination) destinations.set(destinationKey(destination.sceneId, destination.rollId), destination)
+          return { ...command, name: opened.scene.name }
+        }
+
+        let target = session
+        let validate = false
+        if (command.sceneId !== undefined) {
+          const address = { dramaId: scope.dramaId, projectId: `stage:${command.sceneId}` }
+          const key = sceneKey(address)
+          target = scenes.get(key)
+          if (target) {
+            validate = !(target === active && visible) && target.scene.protocol !== 4 &&
+              (target !== session || opening || !!target.keepBackgroundWarm)
+          } else {
+            const scene = await readAgentScene(address, generation, abort)
+            target = scenes.get(key) ?? registerScene(address, scene)
           }
+          if (opening || target !== session) target.keepBackgroundWarm = true
+        } else if (target && !turnId && bindingOrder === 0 && target !== active) {
+          throw new CameraAgentError(active ? 'SCENE_MISMATCH' : 'SCENE_NOT_OPEN')
         }
-        const opened = await openStage(scope.dramaId, command.sceneId, abort, destination)
-        if (abort?.aborted) throw new CameraAgentError('ABORTED')
-        if (session !== opened) {
-          detach()
-          session = opened
-          if (turnId) opened.boundTurns += 1
+        if (!target) throw new CameraAgentError('SCENE_NOT_OPEN')
+        retain(target)
+        try {
+          if (target.takeover && target.takeover.id !== turnId) throw new CameraAgentError('EDITOR_UNAVAILABLE')
+          if (validate) await refreshAgentScene(target, generation, turnId, abort)
+          if (abort?.aborted) throw new CameraAgentError('ABORTED')
+          if (generation !== rendererGeneration || disposing) throw new CameraAgentError('EDITOR_UNAVAILABLE')
+          if (opening) {
+            let renderer = agentRenderer(target, turnId, abort)
+            while (renderer instanceof Promise) {
+              await renderer
+              renderer = agentRenderer(target, turnId, abort)
+            }
+            if (destination) destinations.set(destinationKey(destination.sceneId, destination.rollId), destination)
+            select(target, order)
+            return { ...command, name: target.scene.name }
+          }
+          const boundDestination = isAgentExport(command.type) && 'rollId' in command && command.rollId
+            ? destinations.get(destinationKey(target.scene.id, command.rollId)) : undefined
+          const result = await executeAgent(target, scope, command, abort, saveProductionExport, turnId, () => {
+            if (turnId && !target.takeover) {
+              target.takeover = { id: turnId, view: { timeSeconds: 0 }, release: () => releaseTakeover(target) }
+            }
+          }, boundDestination)
+          if (!abort?.aborted) select(target, order)
+          return result
+        } finally {
+          release(target)
         }
-        return { ...command, name: opened.scene.name }
       }
     },
     hasScene: () => visible || loading || scenes.size > 0 || disposing !== undefined,

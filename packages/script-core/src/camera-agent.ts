@@ -526,8 +526,8 @@ export const cameraAgentInputs = {
     timesSeconds: z.array(seconds).min(1).max(8).refine((times) => times.every((time, i) => i === 0 || time > times[i - 1]!), 'Times must be strictly increasing').optional().describe('For animationFrames, source animation times in seconds.'),
   }).strict(),
   editStage: z.object({ sceneId, expectedRevision: revision, operation: stageOperation }).strict(),
-  openProductionStage: cameraProductionDestinationSchema.extend({ name: stageName }),
-  openStage: z.object({ sceneId }).strict(),
+  openProductionStage: cameraProductionDestinationSchema.extend({ name: stageName, background: z.boolean().optional() }),
+  openStage: z.object({ sceneId, background: z.boolean().optional() }).strict(),
   createCamera: z.object({
     sceneId, expectedRevision: revision.optional(),
     transform: z.object({ position: vector, rotation: vector }).strict().optional(),

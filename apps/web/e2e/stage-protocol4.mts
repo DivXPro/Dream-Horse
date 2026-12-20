@@ -143,6 +143,20 @@ try {
   await bob.getByRole('button', { name: '重做我的操作' }).click()
   await converged(3, pages)
 
+  let holdNextCommit = false
+  let commitArrived: (() => void) | undefined
+  let releaseHeldCommit: (() => void) | undefined
+  await bob.route('**/protocol', async route => {
+    if (!holdNextCommit || route.request().method() !== 'POST') return route.continue()
+    const body = route.request().postDataJSON()
+    if (body?.request?.kind !== 'commit') return route.continue()
+    holdNextCommit = false
+    commitArrived?.()
+    await new Promise<void>((resolve) => { releaseHeldCommit = resolve })
+    await route.continue()
+  })
+  const arrived = new Promise<void>((resolve) => { commitArrived = resolve })
+
   async function command(command: object, expectedError?: string) {
     const commandId = ++serial
     const response = bob.waitForRequest(req =>
@@ -161,8 +175,33 @@ try {
     type: 'editStage', expectedRevision: before.revision,
     operation: { type: 'transformModel', objectId: 'model:Box', transform: { position: { x: 4, y: 0, z: 0 } } },
   }
-  await command(edit)
+  holdNextCommit = true
+  const pendingEdit = command(edit)
+  void pendingEdit.catch(() => {})
+  try {
+    await arrived
+    for (const page of pages) {
+      await expect(page.getByTestId('stage-share-p4-status')).toHaveAttribute('data-editing', 'true')
+      const agentStatus = page.getByTestId('stage-share-agent-status')
+      await expect(agentStatus).toContainText('Agent 协作编辑中')
+      await agentStatus.hover()
+      await expect(page.getByRole('tooltip')).toContainText('正在编辑：Box')
+      await page.mouse.move(0, 0)
+      const agentLock = page.locator('[data-shared-agent-lock]')
+      await expect(agentLock).toBeVisible()
+      await expect(agentLock).toHaveAttribute('title', /Box/)
+      await expect(agentLock.locator('[aria-label]')).toHaveAttribute('aria-label', /Box/)
+    }
+  } finally {
+    releaseHeldCommit?.()
+  }
+  await pendingEdit
   await converged(4, pages)
+  for (const page of pages) {
+    await expect(page.getByTestId('stage-share-p4-status')).toHaveAttribute('data-editing', 'false')
+    await expect(page.getByTestId('stage-share-agent-status')).toHaveCount(0)
+    await expect(page.locator('[data-shared-agent-lock]')).toHaveCount(0)
+  }
   await command(edit, 'REVISION_CONFLICT')
   const script = 'box = primitive("box", name="Block")\nbox | position(1, 0, 0)'
   const plan = await command({ type: 'validatePipe', script })

@@ -187,7 +187,7 @@ try {
   }
   async function stageEdit(operation: object) {
     const { revision } = (await loadAuthority(app!.db, (await read()).scene))!
-    await expect(bob.getByTestId('stage-share-p4-status')).toContainText(`v${revision} ·`, { timeout: 30_000 })
+    await expect(bob.getByTestId('stage-share-p4-status')).toContainText(`· v${revision}`, { timeout: 30_000 })
     await expect.poll(async () => (await command({ type: 'inspect' })).revision, { timeout: 30_000 }).toBe(revision)
     return command({
       type: 'editStage', expectedRevision: revision, operation,
@@ -195,11 +195,11 @@ try {
   }
   async function keyHistory(revision: number, action: 'undo' | 'redo') {
     const status = bob.getByTestId('stage-share-p4-status')
-    await expect(status).toContainText(`v${revision} ·`, { timeout: 30_000 })
+    await expect(status).toContainText(`· v${revision}`, { timeout: 30_000 })
     const label = action === 'undo' ? '撤销我的操作' : '重做我的操作'
     await expect(bob.getByRole('button', { name: label })).toBeEnabled()
     await bob.keyboard.press(action === 'undo' ? 'ControlOrMeta+z' : 'ControlOrMeta+Shift+z')
-    await expect(status).toContainText(`v${revision + 1} ·`, { timeout: 30_000 })
+    await expect(status).toContainText(`· v${revision + 1}`, { timeout: 30_000 })
   }
 
   const alice = await open('alice')

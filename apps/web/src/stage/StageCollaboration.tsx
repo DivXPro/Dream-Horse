@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { Users, UsersThree } from '@phosphor-icons/react'
+import { Robot, Users, UsersThree } from '@phosphor-icons/react'
 import type { SharedWorkbench, WorkbenchHandle } from '@dreamerbird/workbench'
 import { createRemoteScene, type RemoteScene, type RemoteStatus } from '@dreamloom/script-core/p3'
 import { toast } from 'sonner'
@@ -10,6 +10,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useTranslation } from '@/i18n'
 import { guardDesktopStageNavigation } from './desktopNavigation.js'
 import { activateStageProtocol, StageActivationUncertain, loadStageSceneSession, setSceneCollaboration, watchStageScene, type StageSceneSession } from './sceneSync.js'
+import {
+  mergeAgentCollaborationActivity,
+  readAgentCollaborationActivity,
+  useAgentCollaborationActivity,
+} from './agentCollaborationActivity.js'
+import { readStageObjectNames } from './stageObjectNames.js'
 
 // Ending a property edit can reflow the SDK toolbar between down and up.
 // Keep the click on its original button as the selection controls change.
@@ -170,7 +176,7 @@ export function useStageCollaboration({ sceneUrl, session, studio, ready, disabl
   )
 
   const bar = session.protocol === 4 ? (
-    <Protocol4Status view={sharedView} blocked={blocked} />
+    <Protocol4Status view={sharedView} blocked={blocked} studio={studio.current} />
   ) : failed ? (
     <div className="flex items-center justify-center gap-2 p-1 text-xs" role="alert">
       {t('stage.editor.loadFailed')}
@@ -307,7 +313,7 @@ export function DesktopCollaboration({ sceneUrl, studio, connection, revision, d
   }
 
   if (failed) return <div role="alert">{t('stage.editor.loadFailed')} <Button size="sm" onClick={() => location.reload()}>{t('stage.editor.reload')}</Button></div>
-  if (connection) return <Protocol4Status view={view} blocked={blocked} />
+  if (connection) return <Protocol4Status view={view} blocked={blocked} studio={studio} />
   return (
     <Tooltip delay={150}>
       <TooltipTrigger render={<Button type="button" size="icon-sm" variant="ghost" className="cs-toolbar-button"
@@ -321,16 +327,53 @@ export function DesktopCollaboration({ sceneUrl, studio, connection, revision, d
 }
 
 
-function Protocol4Status({ view, blocked }: {
+function readActivityTargetNames(
+  studio: WorkbenchHandle | null | undefined,
+  view: ReturnType<SharedWorkbench['view']> | undefined,
+  uids: readonly string[],
+) {
+  if (!studio || !uids.length) return []
+  const keys = new Map((view?.targets ?? []).map((target) => [target.uid, target.key]))
+  const names = readStageObjectNames(studio.sceneProps.project)
+  const result: string[] = []
+  for (const uid of uids) {
+    const key = keys.get(uid)
+    if (!key) continue
+    const name = names.get(key) ?? key
+    if (name && !result.includes(name)) result.push(name)
+  }
+  return result
+}
+
+function Protocol4Status({ view, blocked, studio }: {
   view: ReturnType<SharedWorkbench['view']> | undefined
   blocked: boolean
+  studio?: WorkbenchHandle | null
 }) {
   const { t } = useTranslation()
+  const localActivity = useAgentCollaborationActivity(view?.snapshot?.scene)
+  const activity = mergeAgentCollaborationActivity(localActivity, readAgentCollaborationActivity(view))
+  const targets = activity.editing ? readActivityTargetNames(studio, view, activity.targets) : []
+  const targetLabel = targets.length > 0
+    ? t('stage.editor.share.agentEditingTarget', { names: targets.join(', ') })
+    : t('stage.editor.share.agentCollaborating')
   return (
     <div className="flex flex-wrap items-center justify-center gap-2 border-b bg-card px-3 py-1.5 text-xs"
-      role="status" data-testid="stage-share-p4-status">
+      role="status" data-testid="stage-share-p4-status" data-editing={activity.editing ? 'true' : 'false'}>
       {t(view?.online ? 'stage.editor.share.fullOnline' : 'stage.editor.share.fullOffline')}
-      {view?.status && <span>· v{view.status.revision} · {t('stage.editor.share.members')}: {view.status.peers.map((peer) => peer.id).join(', ') || '—'}</span>}
+      {view?.status && <span>· v{view.status.revision}</span>}
+      {activity.editing && (
+        <Tooltip delay={150}>
+          <TooltipTrigger render={
+            <span tabIndex={0} className="inline-flex items-center gap-1 rounded-sm text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              data-testid="stage-share-agent-status">
+              <Robot size={14} aria-hidden />
+              {t('stage.editor.share.agentCollaborating')}
+            </span>
+          } />
+          <TooltipContent>{targetLabel}</TooltipContent>
+        </Tooltip>
+      )}
       {view && !view.online && <Button size="sm" variant="outline" disabled={blocked} onClick={() => location.reload()}>{t('stage.editor.reload')}</Button>}
     </div>
   )

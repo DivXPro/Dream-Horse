@@ -87,8 +87,17 @@ test('Web Agent renames and deletes a verified 3D scene from the catalog', async
   }
 })
 
-for (const startPage of ['the scene catalog', 'another open scene']) {
-  test(`Web Agent opens and edits a named scene copy in the same chat turn from ${startPage}`, async ({ page, request }, testInfo) => {
+for (const { startPage, show, protocol } of [
+  { startPage: 'the scene catalog', show: true, protocol: 3 },
+  { startPage: 'another open scene', show: true, protocol: 3 },
+  { startPage: 'the scene catalog', show: false, protocol: 3 },
+  { startPage: 'another open scene', show: false, protocol: 3 },
+  { startPage: 'the scene catalog', show: false, protocol: 4 },
+  { startPage: 'another open scene', show: false, protocol: 4 },
+]) {
+  const switchEditor = show && startPage === 'another open scene'
+  const direct = !show && startPage === 'another open scene'
+  test(`Web Agent edits a P${protocol} scene copy ${show ? 'on screen' : 'in the background'} from ${startPage}`, async ({ page, request }, testInfo) => {
     test.setTimeout(90_000)
     const baseName = 'Dock base set'
     const copyName = 'Dock during the storm'
@@ -104,6 +113,7 @@ for (const startPage of ['the scene catalog', 'another open scene']) {
     const [list, duplicate, open, inspect, edit] = toolNames
     const completedTools: string[] = []
     let sourceId: string | undefined
+    let previousRevision: number | undefined
     let copyId: string | undefined
     let dramaId: string | undefined
     let chatSessionId: string | undefined
@@ -122,8 +132,12 @@ for (const startPage of ['the scene catalog', 'another open scene']) {
         return toolCall(list, {})
       }
       const value = JSON.parse(last.content)
+      if (last.tool_call_id === 'stale-edit') {
+        expect(value.error?.code).toBe('REVISION_CONFLICT')
+        return toolCall(inspect, { sceneId: copyId })
+      }
       if (value.error) throw new Error(`${last.tool_call_id} failed: ${JSON.stringify(value.error)}`)
-      completedTools.push(last.tool_call_id)
+      if (last.tool_call_id !== 'before-switch') completedTools.push(last.tool_call_id)
       switch (last.tool_call_id) {
         case list: {
           const scenes = value.scenes as { name: string; sceneId: string }[]
@@ -135,9 +149,19 @@ for (const startPage of ['the scene catalog', 'another open scene']) {
           expect(value).toMatchObject({ name: copyName, sceneId: expect.any(String), sourceSceneId: sourceId })
           copyId = value.sceneId as string
           expect(copyId).not.toBe(sourceId)
-          return toolCall(open, { sceneId: copyId })
+          if (switchEditor) return toolCall(inspect, { sceneId: copyId }, 'before-switch')
+          if (direct) return toolCall(inspect, { sceneId: copyId })
+          return toolCall(open, { sceneId: copyId, ...(show && { showInUI: true }) })
+        case 'before-switch':
+          expect(value.sceneId).toBe(copyId)
+          previousRevision = value.revision
+          return toolCall(open, { sceneId: copyId, showInUI: true })
         case open:
-          expect(parseCameraAgentResult(value)).toEqual({ type: 'openStage', sceneId: copyId, name: copyName })
+          expect(parseCameraAgentResult(value)).toEqual({ type: 'openStage', sceneId: copyId, name: copyName, ...(!show && { background: true }) })
+          if (switchEditor) return toolCall(edit, {
+            sceneId: copyId, expectedRevision: previousRevision,
+            operation: { type: 'placePrimitive', kind: 'box', name: 'Stale object', position: { x: 1, y: 0, z: 0 } },
+          }, 'stale-edit')
           return toolCall(inspect, { sceneId: copyId })
         case inspect: {
           const result = parseCameraAgentResult(value)
@@ -183,8 +207,15 @@ for (const startPage of ['the scene catalog', 'another open scene']) {
         },
       } })
       await expect(saved).toBeOK()
-      const { scene: original } = await saved.json()
-      await expect(await request.post(root, { data: { name: 'Other scene' } })).toBeOK()
+      if (protocol === 4) {
+        await expect(await request.post(`${root}/${sourceId}/activate`, {
+          headers: { 'If-Match': `"${(await saved.json()).scene.revision}"` },
+        })).toBeOK()
+      }
+      const { scene: original } = await (await request.get(`${root}/${sourceId}`)).json()
+      const other = await request.post(root, { data: { name: 'Other scene' } })
+      await expect(other).toBeOK()
+      const otherId = (await other.json()).scene.id
 
       const chatRequests: string[] = []
       page.on('request', (sent) => {
@@ -207,18 +238,35 @@ for (const startPage of ['the scene catalog', 'another open scene']) {
       await modelPicker.click()
       await page.getByRole('option', { name: modelName, exact: true }).click()
       await expect(modelPicker).toContainText(modelName)
-      await chat.getByRole('textbox').fill(`Find ${baseName}, copy it as ${copyName}, and open the copy to add a ${newObjectName}.`)
+      const originalUrl = page.url()
+      const navigation: string[] = []
+      page.on('framenavigated', frame => {
+        if (frame === page.mainFrame()) navigation.push(frame.url())
+      })
+      await chat.getByRole('textbox').fill(`Find ${baseName}, copy it as ${copyName}, and ${show ? 'open the copy on screen to ' : ''}add a ${newObjectName} to the copy.`)
       await chat.getByRole('button', { name: 'Send', exact: true }).click()
       await expect.poll(async () => {
         if (model.failures.length) throw model.failures[0]
         return chat.getByText(answer, { exact: true }).isVisible()
       }, { timeout: 45_000 }).toBe(true)
       expect(chatRequests).toHaveLength(1)
-      expect(completedTools).toEqual(toolNames)
-
-      await expect(editor).toHaveAttribute('data-stage-editor', copyId!)
-      await expect(editor.getByRole('region', { name: 'Scene objects' }).getByRole('listitem')
-        .filter({ hasText: /^Storm shelter$/ })).toBeVisible()
+      expect(completedTools).toEqual(direct ? toolNames.filter(name => name !== open) : toolNames)
+      if (show) {
+        await expect(editor).toHaveAttribute('data-stage-editor', copyId!)
+        await expect(editor.getByRole('region', { name: 'Scene objects' }).getByRole('listitem')
+          .filter({ hasText: /^Storm shelter$/ })).toBeVisible()
+      } else {
+        expect(navigation).toEqual([])
+        expect(page.url()).toBe(originalUrl)
+        if (startPage === 'another open scene') {
+          await expect(editor).toHaveAttribute('data-stage-editor', otherId)
+          await expect(editor.getByText(newObjectName, { exact: true })).toHaveCount(0)
+        } else {
+          await expect(editor).toHaveCount(0)
+          await expect(page.getByRole('button', { name: `Open scene ${copyName}`, exact: true })).toBeVisible()
+        }
+        await expect(page.locator('iframe[src*="stage-renderer"]')).toHaveCount(0)
+      }
       const baseAfter = await request.get(`${root}/${sourceId}`)
       await expect(baseAfter).toBeOK()
       expect((await baseAfter.json()).scene).toEqual(original)
@@ -228,6 +276,7 @@ for (const startPage of ['the scene catalog', 'another open scene']) {
       expect(copy).toMatchObject({ name: copyName, sourceSceneId: sourceId })
       expect(copy.revision).toBeGreaterThan(1)
       expect(JSON.stringify(copy.state)).toContain(newObjectName)
+      expect(JSON.stringify(copy.state)).not.toContain('Stale object')
     } catch (error) {
       await testInfo.attach('browser navigation and Stage Agent connections', { contentType: 'text/plain', body: browserActivity.join('\n') })
       if (model.failures.length) throw new AggregateError([error, ...model.failures], 'The scripted Web Agent scenario failed')
@@ -384,6 +433,10 @@ test('Web Agent saves library and custom character poses separately from timed p
     const chat = page.getByTestId('pi-panel')
     await chat.getByRole('combobox', { name: 'Choose model', exact: true }).click()
     await page.getByRole('option', { name: modelName, exact: true }).click()
+    const rendererUrls: string[] = []
+    page.on('framenavigated', frame => {
+      if (frame.url().includes('?stage-renderer')) rendererUrls.push(frame.url())
+    })
     await chat.getByRole('textbox').fill('Set a default guard pose, customize the arm, and set the 0 and 2 second poses.')
     await chat.getByRole('button', { name: 'Send', exact: true }).click()
     await expect.poll(async () => {
@@ -391,6 +444,8 @@ test('Web Agent saves library and custom character poses separately from timed p
       return chat.getByText(answer, { exact: true }).isVisible()
     }, { timeout: 60_000 }).toBe(true)
     expect(libraryWriteVerified).toBe(true)
+    expect(rendererUrls).toEqual([])
+    await expect(page.getByTestId('stage-editor')).toHaveAttribute('data-stage-editor', scene.id)
     await expect.poll(async () => {
       const { scene: saved } = await (await request.get(`${root}/${scene.id}`)).json()
       const sheet = saved.state?.sheetsById?.Scene

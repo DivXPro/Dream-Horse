@@ -137,14 +137,14 @@ test('a desktop agent finds an existing stage in the drama and opens it for the 
   const target = { sceneId, rollId, episodeId: 'episode_farm', scriptSceneId: 'scene_farm', name: 'Farmyard' }
   const fetchRoute = vi.fn(async () => Response.json({ scenes: [{ id: sceneId, name: target.name, revision: 1 }] }))
   const executeScript = vi.fn(async () => target)
-  const cameraStudio = vi.fn(async () => ({ type: 'openProductionStage' as const, ...target }))
+  const cameraStudio = vi.fn(async () => ({ type: 'openProductionStage' as const, ...target, background: true }))
   const tools = buildAgentTools({ ...execution, agentApi: createAgentApi('drama-1', fetchRoute), executeScript, cameraStudio })
 
   expect(await callTool(tools, 'list_camera_studio_scenes', {})).toMatchObject({ scenes: [{ sceneId, name: target.name }] })
   expect(await callTool(tools, 'open_camera_studio_for_roll', { sceneId, rollId })).toMatchObject(target)
   expect(fetchRoute).toHaveBeenCalledWith('/api/dramas/drama-1/scenes3d', { method: 'GET' })
   expect(executeScript).toHaveBeenCalledWith('attach_production_stage', { rollId, stage: { id: sceneId, name: target.name } })
-  expect(cameraStudio).toHaveBeenCalledWith({ type: 'openProductionStage', ...target }, undefined)
+  expect(cameraStudio).toHaveBeenCalledWith({ type: 'openProductionStage', ...target, background: true }, undefined)
 })
 
 test.each([
@@ -165,7 +165,7 @@ test.each([
     throw new Error(`Unexpected request ${path}`)
   })
   const executeScript = vi.fn()
-  const opened = { type: 'openStage', sceneId: copy.id, name: copy.name } as const
+  const opened = { type: 'openStage', sceneId: copy.id, name: copy.name, background: true } as const
   const cameraStudio = vi.fn(async () => opened)
   const tools = buildAgentTools({
     ...execution, agentApi: createAgentApi('drama-1', fetchRoute), executeScript, cameraStudio,
@@ -176,7 +176,7 @@ test.each([
   const duplicate = await callTool(tools, 'duplicate_camera_studio_scene', { sourceSceneId: source.id, name: copy.name })
   expect(duplicate).toEqual({ sceneId: copy.id, sourceSceneId: source.id, name: copy.name })
   expect(await callTool(tools, 'open_camera_studio_scene', { sceneId: copy.id })).toEqual(opened)
-  expect(cameraStudio).toHaveBeenCalledExactlyOnceWith({ type: 'openStage', sceneId: copy.id }, undefined)
+  expect(cameraStudio).toHaveBeenCalledExactlyOnceWith({ type: 'openStage', sceneId: copy.id, background: true }, undefined)
   expect(executeScript).not.toHaveBeenCalled()
   expect('open_camera_studio_for_roll' in tools).toBe(!editorOnly)
   expect('export_camera_studio_still' in tools).toBe(!editorOnly)

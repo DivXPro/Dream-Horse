@@ -4,6 +4,9 @@ import { join, resolve } from 'node:path'
 import { expect, test } from 'vitest'
 import { runLibrarySourceContractTests } from '@dreamerbird/workbench/contract-tests'
 import { LibraryError as CameraStudioLibraryError } from '@dreamerbird/workbench/library-source'
+import { Library } from '@camera-sdk/assetLibrary/library.js'
+import { attachProjectAssets } from '@camera-sdk/collaboration/projectModels.js'
+import { scene3dLibraryEntries } from '../../../server/src/db/schema.js'
 import { buildServer } from '../../../server/src/server.js'
 import { createLocalObjectStorage } from '../../../server/src/storage/local.js'
 import { registerDrama } from '../../../server/src/tenancy.js'
@@ -175,4 +178,43 @@ test('normalizes rejected getEntry requests as network errors', async () => {
   const error = await source.getEntry('missing').catch((value: unknown) => value)
   expect(error).toBeInstanceOf(CameraStudioLibraryError)
   expect(error).toMatchObject({ name: 'LibraryError', code: 'network', cause })
+})
+
+test('joining full collaboration during a catalog read visits each host asset once', async () => {
+  const assetsDir = mkdtempSync(join(tmpdir(), 'dreamloom-stage-library-'))
+  const app = await buildServer({
+    dbPath: ':memory:',
+    assetStorage: createLocalObjectStorage(assetsDir),
+    migrationsFolder: resolve(process.cwd(), '../server/drizzle'),
+  })
+  try {
+    const dramaId = 'stage-library'
+    await registerDrama(app.db, dramaId)
+    const entries = Array.from({ length: 326 }, (_, index) => {
+      const id = `stageasset_${index.toString(16).padStart(64, '0')}`
+      const kind: 'pose' | 'animation' = index < 182 ? 'pose' : 'animation'
+      const entryJson = { id, kind, name: id, rig: 'test', createdAt: 1 }
+      return { id, kind, name: id, dramaId, scope: 'global' as const, entryJson, createdAt: 1, updatedAt: 1 }
+    })
+    await app.db.insert(scene3dLibraryEntries).values(entries)
+    const source = createHttpLibrarySource({ baseUrl: '', dramaId, fetchFn: createStageTestFetch(app) })
+    const errors: Error[] = []
+    const library = new Library({ sources: [source], onError: error => errors.push(error) })
+    const pending = library.listEntries()
+    const project = attachProjectAssets(library)
+    let leaving: ReturnType<typeof library.listEntries>
+    try {
+      project.sync({})
+      expect((await pending).map(entry => entry.id)).toEqual(entries.map(entry => entry.id))
+      expect(errors, errors[0]?.message).toHaveLength(0)
+      leaving = library.listEntries()
+    } finally {
+      project.close()
+    }
+    expect(await leaving).toHaveLength(entries.length)
+    expect(errors).toHaveLength(0)
+  } finally {
+    await app.close()
+    rmSync(assetsDir, { recursive: true, force: true })
+  }
 })

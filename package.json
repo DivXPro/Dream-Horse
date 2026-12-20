@@ -38,6 +38,9 @@
     "vitest": "^3.0.0"
   },
   "pnpm": {
+    "patchedDependencies": {
+      "@dreamerbird/workbench@2.10.2": "patches/@dreamerbird__workbench@2.10.2.patch"
+    },
     "onlyBuiltDependencies": [
       "better-sqlite3",
       "esbuild"

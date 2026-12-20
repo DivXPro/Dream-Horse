@@ -163,6 +163,14 @@ export function stageRoutes(app: FastifyInstance, options: {
 
   app.addContentTypeParser(patchMediaType, { parseAs: 'string' }, app.getDefaultJsonParser('error', 'error'))
 
+  function createdScene(request: FastifyRequest, reply: FastifyReply, scene: SceneRow, legacy: boolean) {
+    const { dramaId, userId, role } = requireTenant(request)
+    if (request.cameraTurnIsActive) app.events.publish({
+      type: 'entities.changed', dramaId, kinds: ['stageScenes'], sourceUserId: userId,
+    })
+    return reply.code(201).send(sceneResponse(scene, legacy, role !== 'viewer'))
+  }
+
   function sceneScope(dramaId: string, sceneId: string) {
     return and(
       eq(scene3dScenes.id, sceneId),
@@ -274,7 +282,7 @@ export function stageRoutes(app: FastifyInstance, options: {
         ? conflict(reply, 'REVISION_CONFLICT', 'source scene was modified elsewhere')
         : notFound(reply, 'scene not found')
     }
-    return reply.code(201).send(sceneResponse(copy, !shared, requireTenant(request).role !== 'viewer'))
+    return createdScene(request, reply, copy, !shared)
   })
 
   async function respondToClone(reply: FastifyReply, pending: ReturnType<typeof importStageScene>) {
@@ -391,7 +399,7 @@ export function stageRoutes(app: FastifyInstance, options: {
       if (!saved) return reply.code(403).send({ error: { code: 'FORBIDDEN', message: 'Editor access required' } })
       const scene = await readScene(dramaId, input.id)
       if (!scene) return notFound(reply, 'scene not found')
-      return reply.code(201).send(sceneResponse(scene, false, true))
+      return createdScene(request, reply, scene, false)
     }
     if (protocol !== undefined && protocol !== 3) return badRequest(reply, 'unsupported scene protocol')
     const rows = await db
@@ -407,7 +415,7 @@ export function stageRoutes(app: FastifyInstance, options: {
       .returning()
     const scene = rows[0]
     if (!scene) throw new Error('scene insert returned no row')
-    return reply.code(201).send(sceneResponse(scene, true, requireTenant(request).role !== 'viewer'))
+    return createdScene(request, reply, scene, true)
   })
 
   async function readRevision(dramaId: string, sceneId: string) {

@@ -4,7 +4,7 @@ import type { StagePreviewCamera } from './cameraPreviewRenderer.js'
 import { assertCameraAgentActive, type CameraExportCommand } from './desktopCamera.js'
 import type { StageRenderer, StageRendererConfig } from './stageRendererFrame.js'
 
-async function abortable<Result>(work: Promise<Result>, signal: AbortSignal): Promise<Result> {
+export async function abortable<Result>(work: Promise<Result>, signal: AbortSignal): Promise<Result> {
   let cancel: () => void = () => {}
   const aborted = new Promise<never>((_resolve, reject) => {
     cancel = () => reject(new CameraAgentError('ABORTED'))
@@ -18,7 +18,7 @@ async function abortable<Result>(work: Promise<Result>, signal: AbortSignal): Pr
   }
 }
 
-function createRendererFrame(signal: AbortSignal) {
+export function createStageRendererFrame(signal: AbortSignal) {
   const frame = document.createElement('iframe')
   frame.title = 'Camera Studio renderer'
   frame.tabIndex = -1
@@ -33,6 +33,7 @@ function createRendererFrame(signal: AbortSignal) {
   url.searchParams.set('stage-renderer', '')
   frame.src = url.href
 
+  let loadedDocument: Document | null = null
   const ready = new Promise<StageRenderer>((resolve, reject) => {
     const remove = () => {
       window.removeEventListener('message', receive)
@@ -45,6 +46,7 @@ function createRendererFrame(signal: AbortSignal) {
           event.data !== 'dreamloom-stage-renderer-ready') return
       const renderer = frame.contentWindow?.dreamloomStageRenderer
       if (!renderer) return
+      loadedDocument = frame.contentDocument
       remove()
       resolve(renderer)
     }
@@ -54,11 +56,15 @@ function createRendererFrame(signal: AbortSignal) {
     if (signal.aborted) cancel()
   })
   document.body.append(frame)
-  return { ready, dispose: () => frame.remove() }
+  return {
+    ready,
+    available: () => frame.isConnected && !!loadedDocument && frame.contentDocument === loadedDocument,
+    dispose: () => frame.remove(),
+  }
 }
 
 export function createIsolatedStageRenderer(config: Omit<StageRendererConfig, 'captureOnly'>) {
-  let previewFrame: ReturnType<typeof createRendererFrame> | undefined
+  let previewFrame: ReturnType<typeof createStageRendererFrame> | undefined
 
   function dispose() {
     previewFrame?.dispose()
@@ -69,7 +75,7 @@ export function createIsolatedStageRenderer(config: Omit<StageRendererConfig, 'c
     assertCameraAgentActive(signal)
     try {
       const existing = previewFrame
-      const frame = existing ?? createRendererFrame(signal)
+      const frame = existing ?? createStageRendererFrame(signal)
       previewFrame = frame
       const renderer = await frame.ready
       if (existing) {
@@ -94,7 +100,7 @@ export function createIsolatedStageRenderer(config: Omit<StageRendererConfig, 'c
     },
     async export(snapshot: unknown, command: CameraExportCommand, signal: AbortSignal) {
       assertCameraAgentActive(signal)
-      const frame = createRendererFrame(signal)
+      const frame = createStageRendererFrame(signal)
       const remove = () => frame.dispose()
       signal.addEventListener('abort', remove, { once: true })
       try {
@@ -118,7 +124,7 @@ export async function isolatedPose(
   dramaId: string, sceneId: string, snapshot: unknown, command: Parameters<StageRenderer['pose']>[0], signal: AbortSignal,
 ) {
   assertCameraAgentActive(signal)
-  const frame = createRendererFrame(signal)
+  const frame = createStageRendererFrame(signal)
   try {
     const renderer = await frame.ready
     await abortable(renderer.initialize({

@@ -85,7 +85,7 @@ afterEach(() => {
 })
 
 describe('protocol 4 scene metadata', () => {
-  it('passes metadata to visible and background editors and rejects snapshot saves', async () => {
+  it('passes metadata to the visible editor and rejects snapshot saves and read-only background use', async () => {
     await invoke(cameraChannels.sceneClosed, { projectId: address.projectId })
     vi.mocked(fetch).mockResolvedValueOnce(Response.json({
       scene: { id: 'stage_1', dramaId: scope.dramaId, name: 'Studio', state: null, revision: 2 },
@@ -100,16 +100,9 @@ describe('protocol 4 scene metadata', () => {
     await expect(invoke(cameraChannels.saveScene, { projectId: address.projectId, state })).rejects.toThrow('Protocol 4')
     expect(fetch).toHaveBeenCalledTimes(calls)
     await invoke(cameraChannels.sceneClosed, { projectId: address.projectId })
-    const controller = new AbortController()
-    const pending = bindCameraAgentSession(win, scope, controller.signal)({ type: 'inspect' })
-    const rejected = expect(pending).rejects.toThrow()
-    await vi.waitFor(() => expect(makeBackground).toHaveBeenCalled())
-    expect(await invokeBackground(cameraChannels.loadBackgroundScene)).toMatchObject({
-      protocol: 4, collaboration: true, canEdit: false,
-    })
-    await expect(invokeBackground(cameraChannels.saveScene, { projectId: address.projectId, state })).rejects.toThrow('Protocol 4')
-    controller.abort()
-    await rejected
+    await expect(bindCameraAgentSession(win, scope)({ type: 'inspect' }))
+      .rejects.toMatchObject({ code: 'EDITOR_UNAVAILABLE' })
+    expect(makeBackground).not.toHaveBeenCalled()
   })
 })
 
@@ -266,11 +259,9 @@ describe('Agent IPC for the active Camera Studio scene', () => {
     expect(webContents.send).toHaveBeenCalledTimes(sends)
   })
 
-  it('only dispatches the current drama and scene and accepts a projected renderer result', async () => {
+  it('only uses the current drama for an implicit scene and accepts a projected renderer result', async () => {
     await expect(bindCameraAgentSession(win, { ...scope, dramaId: 'other' })({ type: 'inspect' }))
       .rejects.toMatchObject({ code: 'SCENE_NOT_OPEN' })
-    await expect(bindCameraAgentSession(win, scope)({ type: 'createCamera', sceneId: 'other' }))
-      .rejects.toMatchObject({ code: 'SCENE_MISMATCH' })
     expect(webContents.send).not.toHaveBeenCalled()
 
     const response = bindCameraAgentSession(win, scope)({ type: 'inspect' })
@@ -361,9 +352,6 @@ describe('Agent IPC for the active Camera Studio scene', () => {
     await invoke(cameraChannels.loadScene, secondAddress)
     await invoke(cameraChannels.editorMounted, { projectId: secondAddress.projectId, revision: 2 })
     const secondTurn = bindCameraAgentSession(win, { ...scope, sessionId: 'session_2' }, secondLifetime.signal)
-    await expect(firstTurn({ type: 'editStage', sceneId: 'stage_2', expectedRevision: 4, operation }))
-      .rejects.toMatchObject({ code: 'SCENE_MISMATCH' })
-
     const firstEdit = firstTurn({ type: 'editStage', sceneId: 'stage_1', expectedRevision: 4, operation })
     await Promise.race([firstEdit, vi.waitFor(() => expect(makeBackground).toHaveBeenCalledOnce())])
     await expect(invokeBackground(cameraChannels.loadBackgroundScene)).resolves.toMatchObject(address)
@@ -709,8 +697,7 @@ describe('Agent IPC for the active Camera Studio scene', () => {
       await invoke(cameraChannels.editorMounted, { projectId: copyAddress.projectId, revision: 1 })
       await expect(open).resolves.toEqual({ type: 'openStage', sceneId: 'stage_copy', name: 'Studio at night' })
 
-      await expect(execute({ type: 'inspect', sceneId: 'stage_1' })).rejects.toMatchObject({ code: 'SCENE_MISMATCH' })
-      const inspecting = execute({ type: 'inspect', sceneId: 'stage_copy' })
+      const inspecting = execute({ type: 'inspect' })
       const [channel, request] = webContents.send.mock.lastCall!
       expect(channel).toBe(cameraChannels.agentCommand)
       const result = { type: 'inspect', sceneId: 'stage_copy', name: 'Studio at night', revision: 1, activeCameraId: null, cameras: [] }

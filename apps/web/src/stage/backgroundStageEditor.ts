@@ -8,7 +8,7 @@ import { appConfig } from '../config.js'
 import { runCameraAgentCommand, waitForCameraModels } from './cameraAgent.js'
 import { createCameraAgentTakeover } from './cameraAgentTakeover.js'
 import { waitForMountedStageObject } from './cameraStageAgent.js'
-import { CAMERA_CATALOG_URL, renderCameraExport } from './desktopCamera.js'
+import { CAMERA_CATALOG_URL } from './desktopCamera.js'
 import { listenForDesktopCameraAgent } from './desktopCameraAgent.js'
 import { createHttpLibrarySource } from './httpLibrarySource.js'
 import { createIsolatedStageRenderer } from './isolatedStageRenderer.js'
@@ -65,8 +65,8 @@ export async function installBackgroundStageEditor(ipc: CameraIpc) {
         return renderer.preview(editor.getCommittedSceneState(), camera, timesMs, signal)
       },
       async export(command, signal) {
-        await waitForCameraModels(api, signal, command.args?.cameraId)
-        return renderCameraExport(editor, command, signal)
+        if (!client) await editor.flushState()
+        return renderer.export(editor.getCommittedSceneState(), command, signal)
       },
     })
     let inspectingRestoredScene = true

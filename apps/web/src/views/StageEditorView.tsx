@@ -49,6 +49,7 @@ import { StageCoverActions } from '../stage/StageCoverActions.js'
 import { useStageConnection, useStageProtocol } from '../stage/stageProtocol.js'
 import type { SharedClient } from '@dreamerbird/workbench/collaboration'
 import { useStageCollaboration } from '../stage/StageCollaboration.js'
+import { useSharedAgentCollaborationActivity } from '../stage/agentCollaborationActivity.js'
 
 const libraryBaseUrl = appConfig.apiBase.replace(/\/api\/?$/, '')
 
@@ -120,6 +121,7 @@ function StageEditorContent({
   const [status, setStatus] = useState<'saved' | 'saving' | 'error' | 'conflict'>('saved')
   const [agentEditing, setAgentEditing] = useState(false)
   const hasSaveIssue = status === 'error' || status === 'conflict'
+  const agentStatusKey = session.protocol === 4 ? 'stage.editor.share.agentCollaborating' : 'stage.editor.agentEditing'
   const [remoteRevision, setRemoteRevision] = useState(0)
   const remoteChanged = remoteRevision > session.revision()
   const studioRef = useRef<WorkbenchHandle | null>(null)
@@ -197,6 +199,7 @@ function StageEditorContent({
   const connection = useStageConnection(studio, client, storage)
   useEffect(() => connection ? bindSharedCover(connection, cover) : undefined, [connection, cover])
   const ready = studio.ready && (!client || !!connection)
+  const agentActivity = useSharedAgentCollaborationActivity(connection)
   studioRef.current = studio
   const { bar, toggleButton, blocked, switching } = useStageCollaboration({
     sceneUrl, session, studio: studioRef, ready, onReload, ...(connection && { connection }),
@@ -238,7 +241,7 @@ function StageEditorContent({
       <DreamLoomModelPicker
         {...props}
         onImportFiles={(files) => importModels(files, () => {
-          if (agentLock.current) throw new UiError('stage.editor.agentEditing')
+          if (agentLock.current) throw new UiError(agentStatusKey)
           if (!studioRef.current?.ready || exiting.current) throw new UiError('stage.operationFailed')
         }, connection)}
       />
@@ -282,7 +285,7 @@ function StageEditorContent({
           stopGuard?.()
           if (locked) {
             stopGuard = guardDesktopStageNavigation(async () => {
-              toast.info(i18n.t('stage.editor.agentEditing'))
+              toast.info(i18n.t(agentStatusKey))
               throw new Error('Camera Studio is in use')
             })
           }
@@ -312,13 +315,14 @@ function StageEditorContent({
 
   useLayoutEffect(() => onLoadingChange?.(!ready), [onLoadingChange, ready])
 
+  const showAgentEditingNotice = agentEditing && session.protocol !== 4
   if (studio.error) throw studio.error
   return (
     <>
-      {(exportStatus || hasSaveIssue || remoteChanged || agentEditing) && (
+      {(exportStatus || hasSaveIssue || remoteChanged || showAgentEditingNotice) && (
         <div className="stage-editor-status">
           {exportStatus}
-          {agentEditing && <span role="status">{t('stage.editor.agentEditing')}</span>}
+          {showAgentEditingNotice && <span role="status">{t(agentStatusKey)}</span>}
           {hasSaveIssue && (
             <span role="status" data-testid="stage-save-status" data-save-status={status}>{t(`stage.editor.saveStatus.${status}`)}</span>
           )}
@@ -334,7 +338,7 @@ function StageEditorContent({
       {bar}
       <section className="stage-editor-canvas flex-1" aria-label={t('stage.editor.canvasAria')}>
         {ready && studio.ready && <WorkbenchViewport {...studio.sceneProps}
-          {...(connection && { collaboration: connection })}
+          {...(connection && { collaboration: connection, agentActivity })}
           headerActions={<>
             {toggleButton}
             {!locked && !agentEditing && <StageCoverActions cover={cover} />}
@@ -342,7 +346,7 @@ function StageEditorContent({
           </>}
           {...(studio.sceneProps.onCloseScene && {
           onCloseScene: () => {
-            if (agentLock.current) toast.info(t('stage.editor.agentEditing'))
+            if (agentLock.current) toast.info(t(agentStatusKey))
             else if (blocked) toast.info(t('stage.editor.share.finish'))
             else studio.sceneProps.onCloseScene?.()
           },

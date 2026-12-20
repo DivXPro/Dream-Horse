@@ -184,19 +184,21 @@ test('Agent can inspect modeling access and create a mesh and a native solid dur
   let revision = 0
   let studioId = ''
   const model = await startModelServer((last) => {
-    if (!last) return toolCall('create-scene', 'create_camera_studio_scene', { name: 'Mesh studio' })
+    if (!last) return toolCall('inspect-missing', 'inspect_camera_studio', { sceneId: 'stage_missing' })
     const response = JSON.parse(last.content)
+    if (last.tool_call_id === 'inspect-missing') {
+      expect(response.error).toMatchObject({ code: 'SCENE_NOT_FOUND' })
+      return toolCall('create-scene', 'create_camera_studio_scene', { name: 'Mesh studio' })
+    }
     if (last.tool_call_id === 'create-scene') {
       expect(response).toMatchObject({ name: 'Mesh studio', sceneId: expect.any(String) })
       studioId = response.sceneId
-      return toolCall('open-scene', 'open_camera_studio_scene', { sceneId: response.sceneId })
+      return toolCall('inspect', 'inspect_camera_studio', { sceneId: response.sceneId })
     }
     const result = parseCameraAgentResult(response)
-    if (result.type === 'openStage') {
-      expect(result.name).toBe('Mesh studio')
-      return toolCall('inspect', 'inspect_camera_studio', { sceneId: result.sceneId })
-    }
     if (result.type === 'inspect') {
+      expect(result.sceneId).toBe(studioId)
+      expect(result.name).toBe('Mesh studio')
       revision = result.revision
       return toolCall('context', 'inspect_camera_studio_context', { sceneId: result.sceneId })
     }
@@ -224,12 +226,15 @@ test('Agent can inspect modeling access and create a mesh and a native solid dur
   try {
     app = await launchCameraApp(workDir, model.baseUrl)
     const page = await app.firstWindow()
-    const { panel, dramaId } = await openAgentStage(page)
+    const { panel, dramaId, sceneId } = await openAgentStage(page)
+    const originalUrl = page.url()
     await panel.getByRole('textbox').fill('Create a new 3D scene named Mesh studio and add an empty mesh and a native solid.')
     await panel.getByRole('button', { name: 'Send', exact: true }).click()
     await expect.poll(async () => model.failures.length > 0 || await panel.getByText('Mesh created.').isVisible(),
       { timeout: 30_000 }).toBeTruthy()
     expect(model.failures).toEqual([])
+    expect(page.url()).toBe(originalUrl)
+    await expect(page.getByTestId('stage-editor')).toHaveAttribute('data-stage-editor', sceneId)
     const saved = await page.evaluate(async ({ dramaId, studioId }) => {
       const response = await fetch(`/api/dramas/${dramaId}/scenes3d/${studioId}`)
       if (!response.ok) throw new Error(await response.text())
@@ -848,15 +853,20 @@ test('two chats edit separate 3D scenes after switching the editor', async () =>
   }
 })
 
-test('Agent finds a base scene, names and opens a copy, then edits the copy in the same turn', async () => {
+test('Agent edits a stage copy in the background and shows the copy when asked', async () => {
   const workDir = await mkdtemp(join(tmpdir(), 'dreamloom-agent-stage-copy-e2e-'))
   const baseName = 'Dock set'
   const copyName = 'Dock in the rain'
+  const renamedCopy = 'Dock after the rain'
   const propName = 'Rain shelter'
-  const answer = 'The rain shelter is on the Dock in the rain stage.'
+  const answer = 'The rain shelter is on the Dock after the rain stage.'
   let app: ElectronApplication | undefined
   let copyId: string | undefined
-  const model = await startModelServer((last) => {
+  const model = await startModelServer((last, messages) => {
+    const user = messages.filter(({ role }) => role === 'user').at(-1)
+    if (!last && user?.content === 'Show the edited copy in the app.') {
+      return toolCall('show-copy', 'open_camera_studio_scene', { sceneId: copyId, showInUI: true })
+    }
     if (!last) return toolCall('load-skill', 'load_agent_skill', { skillId: 'camera-studio-production' })
     const response = JSON.parse(last.content)
     if (response.error) throw new Error(`${last.tool_call_id}: ${JSON.stringify(response.error)}`)
@@ -875,7 +885,7 @@ test('Agent finds a base scene, names and opens a copy, then edits the copy in t
         copyId = response.sceneId as string
         return toolCall('open-copy', 'open_camera_studio_scene', { sceneId: copyId })
       case 'open-copy':
-        expect(parseCameraAgentResult(response)).toEqual({ type: 'openStage', sceneId: copyId, name: copyName })
+        expect(parseCameraAgentResult(response)).toEqual({ type: 'openStage', sceneId: copyId, name: copyName, background: true })
         return toolCall('inspect-copy', 'inspect_camera_studio', { sceneId: copyId })
       case 'inspect-copy': {
         const result = parseCameraAgentResult(response)
@@ -889,7 +899,23 @@ test('Agent finds a base scene, names and opens a copy, then edits the copy in t
       }
       case 'edit-copy':
         expect(parseCameraAgentResult(response)).toMatchObject({ type: 'editStage', sceneId: copyId, operation: { name: propName } })
+        return toolCall('find-copy', 'list_camera_studio_scenes', {})
+      case 'find-copy': {
+        const copy = (response.scenes as { sceneId: string; name: string; revision: number }[]).find(({ sceneId }) => sceneId === copyId)
+        expect(copy).toBeDefined()
+        return toolCall('rename-copy', 'rename_camera_studio_scene', {
+          sceneId: copyId, name: renamedCopy, expectedName: copy?.name, expectedRevision: copy?.revision,
+        })
+      }
+      case 'rename-copy':
+        expect(response).toMatchObject({ sceneId: copyId, name: renamedCopy })
+        return toolCall('inspect-renamed', 'inspect_camera_studio', { sceneId: copyId })
+      case 'inspect-renamed':
+        expect(parseCameraAgentResult(response)).toMatchObject({ type: 'inspect', sceneId: copyId, name: renamedCopy })
         return { content: answer }
+      case 'show-copy':
+        expect(parseCameraAgentResult(response)).toEqual({ type: 'openStage', sceneId: copyId, name: renamedCopy })
+        return { content: 'The edited copy is open in the app.' }
       default:
         throw new Error(`Unexpected tool result ${last.tool_call_id}`)
     }
@@ -930,24 +956,34 @@ test('Agent finds a base scene, names and opens a copy, then edits the copy in t
     await expect(stage.getByRole('button', { name: 'Add', exact: true })).toBeEnabled({ timeout: 25_000 })
     await page.getByRole('button', { name: 'DreamHorse', exact: true }).click()
     const panel = page.getByTestId('pi-panel')
-    await panel.getByRole('textbox').fill(`Use ${baseName} as the base for a copy named ${copyName}. Open the copy and place a ${propName}.`)
+    const originalUrl = page.url()
+    await panel.getByRole('textbox').fill(`Use ${baseName} as the base for a copy named ${copyName}. Place a ${propName} in the copy, then rename the copy to ${renamedCopy}.`)
     await panel.getByRole('button', { name: 'Send', exact: true }).click()
     await expect(panel.getByText(answer, { exact: true })).toBeVisible({ timeout: 45_000 })
     expect(copyId).toBeDefined()
+    expect(page.url()).toBe(originalUrl)
+    await expect(stage).toHaveAttribute('data-stage-editor', currentId)
+
+    await panel.getByRole('button', { name: 'New chat', exact: true }).click()
+    await panel.getByRole('textbox').fill('Show the edited copy in the app.')
+    await panel.getByRole('button', { name: 'Send', exact: true }).click()
+    await expect(panel.getByText('The edited copy is open in the app.', { exact: true })).toBeVisible({ timeout: 45_000 })
     await expect(stage).toHaveAttribute('data-stage-editor', copyId!)
     const prop = stage.getByRole('region', { name: 'Scene objects' }).getByRole('listitem')
       .filter({ hasText: /^Rain shelter$/ })
     await expect(prop).toBeVisible()
 
-    const snapshots = await page.evaluate(async ({ root, sourceId, copyId }) => {
+    const snapshots = await page.evaluate(async ({ root, sourceId, copyId, currentId }) => {
       const source = (await (await fetch(`${root}/${sourceId}`)).json()).scene
       const copy = (await (await fetch(`${root}/${copyId}`)).json()).scene
-      return { source, copy }
-    }, { root, sourceId, copyId })
+      const current = (await (await fetch(`${root}/${currentId}`)).json()).scene
+      return { source, copy, current }
+    }, { root, sourceId, copyId, currentId })
     expect(snapshots.source).toMatchObject({ id: sourceId, name: baseName, revision: 2 })
     expect(JSON.stringify(snapshots.source.state)).not.toContain(propName)
-    expect(snapshots.copy).toMatchObject({ sourceSceneId: sourceId, name: copyName })
+    expect(snapshots.copy).toMatchObject({ sourceSceneId: sourceId, name: renamedCopy })
     expect(JSON.stringify(snapshots.copy.state)).toContain(propName)
+    expect(JSON.stringify(snapshots.current.state)).not.toContain(propName)
     expect(model.failures).toEqual([])
   } catch (error) {
     if (model.failures.length) console.error('Scripted model errors', model.failures)
@@ -1071,7 +1107,7 @@ test('Agent names placed models and primitives and preserves an instance rename 
   }
 })
 
-test('Agent links the farmyard, opens it and returns both exports to the selected roll', async ({}, testInfo) => {
+test('Agent opens the linked farmyard in the background and saves both exports to the selected roll', async ({}, testInfo) => {
   const workDir = await mkdtemp(join(tmpdir(), 'dreamloom-farmyard-e2e-'))
   const episodeId = 'episode_001'
   const scriptSceneId = 'scene_001'
@@ -1096,10 +1132,10 @@ test('Agent links the farmyard, opens it and returns both exports to the selecte
         expect(result.content).toContain('open_camera_studio_for_roll')
         return toolCall('list', 'list_camera_studio_scenes', {})
       case 'list':
-        expect(result.scenes).toContainEqual({ sceneId: stageId, name })
+        expect(result.scenes).toContainEqual(expect.objectContaining({ sceneId: stageId, name }))
         return toolCall('open', 'open_camera_studio_for_roll', { sceneId: stageId, rollId })
       case 'open':
-        expect(result).toEqual({ type: 'openProductionStage', sceneId: stageId, episodeId, scriptSceneId, rollId, name })
+        expect(result).toEqual({ type: 'openProductionStage', sceneId: stageId, episodeId, scriptSceneId, rollId, name, background: true })
         return toolCall('inspect', 'inspect_camera_studio', { sceneId: stageId })
       case 'inspect':
         expect(result).toMatchObject({ type: 'inspect', sceneId: stageId })
@@ -1141,7 +1177,7 @@ test('Agent links the farmyard, opens it and returns both exports to the selecte
     page.setDefaultTimeout(20_000)
     await page.waitForURL(/^http:\/\/127\.0\.0\.1:\d+\//)
     const loadedCatalogFiles = new Set<string>()
-    page.on('response', (response) => {
+    app.context().on('response', (response) => {
       const path = new URL(response.url()).pathname
       if (response.ok() && path.startsWith('/camera-studio-catalog/')) {
         loadedCatalogFiles.add(decodeURIComponent(path.slice(path.lastIndexOf('/') + 1)))
@@ -1178,9 +1214,7 @@ test('Agent links the farmyard, opens it and returns both exports to the selecte
       return scene.id
     }, { dramaId, snapshotDto, name, state: farmyardStage })
 
-    const stageHash = `#/dramas/${dramaId}/stage/${stageId}`
     const rollHash = `#/dramas/${dramaId}/production/${episodeId}/${scriptSceneId}?roll=${rollId}`
-    const linkedStageHash = `${stageHash}?episode=${episodeId}&scene=${scriptSceneId}&roll=${rollId}`
     await page.reload()
     await page.evaluate((hash) => { location.hash = hash }, rollHash)
     const editor = page.getByTestId('stage-editor')
@@ -1188,7 +1222,7 @@ test('Agent links the farmyard, opens it and returns both exports to the selecte
 
     await page.getByRole('button', { name: 'DreamHorse', exact: true }).click()
     const panel = page.getByTestId('pi-panel')
-    await panel.getByRole('textbox').fill('Attach and open Farmhouse Yard for this roll, frame the farmhouse, farmer and garden, then save a still and a short video to this roll.')
+    await panel.getByRole('textbox').fill('Attach Farmhouse Yard to this roll, frame the farmhouse, farmer and garden, then save a still and a short video to this roll.')
     await panel.getByRole('button', { name: 'Send', exact: true }).click()
     await expect.poll(async () => model.failures.length > 0 || await panel.getByText(answer).isVisible(), { timeout: 80_000 }).toBe(true)
     expect(model.failures).toEqual([])
@@ -1199,11 +1233,9 @@ test('Agent links the farmyard, opens it and returns both exports to the selecte
       return response.json()
     }, dramaId)
     expect(library.entries).toEqual([])
-    expect(new URL(page.url()).hash).toBe(linkedStageHash)
+    expect(new URL(page.url()).hash).toBe(rollHash)
+    await expect(editor).toHaveCount(0)
     await panel.getByRole('button', { name: 'Close', exact: true }).click()
-    await expect(editor.getByRole('button', { name: 'Back to production canvas' })).toHaveCount(0)
-    await editor.getByRole('button', { name: 'Close scene', exact: true }).click()
-    await expect.poll(() => new URL(page.url()).hash).toBe(rollHash)
     await expect(page.getByTestId(`flow-stage-node-${stageId}`)).toBeVisible()
 
     const remote = createHttpDramaStore('/api', dramaId, async (input) => {

@@ -132,7 +132,7 @@ export async function runGestures(...checks: ((harness: GestureHarness) => Promi
         for (const client of [page, observer]) {
           const status = client.getByTestId('stage-share-p4-status')
           await expect(status).toContainText('完整协作已连接', { timeout: 60_000 })
-          await expect(status).toContainText(`v${version} ·`, { timeout: 30_000 })
+          await expect(status).toContainText(`· v${version}`, { timeout: 30_000 })
         }
       }
       await sync(await revision())

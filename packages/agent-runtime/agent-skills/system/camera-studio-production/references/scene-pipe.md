@@ -1,6 +1,6 @@
 # DreamBird 原生建模与 Scene Pipe
 
-仅在当前宿主提供以下工具时使用。先用 `inspect_camera_studio` 核对剧目中的目标场景、选择和时长。需要保留原场景时，先按主指南复制并打开副本。
+仅在当前宿主提供以下工具时使用。先用 `inspect_camera_studio` 核对剧目中的目标场景、选择和时长。需要保留原场景时，先按主指南复制并在后台查看副本。
 
 1. 调用 `validate_camera_studio_pipe`，参数为 `{sceneId, script}`。传入完整脚本文本。检查 `steps`、`assetIds`、`revision`。预检不修改场景，几何求值、骨架适配和轨道冲突仍可能在执行时失败。
 2. 调用 `edit_camera_studio_stage`，传入 `{sceneId, expectedRevision: revision, operation: {type: "executePipe", script}}`。脚本必须与预检一致。版本冲突后重新检查场景并预检。每个底层命令分别提交，出错或超时后先重新查看场景，不能直接重跑。
@@ -71,7 +71,7 @@ shot = camera()
 {"type":"bakeModel","objectId":"model:Plate","name":"圆角底板","frame":0}
 ```
 
-frame 是从 0 开始的帧号。等待回执，读取 operation.assetId 和实际名称。同内容可能复用已有条目，同名不同内容可能自动改名。原生模型仍在源场景中，入库的 GLB 为静态副本，模型库按需生成缩略图。首次入库不会新增场景实例。需要更多同款时才用 placeModel 传入 assetId、position 和独立名称。跨场景先打开同剧目的目标场景并重新读取版本。超时后先查模型库，避免重复操作。
+frame 是从 0 开始的帧号。等待回执，读取 operation.assetId 和实际名称。同内容可能复用已有条目，同名不同内容可能自动改名。原生模型仍在源场景中，入库的 GLB 为静态副本，模型库按需生成缩略图。首次入库不会新增场景实例。需要更多同款时才用 placeModel 传入 assetId、position 和独立名称。跨场景直接传入同剧目目标场景 ID 并重新读取版本。超时后先查模型库，避免重复操作。
 
 ## 可编辑网格
 

@@ -5,6 +5,7 @@ import { useEffect, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useStageConnection } from './stageProtocol.js'
 import { useStageObjectNames } from './stageObjectNames.js'
+import { useSharedAgentCollaborationActivity } from './agentCollaborationActivity.js'
 
 function StageCanvas({ config, onReady, onError, onClose, headerActions, client }: {
   client: SharedClient | undefined
@@ -17,6 +18,7 @@ function StageCanvas({ config, onReady, onError, onClose, headerActions, client 
   const studio = useWorkbench(config)
   const storage = config.storage && 'putBlob' in config.storage ? config.storage : undefined
   const connection = useStageConnection(studio, client, storage)
+  const agentActivity = useSharedAgentCollaborationActivity(connection)
   const ready = studio.ready && (!client || !!connection)
   useStageObjectNames(studio.ready && !client ? studio.sceneProps.project : undefined)
   useEffect(() => {
@@ -29,7 +31,7 @@ function StageCanvas({ config, onReady, onError, onClose, headerActions, client 
   return ready ? (
     <WorkbenchViewport
       {...studio.sceneProps}
-      {...(connection && { collaboration: connection })}
+      {...(connection && { collaboration: connection, agentActivity })}
       headerActions={headerActions}
       demoDracoDecoderPath="/draco/"
       {...(onClose && { onCloseScene: onClose })}

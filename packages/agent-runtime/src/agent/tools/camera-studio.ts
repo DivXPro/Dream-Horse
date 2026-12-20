@@ -38,12 +38,12 @@ const DESCRIPTIONS = {
     en: 'Measure geometric contact between a character and a seat, returning status, vertical signed distance, world-space sample points and tolerance. Optionally provide scene timeSeconds; otherwise measure the editor playhead. The timeline must be paused.',
   },
   openProductionStage: {
-    'zh-CN': '把本剧目已有的摄影棚场景挂接到指定制片胶片并打开编辑器。sceneId 从 list_camera_studio_scenes 获取，rollId 使用用户指定或制片查询确认的胶片 ID。',
-    en: 'Attach an existing stage to the specified production roll and open its editor. Use a sceneId from list_camera_studio_scenes and the rollId specified by the user or found in production.',
+    'zh-CN': '把本剧目已有的摄影棚场景挂接到指定制片胶片，默认后台加载或复用当前编辑器。仅在用户明确要求打开场景时传 showInUI:true。sceneId 从 list_camera_studio_scenes 获取，rollId 使用用户指定或制片查询确认的胶片 ID。',
+    en: 'Attach an existing stage to the specified production roll in the background or reuse its visible editor. Set showInUI:true only if the user explicitly asks to open the scene. Use a sceneId from list_camera_studio_scenes and the rollId specified by the user or found in production.',
   },
   openStage: {
-    'zh-CN': '在摄影棚打开本剧目的指定 3D 场景。复制后使用回执里的副本 sceneId，打开成功后先查看该场景，再继续搭建。',
-    en: 'Open a scene from the current drama in Camera Studio. Use the returned copy sceneId after duplication. Inspect that scene once it opens before making edits.',
+    'zh-CN': '选择本剧目的 3D 场景，默认后台加载，已打开时复用编辑器。仅在用户明确要求打开或展示场景时传 showInUI:true。编辑、预览和截图均省略此参数。',
+    en: 'Select a scene in the current drama in the background, reusing its editor if visible. Set showInUI:true only when the user explicitly asks to open or show the scene. Omit it for edits, previews and captures.',
   },
   inspect: {
     'zh-CN': '查看当前摄影棚的场景 ID、版本、选中对象、已放置模型、路径、机位和时间轴。编辑器支持编组时，groups 返回各组的 ID、名称和成员对象 ID。省略 sceneId 时查看本剧目当前可操作的场景。',
@@ -58,8 +58,8 @@ const DESCRIPTIONS = {
     en: 'Only use deleteSceneAsset or clearScene after verifying IDs and explicit user intent to delete that unused asset or clear this scene and its history. On protocol 4, use editOutline to hide, show or move objects to the front in the given order. Use packTransform to pack transform keys and unpackTransform with clipId to restore them. Set allowBake only with approval to bake. On protocol 4, read geometryActions and inputHash with inspectModel before using editGeometry to convert or restore topology, apply modifiers or make an instance independent. Use editPath to add, insert, update, time or delete a point or close a path. Use createAnchor, setAnchorParent and setCameraAim for aiming and parenting, with null to detach. On protocol 4 use editTimelineKeys to move, duplicate, delete or adjust curves on pose or transform tracks. Set property to pose or a component such as position.x and timesSeconds to exact existing times. For one atomic edit across tracks, specify objectId, property and timesSeconds per additionalTracks entry (64 distinct tracks and 512 keys total). Use duplicateObject, setParent (null detaches), transformModels, updateProperty (e.g. property:Key Light), and importModel with an uploaded blobId. Pipe supports copy = duplicate(src, "Copy"), copy | parent(src), copy | texture("mapBlobId", "blobId"), and property("set", "intensity", 2) on lights. Use editMeshes (modeling.applyMulti) for atomic multi-mesh edits. editModifiers and editTopology use modeling.apply. Use selectModels for exact participants before joining or separating one layer. Recheck sources.issue each time. Inspect broken references before reselect. Use setTrackBlend/setClipBlend for layers and masks, editActionKeys for batches and setActionCurve for component curves. Use executePipe for FK, Auto Key, contacts, baking, alignment, trajectories and refinement. Read operation.motion. Use createMesh for an empty mesh and editTopology with expectedInputHash and expectedGeneration from inspectModel. Never write while busy. Use bakeModel with objectId, name and zero-based frame to save a native solid to the library. Reuse the returned assetId with placeModel. For executePipe use the validated script and expectedRevision. Completed steps may persist after failure. Make one edit to the active Camera Studio stage. Use the sceneId and expectedRevision from inspection or the last edit. Call placeModel or placePrimitive once per independently placeable object with its position and short operation.name. Omit scene and parent names. Reuse the same assetId for identical models so each placement has its own objectId and transform. Use createGroup for an explicit grouping request or a stable set that will be adjusted together repeatedly. Use updateGroup to change the name or replace the full member list. Use deleteGroup to disband it and retain its objects. Use transformGroup to translate, rotate or uniformly scale static models and primitives with no animated transforms or path binding. Inspect groups for IDs and membership. If grouping is unavailable, keep the instances separate. Use renameObject (objectId, name) to change a placed object’s display name. Identify a model, path, anchor or camera by its exact objectId from inspect_camera_studio. Use deleteObject when the user explicitly requests deletion. Use applyPose for a library preset or applyCustomPose for authored local bone transforms. Omit timeSeconds for the default pose, or pass 0 for a pose keyframe at the start. Use adjustPose to set a pose keyframe with IK: first query poseControls, then choose mode local or fullbody and provide the returned pointId with a world-space position or quaternion. Manage skeletal animation clips with createAnimationTrack, insertAnimationClip, updateAnimationClip, moveAnimationClip, removeAnimationClip, and removeAnimationTrack. Query animationTracks first. Clip timing is in milliseconds, repeat is a positive integer, and removing a track deletes its clips. Also supports model transforms, preset paths, character path binding, path keyframes, library animations, timeline extension and seeking. Character progress is 0–100, time is in seconds, and rotation is XYZ Euler angles in radians. Edit action keys with setActionKeyframe, moveActionKeyframe and deleteActionKeyframe using source-local milliseconds and scope strip or all. Use bindCameraPath, unbindCameraPath and setCameraPathKeyframe for cameras; independent camera progress is 0–1 and roll is in degrees.',
   },
   createCamera: {
-    'zh-CN': '在已打开的摄影棚场景中新增正式机位。sceneId 使用 inspect_camera_studio 返回的 3D 场景 ID。传入完整的位置和 XYZ 欧拉角（弧度），或省略以使用 Agent 临时视角。',
-    en: 'Add a scene camera to the open Camera Studio scene. Use the 3D scene ID from inspect_camera_studio. Supply a complete position and XYZ Euler rotation in radians, or omit both to use the private Agent viewpoint.',
+    'zh-CN': '在目标摄影棚场景中新增正式机位。sceneId 使用 inspect_camera_studio 返回的 3D 场景 ID。传入完整的位置和 XYZ 欧拉角（弧度），或省略以使用 Agent 临时视角。',
+    en: 'Add a scene camera to the target Camera Studio scene. Use the 3D scene ID from inspect_camera_studio. Supply a complete position and XYZ Euler rotation in radians, or omit both to use the private Agent viewpoint.',
   },
   updateCamera: {
     'zh-CN': '更新摄影棚机位的位置或旋转（XYZ 欧拉角，弧度）。用 inspect_camera_studio 确认 sceneId、objectId 和当前 revision，传 expectedRevision 可在场景版本变更时拒绝更新。',
@@ -74,27 +74,27 @@ const DESCRIPTIONS = {
     en: 'Get one contact sheet with observe (exclusive of cameraId/view, one time): scene, structure, floorplan, interior, elevations, object model:ID (isolated quad), focus model:ID (with surroundings), angle 135 25 model:ID (azimuth/elevation degrees). Only observe accepts quality: draft, standard (default), high for 256, 512, 768 px tiles. Pass cameraId for a scene camera, or set position, target, and optional fov in degrees through view for the private Agent camera. With all three omitted, use the turn’s selected scene camera or private camera. Set timesMs in milliseconds or omit it to sample the Agent playhead. Only the latest image remains in the model context. Capture and review one frame at a time when checking several times.',
   },
   exportStill: {
-    'zh-CN': '从已打开的摄影棚场景导出静帧。传入打开摄影棚时确认的 rollId 可以直接回存到这卷胶片，省略 rollId 则打开桌面保存对话框。省略 cameraId 时使用当前机位。',
-    en: 'Export a still from the open Camera Studio scene. Pass the rollId confirmed when opening the stage to save directly to the production roll. Omit rollId to show the desktop save dialog. Omit cameraId to use the active camera.',
+    'zh-CN': '从目标摄影棚场景导出静帧。传入挂接胶片时确认的 rollId 可以直接回存到这卷胶片，省略 rollId 则打开桌面保存对话框。省略 cameraId 时使用当前机位。',
+    en: 'Export a still from the target Camera Studio scene. Pass the rollId confirmed when attaching the scene to save directly to the production roll. Omit rollId to show the desktop save dialog. Omit cameraId to use the active camera.',
   },
   exportVideo: {
-    'zh-CN': '从已打开的摄影棚场景导出视频。传入打开摄影棚时确认的 rollId 可以直接回存到这卷胶片，省略 rollId 则打开桌面保存对话框。省略 cameraId 时使用当前机位。',
-    en: 'Export a video from the open Camera Studio scene. Pass the rollId confirmed when opening the stage to save directly to the production roll. Omit rollId to show the desktop save dialog. Omit cameraId to use the active camera.',
+    'zh-CN': '从目标摄影棚场景导出视频。传入挂接胶片时确认的 rollId 可以直接回存到这卷胶片，省略 rollId 则打开桌面保存对话框。省略 cameraId 时使用当前机位。',
+    en: 'Export a video from the target Camera Studio scene. Pass the rollId confirmed when attaching the scene to save directly to the production roll. Omit rollId to show the desktop save dialog. Omit cameraId to use the active camera.',
   },
 } satisfies Record<CameraAgentCommand['type'], LocalizedText>
 
 const ERRORS = {
   SCENE_NOT_OPEN: {
-    'zh-CN': '请先在摄影棚中打开当前剧目的 3D 场景。',
-    en: 'Open a 3D scene for the current drama in Camera Studio first.',
+    'zh-CN': '请先从当前剧目的 3D 场景列表确认目标，再用 sceneId 查看场景。',
+    en: 'Identify the target in the current drama’s scene list and inspect it by sceneId.',
   },
   SCENE_NOT_FOUND: {
     'zh-CN': '当前剧目找不到指定的 3D 场景。请重新查看场景列表。',
     en: 'The requested 3D scene was not found in the current drama. Check the scene list again.',
   },
   SCENE_MISMATCH: {
-    'zh-CN': '目标 3D 场景与当前剧目打开的摄影棚场景不一致。请重新查看当前场景。',
-    en: 'The requested 3D scene differs from the open Camera Studio scene for this drama. Inspect the open scene again.',
+    'zh-CN': '场景 ID 不匹配。请核对目标 sceneId 并重新检查该场景。',
+    en: 'Scene ID mismatch. Verify the target sceneId and inspect that scene again.',
   },
   CONTEXT_CHANGED: {
     'zh-CN': '编辑器正在预览或上下文条件不匹配。用 inspect_camera_studio_context 复查，等待预览结束，再检查场景版本与已完成的编辑。',
@@ -135,8 +135,8 @@ const ERRORS = {
 } satisfies Record<CameraAgentError['code'], LocalizedText>
 
 const STUDIO_DIRECTIVE = {
-  'zh-CN': '布景、走位、机位或交付任务使用 camera-studio-production Skill。用户指定基础场景搭建剧情副本时，先查找该场景，创建并打开副本。桌面端离开编辑器后，当前 3D 场景仍可在后台编辑和预览。编辑前先查看目标场景和选中对象，使用返回的 sceneId、对象 ID 和版本。操作依赖前一步时逐项调用，使用上一条回执的 revision。只有用户要求导出时才导出，并根据回执说明保存结果和去向。',
-  en: 'Load the camera-studio-production skill for set dressing, actor movement, camera work, or delivery. For a requested variant of a base scene, find the source, create the copy, and open it. In the desktop app, the active 3D scene remains available for background edits and previews after leaving its editor. Inspect the target scene and selection before editing, and use its sceneId, object IDs and revision. Make dependent edits sequentially and use the revision from the last receipt. Export only when requested and report the result and destination from the receipt.',
+  'zh-CN': '布景、走位、机位或交付任务使用 camera-studio-production Skill。用户指定基础场景搭建剧情副本时，先查找该场景，创建副本并在后台查看。编辑前先查看目标场景和选中对象，使用返回的 sceneId、对象 ID 和版本。操作依赖前一步时逐项调用，使用上一条回执的 revision。只有用户要求导出时才导出，并根据回执说明保存结果和去向。',
+  en: 'Load the camera-studio-production skill for set dressing, actor movement, camera work, or delivery. For a requested variant of a base scene, find the source, create the copy and inspect it in the background. Inspect the target scene and selection before editing, and use its sceneId, object IDs and revision. Make dependent edits sequentially and use the revision from the last receipt. Export only when requested and report the result and destination from the receipt.',
 } satisfies LocalizedText
 
 const STUDIO_MODELING = {
@@ -167,9 +167,13 @@ export function cameraStudioErrorResult(error: unknown, locale: AgentLocale) {
 
 export function cameraStudioDirective(locale: AgentLocale, previewAvailable: boolean, editorOnly = false): string {
   const studio = editorOnly ? {
-    'zh-CN': '本轮聊天可以在当前浏览器标签页打开本剧目的 3D 场景。从基础场景搭建剧情画面时，读取 camera-studio-production Skill，按名称查找基础场景，复制并命名，打开副本后继续编辑。先查看目标场景，按顺序操作，每次使用最新回执的版本。胶片挂接和导出请使用桌面端。',
-    en: 'This turn can open 3D scenes from the current drama in this browser tab. To build a variant, load the camera-studio-production skill, find the base scene by name, make a named copy, and open the copy before editing. Inspect the target scene first and make dependent edits sequentially using the latest receipt revision. Use the desktop app for roll attachments and exports.',
+    'zh-CN': '本轮可以在后台编辑本剧目的 3D 场景。从基础场景搭建剧情画面时，读取 camera-studio-production Skill，按名称查找基础场景，复制并命名，在后台继续编辑副本。先查看目标场景，按顺序操作，每次使用最新回执的版本。胶片挂接和导出请使用桌面端。',
+    en: 'This turn can edit 3D scenes in the current drama in the background. To build a variant, load the camera-studio-production skill, find the base scene by name, make a named copy, and edit the copy in the background. Inspect the target scene first and make dependent edits sequentially using the latest receipt revision. Use the desktop app for roll attachments and exports.',
   } : STUDIO_DIRECTIVE
+  const visibility = pick({
+    'zh-CN': '默认后台编辑、验收和预览。用目标 sceneId 直接调用 inspect_camera_studio，目标已打开时自动复用当前编辑器。只有用户明确要求在界面打开或展示场景时，才调用 open_camera_studio_scene 或胶片挂接工具并设置 showInUI:true。后台失败时保留当前界面，说明原因。',
+    en: 'Edit, verify and preview in the background by default. Call inspect_camera_studio with the target sceneId to reuse its visible editor or load it offscreen. Only set showInUI:true on open_camera_studio_scene or the roll attachment tool when the user explicitly requests opening or showing the scene in the UI. If background work fails, preserve the current view and report the issue.',
+  }, locale)
   const visualReview = previewAvailable ? {
     'zh-CN': '需要核对布景、构图或动画时，调用 preview_camera_studio_frames 获取渲染帧。建模后用 observe 的 object 或 focus 加对象 ID 多视角复查，修正后再核对。用 view 设置 Agent 临时摄像头的位置和朝向。本轮模型上下文只保留最近一帧，先记录当前观察，再换视角取帧。',
     en: 'Call preview_camera_studio_frames to review the set, composition, or animation. After modeling, use observe with object or focus and the object ID for multiple views. Correct and verify again. Set view to position and aim the private Agent camera. Only the latest frame remains in this turn’s model context. Record observations before capturing another view.',
@@ -177,7 +181,7 @@ export function cameraStudioDirective(locale: AgentLocale, previewAvailable: boo
     'zh-CN': '当前模型没有可用的预览图片格式。需要直接看渲染画面时，说明需要使用支持图片预览的模型。',
     en: 'The current model has no supported preview image format. Explain that direct visual review requires a model that accepts preview images when relevant.',
   }
-  return `${pick(studio, locale)}\n${pick(STUDIO_MODELING, locale)}\n${pick(STUDIO_POSING, locale)}\n${pick(STUDIO_PLACEMENT, locale)}\n${pick(visualReview, locale)}\n${pick(STUDIO_REPLY, locale)}`
+  return `${visibility}\n${pick(studio, locale)}\n${pick(STUDIO_MODELING, locale)}\n${pick(STUDIO_POSING, locale)}\n${pick(STUDIO_PLACEMENT, locale)}\n${pick(visualReview, locale)}\n${pick(STUDIO_REPLY, locale)}`
 }
 
 export function cameraStudioTools(
@@ -238,6 +242,7 @@ export function cameraStudioTools(
     } catch (error) { return toolError(signal?.aborted ? new CameraAgentError('ABORTED') : error) }
   }
 
+  const showInUI = z.boolean().optional().describe('Only true for an explicit user request to open the scene on screen. Defaults to background.')
   const [rename, remove] = stageCatalogChange.options
   const sceneIdSchema = cameraAgentInputs.openStage.shape.sceneId
   return {
@@ -278,8 +283,8 @@ export function cameraStudioTools(
       }),
       create_camera_studio_scene: tool({
         description: pick({
-          'zh-CN': '在当前剧目中新建名为 name 的空白 3D 场景。需要编辑时，用返回的 sceneId 调用 open_camera_studio_scene。',
-          en: 'Create an empty 3D scene with the supplied name in the current drama. To edit it, pass the returned sceneId to open_camera_studio_scene.',
+          'zh-CN': '在当前剧目中新建名为 name 的空白 3D 场景。继续编辑时，用返回的 sceneId 调用 inspect_camera_studio。',
+          en: 'Create an empty 3D scene with the supplied name in the current drama. To edit it, pass the returned sceneId to inspect_camera_studio.',
         }, locale),
         inputSchema: z.object({ name: z.string().trim().min(1).max(120) }).strict(),
         metadata: { impact: 'write', resource: 'camera-studio' } satisfies AgentToolMetadata,
@@ -293,8 +298,8 @@ export function cameraStudioTools(
       }),
       duplicate_camera_studio_scene: tool({
         description: pick({
-          'zh-CN': '按 sourceSceneId 复制当前剧目中的基础 3D 场景，用 name 命名副本。从场景列表确认源场景，使用回执中的副本 sceneId 调用 open_camera_studio_scene。',
-          en: 'Duplicate a base 3D scene in the current drama using sourceSceneId and name the copy. Identify the source in the scene list, then pass the returned copy sceneId to open_camera_studio_scene.',
+          'zh-CN': '按 sourceSceneId 复制当前剧目中的基础 3D 场景，用 name 命名副本。从场景列表确认源场景，使用回执中的副本 sceneId 调用 inspect_camera_studio。',
+          en: 'Duplicate a base 3D scene in the current drama using sourceSceneId and name the copy. Identify the source in the scene list, then pass the returned copy sceneId to inspect_camera_studio.',
         }, locale),
         inputSchema: z.object({
           sourceSceneId: cameraAgentInputs.openStage.shape.sceneId,
@@ -314,15 +319,15 @@ export function cameraStudioTools(
       }),
       open_camera_studio_scene: tool({
         description: pick(DESCRIPTIONS.openStage, locale),
-        inputSchema: cameraAgentInputs.openStage,
+        inputSchema: cameraAgentInputs.openStage.pick({ sceneId: true }).extend({ showInUI }),
         metadata: { impact: 'write', resource: 'camera-studio' } satisfies AgentToolMetadata,
-        async execute({ sceneId }, { abortSignal }) {
+        async execute({ sceneId, showInUI }, { abortSignal }) {
           try {
             if (abortSignal?.aborted) throw new CameraAgentError('ABORTED')
             const scenes = apiValue(await agentApi.listStageScenes(), locale)
             if (!scenes.some(({ id }) => id === sceneId)) throw new CameraAgentError('SCENE_NOT_FOUND')
             if (abortSignal?.aborted) throw new CameraAgentError('ABORTED')
-            const result = parseCameraAgentResult(await execute({ type: 'openStage', sceneId }, abortSignal))
+            const result = parseCameraAgentResult(await execute({ type: 'openStage', sceneId, ...(showInUI !== true && { background: true }) }, abortSignal))
             if (result.type !== 'openStage' || result.sceneId !== sceneId) throw new CameraAgentError('SCENE_MISMATCH')
             return result
           } catch (error) { return toolError(error) }
@@ -332,9 +337,9 @@ export function cameraStudioTools(
     ...(production && {
       open_camera_studio_for_roll: tool({
         description: pick(DESCRIPTIONS.openProductionStage, locale),
-        inputSchema: cameraAgentInputs.openProductionStage.pick({ sceneId: true, rollId: true }),
+        inputSchema: cameraAgentInputs.openProductionStage.pick({ sceneId: true, rollId: true }).extend({ showInUI }),
         metadata: { impact: 'write', resource: 'camera-studio' } satisfies AgentToolMetadata,
-        async execute({ sceneId, rollId }, { abortSignal }) {
+        async execute({ sceneId, rollId, showInUI }, { abortSignal }) {
           try {
             const stage = apiValue(await production.agentApi.listStageScenes(), locale).find(({ id }) => id === sceneId)
             if (!stage) throw new CameraAgentError('PRODUCTION_DESTINATION_UNAVAILABLE')
@@ -343,7 +348,7 @@ export function cameraStudioTools(
               rollId, stage: { id: stage.id, name: stage.name },
               ...(abortSignal ? { signal: abortSignal } : {}),
             })
-            const command = parseCameraAgentCommand({ ...cameraAgentInputs.openProductionStage.parse(target), type: 'openProductionStage' })
+            const command = parseCameraAgentCommand({ ...cameraAgentInputs.openProductionStage.parse(target), type: 'openProductionStage', ...(showInUI !== true && { background: true }) })
             const result = parseCameraAgentResult(await execute(command, abortSignal))
             if (result.type !== 'openProductionStage' || result.sceneId !== sceneId || result.rollId !== rollId) {
               throw new CameraAgentError('SCENE_MISMATCH')

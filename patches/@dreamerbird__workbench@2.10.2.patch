@@ -1,0 +1,330 @@
+--- a/dist/scene/assetLibrary/library.js
++++ b/dist/scene/assetLibrary/library.js
+@@ -128,7 +128,7 @@
+         const srcById = new Map();
+         // 模型内容哈希 → 当前持有该哈希条目的 id,用于跨源去重后定位替换
+         const modelIdByHash = new Map();
+-        for (const src of this.sources) {
++        for (const src of this.sources.slice()) {
+             let list;
+             try {
+                 list = await src.listEntries(kind);
+@@ -189,7 +189,7 @@
+             if (entry)
+                 return entry;
+         }
+-        for (const src of this.sources) {
++        for (const src of this.sources.slice()) {
+             const entry = await src.getEntry(id);
+             if (entry) {
+                 // 探源命中回填冷映射:renameEntry 的只读源守卫走 getEntrySource,
+--- a/dist/scene/selectionOutline.js
++++ b/dist/scene/selectionOutline.js
+@@ -56,6 +56,7 @@
+   uniform vec2 uResolution; // 蒙版物理像素尺寸
+   uniform float uThicknessPx; // 描边宽(物理像素)
+   uniform vec3 uColor;
++  uniform float uOpacity;
+ 
+   void main() {
+     // 蒙版内部(物体本体)不画:描边只出现在剪影外圈
+@@ -77,7 +78,7 @@
+       float alpha = acc / float(TAPS);
+     #endif
+     if (alpha <= 0.0) discard;
+-    gl_FragColor = vec4(uColor, alpha);
++    gl_FragColor = vec4(uColor, alpha * uOpacity);
+   }
+ `;
+ const OUTLINE_VERT = /* glsl */ `
+@@ -91,7 +92,7 @@
+  * 持有蒙版 RT 与合成着色器的描边渲染器。一个选中态一个实例,
+  * 卸载时 dispose(跟随 SelectionOutlineHighlight 的生命周期)。
+  */
+-export function createSelectionOutlineRenderer(cameraView) {
++export function createSelectionOutlineRenderer(cameraView, options) {
+     // 蒙版 RT:只要 r 通道够不够,RGBA8 最省;深度必须开(遮挡裁剪靠它)
+     const maskRT = new WebGLRenderTarget(1, 1, { depthBuffer: true });
+     // 蒙版材质:纯色、不吃雾、不吃色调映射,保证白是 1.0、黑是 0.0
+@@ -110,9 +111,13 @@
+             tMask: { value: maskRT.texture },
+             uResolution: { value: { x: 1, y: 1 } },
+             uThicknessPx: { value: DEFAULT_THICKNESS_PX },
++            uOpacity: { value: options?.opacity ?? 1 },
+             // ShaderMaterial 的输出不经过 three 的色彩空间转换,片元直写画布;
+-            // 所以这里直接给画布的 sRGB 值(0xffb020),不走 Color 的线性换算
+-            uColor: { value: new Vector3(1.0, 176 / 255, 32 / 255) },
++            // 所以这里直接给画布的 sRGB 值,不走 Color 的线性换算
++            uColor: { value: (() => {
++                const color = options?.color ?? SELECTION_OUTLINE_COLOR;
++                return new Vector3(((color >> 16) & 255) / 255, ((color >> 8) & 255) / 255, (color & 255) / 255);
++            })() },
+         },
+         vertexShader: OUTLINE_VERT,
+         fragmentShader: OUTLINE_FRAG,
+--- a/dist/scene/selectionOutline.d.ts
++++ b/dist/scene/selectionOutline.d.ts
+@@ -37,5 +37,8 @@
+  * 持有蒙版 RT 与合成着色器的描边渲染器。一个选中态一个实例,
+  * 卸载时 dispose(跟随 SelectionOutlineHighlight 的生命周期)。
+  */
+-export declare function createSelectionOutlineRenderer(cameraView: boolean): SelectionOutlineRenderer;
+-//# sourceMappingURL=selectionOutline.d.ts.map
+\ No newline at end of file
++export declare function createSelectionOutlineRenderer(cameraView: boolean, options?: {
++    color?: number;
++    opacity?: number;
++}): SelectionOutlineRenderer;
++//# sourceMappingURL=selectionOutline.d.ts.map
+--- a/dist/scene/collaboration/sharedUiPanel.js
++++ b/dist/scene/collaboration/sharedUiPanel.js
+@@ -1,4 +1,4 @@
+-import React, { useLayoutEffect, useRef, useState, useSyncExternalStore, } from 'react';
++import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, } from 'react';
+ import { useFrame, useThree } from '@react-three/fiber';
+ import { Vector3 } from 'three';
+ import { ArrowCounterClockwise, ArrowClockwise, Eye, EyeSlash, LockSimple, Robot, SignOut, TreeStructure, User, Users, } from '@phosphor-icons/react';
+@@ -6,13 +6,18 @@
+ import { getGizmoTargets } from '../PlacementManager';
+ import { Button } from '../ui/controls';
+ import { SharedStructure } from './SharedStructure';
++import { readSceneOutline } from '../sceneOutline';
++import { createSelectionOutlineRenderer } from '../selectionOutline';
++const AGENT_OUTLINE_COLOR = 0x7dd3fc;
++const AGENT_OUTLINE_OPACITY = 0.55;
++const AGENT_OUTLINE_THICKNESS_PX = 2;
+ function color(session) {
+     let index = 0;
+     for (const c of session)
+         index = (index * 31 + c.charCodeAt(0)) % 359;
+     return 'hsl(' + index + ' 72% 66%)';
+ }
+-export function SharedMarkers({ shared }) {
++export function SharedMarkers({ shared, activity }) {
+     const canvas = useThree((state) => state.gl.domElement);
+     const camera = useThree((state) => state.camera);
+     const invalidate = useThree((state) => state.invalidate);
+@@ -50,7 +55,7 @@
+         const root = canvas.closest('.cs-editor');
+         nodes.current = Array.from(root?.querySelectorAll('[data-shared-selection]') ?? []);
+         invalidate();
+-    }, [canvas, state, invalidate]);
++    }, [canvas, state, activity?.locked, invalidate]);
+     useFrame(() => {
+         if (!nodes.current.length)
+             return;
+@@ -75,33 +80,77 @@
+     });
+     return null;
+ }
+-function peerList({ status, targets }) {
+-    const labels = new Map(targets.map(({ uid, key }) => [uid, key]));
++function peerList(shared, view) {
++    const { status, targets } = view;
++    const names = readSceneOutline(shared.studio.sceneProps.project.sheet('Scene')).names;
++    const labels = new Map(targets.map(({ uid, key }) => [uid, names[key] ?? key]));
+     return (status?.peers ?? []).map((peer) => {
+         const reserved = status.leases
+             .filter((lease) => lease.session === peer.session)
+             .flatMap((lease) => lease.targets ?? []);
+         const locked = new Set(reserved);
+         const selection = new Set([...peer.selection, ...locked]);
+-        const resources = Array.from(selection, (uid) => labels.get(uid) ?? uid);
++        const resources = Array.from(selection, (uid) => labels.get(uid) ?? '').filter(Boolean);
+         return { ...peer, locked, selection, resources };
+     });
+ }
+-export function SharedLabels({ shared }) {
++export function SharedLabels({ shared, activity }) {
+     const t = useT();
+     const view = useSyncExternalStore(shared.subscribe, shared.view);
+     const { status, visible, targets } = view;
+-    const peers = peerList(view);
++    const peers = peerList(shared, view);
++    const names = visible ? readSceneOutline(shared.studio.sceneProps.project.sheet('Scene')).names : {};
++    const agentLocked = new Set(activity?.locked ?? []);
+     return (React.createElement(React.Fragment, null, visible &&
+         targets.map((target) => {
+-            const people = peers.filter((p) => p.session !== status?.self && p.selection.has(target.uid));
+-            if (!people.length)
++            const people = peers.filter((p) => p.session !== status?.self && p.locked.has(target.uid));
++            const agentOccupied = agentLocked.has(target.uid);
++            if (!people.length && !agentOccupied)
+                 return null;
+-            return (React.createElement("div", { key: target.uid, className: "cs-shared-label", "data-shared-selection": target.uid, hidden: true }, people.map((p) => (React.createElement("span", { key: p.session, style: { borderColor: color(p.session) } },
+-                p.locked.has(target.uid) && (React.createElement(LockSimple, { size: 12, "aria-label": t('shared.occupied') })),
+-                p.id)))));
++            const label = names[target.key] ?? target.key;
++            const title = label + ' · ' + t('shared.occupied');
++            return (React.createElement("div", { key: target.uid, className: "cs-shared-label", "data-shared-selection": target.uid, "data-shared-agent-lock": agentOccupied ? '' : undefined, title, hidden: true },
++                React.createElement("span", { "aria-label": title, style: { borderColor: agentOccupied ? '#7dd3fc' : color(people[0].session) } },
++                    React.createElement(LockSimple, { size: 12, "aria-hidden": true }))));
+         })));
+ }
++export function SharedAgentOutline({ shared, activity }) {
++    const invalidate = useThree((state) => state.invalidate);
++    const view = useSyncExternalStore(shared.subscribe, shared.view);
++    const rendererRef = useRef(null);
++    const uidsKey = (activity?.targets ?? []).join('\u0000');
++    const nodes = useMemo(() => {
++        if (!uidsKey)
++            return [];
++        const uids = new Set(uidsKey.split('\u0000'));
++        const keys = new Set(view.targets.filter(({ uid }) => uids.has(uid)).map(({ key }) => key));
++        if (!keys.size)
++            return [];
++        const projectId = shared.studio.sceneProps.project.address.projectId;
++        return getGizmoTargets().flatMap(([obj, node]) => obj.address.projectId === projectId &&
++            obj.address.sheetId === 'Scene' &&
++            keys.has(String(obj.address.objectKey)) &&
++            node.parent ? [node] : []);
++    }, [shared, view.targets, uidsKey]);
++    useEffect(() => {
++        const renderer = createSelectionOutlineRenderer(false, { color: AGENT_OUTLINE_COLOR, opacity: AGENT_OUTLINE_OPACITY });
++        rendererRef.current = renderer;
++        return () => {
++            renderer.dispose();
++            rendererRef.current = null;
++        };
++    }, []);
++    useEffect(() => {
++        invalidate();
++        return () => invalidate();
++    }, [nodes, invalidate]);
++    useFrame(({ gl, scene, camera, size, viewport }) => {
++        if (!nodes.length)
++            return;
++        rendererRef.current?.render(gl, scene, camera, nodes, size, viewport.dpr, AGENT_OUTLINE_THICKNESS_PX);
++    }, 1.5);
++    return null;
++}
+ function panelStatus(view) {
+     const error = view.error?.code ?? view.issue;
+     if (view.pending)
+@@ -126,7 +175,7 @@
+     const [structureOpen, setStructureOpen] = useState(false);
+     const view = useSyncExternalStore(shared.subscribe, shared.view);
+     const { status, visible, revision, drafts } = view;
+-    const peers = peerList(view);
++    const peers = peerList(shared, view);
+     const code = panelStatus(view);
+     const disabled = !view.online || view.editing || !!view.pending || !!view.lease;
+     const alert = !!(view.pending || view.issue || view.error || !view.online);
+@@ -162,9 +211,7 @@
+                         : peer.action;
+                     return (React.createElement("div", { key: peer.session, "data-shared-peer": peer.session, style: { borderColor: color(peer.session) } },
+                         peer.type === 'agent' ? (React.createElement(Robot, { size: 15 })) : (React.createElement(User, { size: 15 })),
+-                        React.createElement("strong", null,
+-                            peer.id,
+-                            peer.session === status?.self && ' · ' + t('shared.you')),
++                        peer.session === status?.self && (React.createElement("strong", null, t('shared.you'))),
+                         peer.locked.size > 0 && (React.createElement(LockSimple, { size: 13, "aria-label": t('shared.occupied') })),
+                         React.createElement("span", null, [action, resource].filter(Boolean).join(' · ') ||
+                             t('shared.online'))));
+--- a/dist/scene/collaboration/sharedUiPanel.d.ts
++++ b/dist/scene/collaboration/sharedUiPanel.d.ts
+@@ -1,11 +1,17 @@
+ import React from 'react';
+ import type { SharedWorkbench } from './sharedUi';
+-type Props = {
++import type { WorkbenchAgentActivity } from '../config';
++type PanelProps = {
+     shared: SharedWorkbench;
+     onLeave?: () => void;
+ };
+-export declare function SharedMarkers({ shared }: Props): null;
+-export declare function SharedLabels({ shared }: Props): React.JSX.Element;
+-export declare function SharedPanel({ shared, onLeave }: Props): React.JSX.Element;
++type ActivityProps = {
++    shared: SharedWorkbench;
++    activity?: WorkbenchAgentActivity;
++};
++export declare function SharedMarkers({ shared, activity }: ActivityProps): null;
++export declare function SharedLabels({ shared, activity }: ActivityProps): React.JSX.Element;
++export declare function SharedAgentOutline({ shared, activity }: ActivityProps): null;
++export declare function SharedPanel({ shared, onLeave }: PanelProps): React.JSX.Element;
+ export {};
+-//# sourceMappingURL=sharedUiPanel.d.ts.map
+\ No newline at end of file
++//# sourceMappingURL=sharedUiPanel.d.ts.map
+--- a/dist/scene/config.d.ts
++++ b/dist/scene/config.d.ts
+@@ -123,8 +123,14 @@
+     agent?: WorkbenchAgentConfig;
+ }
+ /** Props for the viewport and its workspace header. */
++export type WorkbenchAgentActivity = {
++    editing: boolean;
++    targets: readonly string[];
++    locked: readonly string[];
++};
+ export type WorkbenchViewportProps = {
+     collaboration?: SharedWorkbench;
++    agentActivity?: WorkbenchAgentActivity;
+     modeling?: ModelingConfig;
+     project: IProject;
+     onFlows?: (flows: WorkbenchFlows) => void;
+@@ -168,4 +174,4 @@
+     /** True during user input, edit modes, previews, pending saves or while unavailable. */
+     isUserEditing(): boolean;
+ }
+-//# sourceMappingURL=config.d.ts.map
+\ No newline at end of file
++//# sourceMappingURL=config.d.ts.map
+--- a/dist/scene/WorkbenchViewport.js
++++ b/dist/scene/WorkbenchViewport.js
+@@ -9,7 +9,7 @@
+ import { catalogModel } from './collaboration/modelCatalog';
+ import { SharedPathDrawRig } from './collaboration/SharedPathDrawRig';
+ import { HiddenObjects, useTreeVisibility } from './outlineVisibility';
+-import { SharedPanel, SharedMarkers, SharedLabels, } from './collaboration/sharedUiPanel';
++import { SharedPanel, SharedMarkers, SharedLabels, SharedAgentOutline, } from './collaboration/sharedUiPanel';
+ import { sharedUiEditing, useSharedUiEditing, } from './collaboration/sharedUiEditing';
+ import { LockSimple, LockSimpleOpen } from '@phosphor-icons/react';
+ import { flushSync } from 'react-dom';
+@@ -644,7 +644,7 @@
+  * UI 装配可配见 ./uiConfig:停靠框 portal 容器 / z-index 基准 / 语言
+  * (宿主已包 I18nProvider 时语言以宿主为准,ui.locale 仅自包时生效)。
+  */
+-export function WorkbenchViewport({ collaboration, project, modeling, onFlows, onError, includeDemoModel = true, demoDracoDecoderPath, viewportRendering, captureOnly = false, headerActions, onCloseScene, onSaveExport, objectContextMenu, }) {
++export function WorkbenchViewport({ collaboration, agentActivity, project, modeling, onFlows, onError, includeDemoModel = true, demoDracoDecoderPath, viewportRendering, captureOnly = false, headerActions, onCloseScene, onSaveExport, objectContextMenu, }) {
+     // WorkbenchViewport 本身在下面的 I18nProvider 外，单独订阅以更新直接渲染的文案。
+     useSyncExternalStore(onLanguageChange, getLanguage, getLanguage);
+     const t = useT();
+@@ -2522,7 +2522,7 @@
+     };
+     return (React.createElement(SceneI18nRoot, null,
+         React.createElement("div", { ref: sceneRef, className: "cs-editor" },
+-            collaboration && !captureOnly && (React.createElement(SharedLabels, { shared: collaboration })),
++            collaboration && !captureOnly && (React.createElement(SharedLabels, { shared: collaboration, activity: agentActivity })),
+             posePrompt && (React.createElement(ModelDialog, { className: "cs-operator-menu cs-pose-name", focusInput: true, "aria-label": t('pg.lib.savePose'), onDismiss: () => setPosePrompt(undefined) },
+                 React.createElement("form", { onSubmit: (event) => {
+                         event.preventDefault();
+@@ -2921,7 +2921,8 @@
+                                     : 'original'
+                                 : undefined, onPersisted: clearPending, selectLocked: !!placing, onObjectMenu: (key, x, y) => openMenu({ kind: 'object', target: { key, x, y } }) })),
+                     collaboration && !captureOnly && (React.createElement(React.Fragment, null,
+-                        React.createElement(SharedMarkers, { shared: collaboration }),
++                        React.createElement(SharedMarkers, { shared: collaboration, activity: agentActivity }),
++                        React.createElement(SharedAgentOutline, { shared: collaboration, activity: agentActivity }),
+                         !shotView && React.createElement(SharedPathDrawRig, { shared: collaboration }))),
+                     React.createElement(SelectionGizmo, { collaboration: collaboration, hidden: !sharedTransformAllowed ||
+                             !!placing ||
+--- a/dist/scene/WorkbenchViewport.d.ts
++++ b/dist/scene/WorkbenchViewport.d.ts
+@@ -16,7 +16,7 @@
+  * UI 装配可配见 ./uiConfig:停靠框 portal 容器 / z-index 基准 / 语言
+  * (宿主已包 I18nProvider 时语言以宿主为准,ui.locale 仅自包时生效)。
+  */
+-export declare function WorkbenchViewport({ collaboration, project, modeling, onFlows, onError, includeDemoModel, demoDracoDecoderPath, viewportRendering, captureOnly, headerActions, onCloseScene, onSaveExport, objectContextMenu, }: WorkbenchViewportProps): React.JSX.Element;
++export declare function WorkbenchViewport({ collaboration, agentActivity, project, modeling, onFlows, onError, includeDemoModel, demoDracoDecoderPath, viewportRendering, captureOnly, headerActions, onCloseScene, onSaveExport, objectContextMenu, }: WorkbenchViewportProps): React.JSX.Element;
+ /**
+  * i18n 嵌套判定(spec §7):宿主树已包 studio 的 I18nProvider →
+  * 原样渲染,语言以宿主为准(ui.locale 不生效);否则自包一层,
+@@ -33,4 +33,4 @@
+     flows: WorkbenchFlows;
+     onFlows?: (f: WorkbenchFlows) => void;
+ }): null;
+-//# sourceMappingURL=WorkbenchViewport.d.ts.map
+\ No newline at end of file
++//# sourceMappingURL=WorkbenchViewport.d.ts.map
