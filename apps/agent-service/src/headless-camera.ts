@@ -14,7 +14,7 @@ type Binding = CameraAgentScope & {
 }
 type Dispatch = { id: number; turnId: string; dramaId: string; sceneId: string; command: CameraAgentCommand }
 type Reply = { error?: string; pipe?: unknown; result?: {
-  revision?: number; path?: { revision: number }; track?: { revision: number }
+  revision?: number; directory?: { revision: number }; path?: { revision: number }; track?: { revision: number }
 } }
 type Run = (request: Dispatch, signal: AbortSignal) => Promise<Reply>
 declare global {
@@ -98,7 +98,7 @@ export function createHeadlessCamera(binding: Binding) {
               command.expectedRevision = last
             }
             const reply = await run(request, signal)
-            const versioned = type === 'listResources' ? reply.result?.path ?? reply.result?.track : reply.result
+            const versioned = type === 'listResources' ? reply.result?.directory ?? reply.result?.path ?? reply.result?.track : reply.result
             if (versioned?.revision !== undefined) {
               last = versioned.revision
               versioned.revision = base + last
