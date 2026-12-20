@@ -558,3 +558,24 @@ describe('DreamBird 2.7 modeling protocol', () => {
     expect(() => parseCameraAgentResult({ ...receipt, operation: { ...operation, objectId: 'model:Table' } }, command)).toThrow()
   })
 })
+
+it('binds transform scope, explicit baking consent and material slots to their receipts', () => {
+  const sceneId = 'test'
+  const objectId = 'model:Actor'
+  const parse = (operation: object) => parseCameraAgentCommand({ type: 'editStage', sceneId, expectedRevision: 1, operation })
+  const result = (operation: object) => ({ type: 'editStage', sceneId, revision: 2, operation })
+  const pack = { type: 'packTransform', objectId, property: 'position', axis: 'y' }
+  const unpack = { type: 'unpackTransform', objectId, clipId: 'clip', allowBake: false }
+  const paint = { type: 'updateMaterial', objectId, slot: 1, roughness: 0.7 }
+  const list = { type: 'listResources', sceneId, objectId, kind: 'materialSlots' }
+  expect(parseCameraAgentCommand(list)).toEqual(list)
+  expect(() => parseCameraAgentCommand({ ...list, objectId: undefined })).toThrow()
+  expect(() => parse({ type: 'packTransform', objectId, axis: 'z' })).toThrow()
+  expect(() => parse({ ...paint, slot: -1 })).toThrow()
+  expect(() => parse({ ...paint, slot: 0.5 })).toThrow()
+  const packed = result({ ...pack, clipId: 'clip' })
+  expect(parseCameraAgentResult(packed, parse(pack))).toEqual(packed)
+  expect(() => parseCameraAgentResult(packed, parse({ ...pack, axis: 'x' }))).toThrow('COMMAND_FAILED')
+  expect(() => parseCameraAgentResult(result({ ...unpack, allowBake: true }), parse(unpack))).toThrow('COMMAND_FAILED')
+  expect(() => parseCameraAgentResult(result({ ...paint, slot: 0 }), parse(paint))).toThrow('COMMAND_FAILED')
+})

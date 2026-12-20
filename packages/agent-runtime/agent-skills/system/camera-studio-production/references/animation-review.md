@@ -10,7 +10,9 @@
 
 先用 `list_camera_studio_resources` 查询 `kind: "animationTracks"` 和人物 `objectId`，读取现有轨道和片段。用 `edit_camera_studio_stage` 的 `createAnimationTrack` 新建轨道，使用回执中的 `trackId`。用 `insertAnimationClip` 指定 `objectId`、`trackId`、兼容骨架的 `assetId`、`startMs`、`sourceInMs`、`sourceOutMs` 和正整数 `repeat`。所有片段时间均为毫秒；场景结束时间为 `startMs + (sourceOutMs - sourceInMs) * repeat`。
 
-用 `updateAnimationClip` 修改片段时间，用 `moveAnimationClip` 移到另一条骨骼动作轨，用 `removeAnimationClip` 删除片段，用 `removeAnimationTrack` 删除轨道及其全部片段。每次使用最新的 `expectedRevision`。修改后重新查询轨道，并预览片段内部和交界处。
+用 `packTransform` 把对象的原生变换关键帧打包为片段。property 可选 position、rotation 或 scale，axis 可选 x、y 或 z，指定轴时需同时指定属性。通过 animationTracks 的 trackKind 区分 object 与 bone。用 `unpackTransform` 和 clipId 还原，只有明确允许采样烘焙时才传 allowBake=true。
+
+用 `updateAnimationClip` 单独调整 startMs、sourceInMs、sourceOutMs、repeat 或 playbackCurve。插入和更新均可传四个 0 到 1 的坐标 [x1,y1,x2,y2] 设置播放曲线，传 [0,0,1,1] 恢复线性。用 `moveAnimationClip` 移到另一条骨骼动作轨，可同时传 startMs 设置新起点，用 `removeAnimationClip` 删除片段，用 `removeAnimationTrack` 删除轨道及其全部片段。每次使用最新的 `expectedRevision`。修改后重新查询轨道，并预览片段内部和交界处。
 
 同一轨道中的片段可首尾相接，不能重叠。跨轨叠加骨骼动作时，明确设置混合方式、权重和遮罩，检查静音与独奏状态。见 [多对象与动画编辑流程](workbench-24.md)。片段终点不得超过场景时长，确需更长画面时先用 `extendTimeline` 延长。
 

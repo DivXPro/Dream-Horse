@@ -19,7 +19,7 @@ const previewView = z.object({ position: vector, target: vector, fov: z.number()
 export type CameraPreviewView = z.infer<typeof previewView>
 const safeText = z.string().min(1).regex(/^[^\u0000-\u001f\u007f]+$/)
 const resourceId = safeText.max(255)
-const resourceKind = z.enum(['model', 'pose', 'animation', 'path', 'poseControls', 'animationTracks', 'animationFrames', 'pathClips', 'timelineKeys', 'pathPoints'])
+const resourceKind = z.enum(['model', 'pose', 'animation', 'path', 'poseControls', 'animationTracks', 'animationFrames', 'pathClips', 'timelineKeys', 'pathPoints', 'materialSlots'])
 const progress = z.number().finite().min(0).max(100)
 const output = z.object({
   width: z.number().int().min(1).max(16_384),
@@ -75,6 +75,11 @@ const duplicateObject = z.object({
   type: z.literal('duplicateObject'), objectId: modelId,
   name: placementName.max(64).regex(/^[^/]+$/),
 }).strict()
+const editOutline = z.object({
+  type: z.literal('editOutline'), action: z.enum(['hide', 'show', 'moveToFront']),
+  objectIds: z.array(z.union([objectId, z.literal('property:Key Light')])).min(1).max(1024)
+    .refine(ids => new Set(ids).size === ids.length),
+}).strict()
 const setParent = z.object({
   type: z.literal('setParent'), objectId: modelId, parentId: modelId.nullable(),
 }).strict()
@@ -104,7 +109,7 @@ const materialTextureId = z.string().max(256).refine((value) =>
 const materialUpdateFields = ['color', 'metalness', 'roughness', 'opacity', 'transmission', 'ior',
   'mapBlobId', 'normalMapBlobId', 'roughnessMapBlobId', 'metalnessMapBlobId', 'emissiveMapBlobId'] as const
 const updateMaterial = z.object({
-  type: z.literal('updateMaterial'), objectId: modelId,
+  type: z.literal('updateMaterial'), objectId: modelId, slot: z.number().int().nonnegative().safe().optional(),
   color: materialColor.optional(),
   metalness: materialUnit.optional(),
   roughness: materialUnit.optional(),
@@ -190,6 +195,13 @@ const stripTiming = {
 const playbackCoordinate = z.number().finite().min(0).max(1)
 const playbackCurve = z.tuple([playbackCoordinate, playbackCoordinate, playbackCoordinate, playbackCoordinate])
   .describe('Playback Bézier control points [x1, y1, x2, y2] in the unit square. Pass [0, 0, 1, 1] for linear playback.')
+const packTransform = z.object({
+  type: z.literal('packTransform'), objectId: modelId,
+  property: z.enum(['position', 'rotation', 'scale']).optional(), axis: z.enum(['x', 'y', 'z']).optional(),
+}).strict()
+const unpackTransform = z.object({
+  type: z.literal('unpackTransform'), objectId: modelId, clipId: resourceId, allowBake: z.boolean().optional(),
+}).strict()
 const createAnimationTrack = z.object({ type: z.literal('createAnimationTrack'), objectId: modelId }).strict()
 const removeAnimationTrack = z.object({ type: z.literal('removeAnimationTrack'), objectId: modelId, trackId: resourceId }).strict()
 const insertAnimationClip = z.object({
@@ -427,15 +439,16 @@ const editActionKeys = z.object({ type: z.literal('editActionKeys'), objectId: m
 }).strict()
 const stageOperation = z.discriminatedUnion('type', [
   editPath, createAnchor, setAnchorParent, setCameraAim, editGeometry,
-  duplicateObject, setParent, updateProperty, transformModels, importModel, editTimelineKeys,
+  duplicateObject, setParent, editOutline, updateProperty, transformModels, importModel, editTimelineKeys,
   selectModels, bakeModel, editModifiers, createMesh, editTopology, editMeshes, setTrackBlend, setClipBlend, setActionCurve, editActionKeys,
   z.object({ type: z.literal('executePipe'), script: pipeScript }).strict(),
   placeModel, placePrimitive, updateMaterial, transformModel, deleteObject, renameObject, createGroup, updateGroup, deleteGroup, transformGroup,
-  createPath, createCustomPath, bindPath, insertPathClip, updatePathClip, removePathClip, setRootMotion, applyAnimation, createAnimationTrack, removeAnimationTrack,
+  createPath, createCustomPath, bindPath, insertPathClip, updatePathClip, removePathClip, setRootMotion, applyAnimation, packTransform, unpackTransform, createAnimationTrack, removeAnimationTrack,
   insertAnimationClip, updateAnimationClip, moveAnimationClip, removeAnimationClip, applyPose, applyCustomPose, adjustPose,
   setActionKeyframe, moveActionKeyframe, deleteActionKeyframe, bindCameraPath, unbindCameraPath, setCameraPathKeyframe,
   extendTimeline, seekTimeline,
-]).refine(operation => {
+]).refine(operation => operation.type !== 'packTransform' || operation.axis === undefined || operation.property !== undefined,
+  { message: 'A transform axis requires a property.' }).refine(operation => {
   if (operation.type !== 'editTimelineKeys' || !operation.additionalTracks) return true
   const tracks = [operation, ...operation.additionalTracks]
   const ids = new Set(tracks.map(track => JSON.stringify([track.objectId, track.property])))
@@ -483,7 +496,7 @@ export const cameraAgentInputs = {
   listResources: z.object({
     sceneId, kind: resourceKind, query: z.string().trim().min(1).max(120).optional(),
     rig: resourceId.optional(), offset: z.number().int().nonnegative().safe().optional(),
-    objectId: modelId.optional().describe('Model to inspect for poses, pose controls, animation tracks, timeline keys, or path clips.'),
+    objectId: modelId.optional().describe('Model to inspect for material slots, poses, pose controls, animation tracks, timeline keys, or path clips.'),
     property: timelineProperty.optional().describe('For timelineKeys, pose or a transform component such as rotation.z.'),
     pathId: pathId.optional().describe('For pathPoints, the scene path to inspect.'),
     poseAssetId: resourceId.optional().describe('For kind pose, fetch this exact entry with its bone transforms.'),
@@ -559,6 +572,7 @@ const command = z.discriminatedUnion('type', [
   if (animationAssetId !== undefined || timesSeconds !== undefined) return false
   if (kind === 'pose') return timeSeconds === undefined
   if (kind === 'poseControls') return Boolean(objectId) && timeSeconds !== undefined && !poseAssetId
+  if (kind === 'materialSlots') return Boolean(objectId) && !value.query && !value.rig && !poseAssetId && timeSeconds === undefined
   if (kind === 'animationTracks' || kind === 'pathClips') return Boolean(objectId) && !poseAssetId && timeSeconds === undefined
   return objectId === undefined && poseAssetId === undefined && timeSeconds === undefined
 }, {
@@ -698,7 +712,8 @@ const result = z.union([
       id: resourceId, label: z.string().max(255), rig: resourceId.optional(),
       durationSeconds: seconds.optional(), closed: z.boolean().optional(), bones: poseBones.optional(),
       position: vector.optional(), quaternion: ikQuaternion.optional(), canRotate: z.boolean().optional(),
-      ...trackBlend,
+      slot: revision.optional(),
+      ...trackBlend, trackKind: z.enum(['bone', 'object']).optional(),
       clips: z.array(z.object({ id: resourceId, assetId: resourceId, ...stripTiming, ...clipBlend,
         playbackCurve: playbackCurve.optional(), baked: z.boolean().optional(), rootMotionMode: setRootMotion.shape.mode.optional(),
       }).strict()).optional(),
@@ -731,12 +746,13 @@ const result = z.union([
         motion: z.array(z.object({ tool: resourceId, data: z.record(z.string(), z.unknown()) }).strict()).optional(),
         stripIds: z.array(resourceId), clipIds: z.array(resourceId), jobIds: z.array(resourceId) }).strict(),
       placeModel.extend({ objectId: modelId }), placePrimitive.extend({ objectId: modelId }), updateMaterial,
-      duplicateObject.extend({ createdId: modelId }), setParent, updateProperty, transformModels, importModel.extend({ assetId: resourceId }), editTimelineKeys,
+      duplicateObject.extend({ createdId: modelId }), setParent, editOutline, updateProperty, transformModels, importModel.extend({ assetId: resourceId }), editTimelineKeys,
       transformModel, deleteObject, renameObject, createGroup.extend({ groupId }), updateGroup, deleteGroup, transformGroup,
       createPath.extend({ pathId }), createCustomPath.extend({ pathId }), bindPath,
       editPath.extend({ createdPointKey: pointKey.optional(), pathDeleted: z.boolean().optional() }),
       createAnchor.extend({ objectId: anchorId }), setAnchorParent, setCameraAim,
       insertPathClip.extend({ clipId: resourceId }), updatePathClip, removePathClip, setRootMotion, applyAnimation,
+      packTransform.extend({ clipId: resourceId }), unpackTransform,
       createAnimationTrack.extend({ trackId: resourceId }), removeAnimationTrack,
       insertAnimationClip.extend({ clipId: resourceId }), updateAnimationClip, moveAnimationClip, removeAnimationClip,
       applyPose, applyCustomPose, adjustPose,
@@ -803,7 +819,7 @@ export function matchesStageEdit(
   if (operation.type === 'importModel') {
     return sameEditValue({ ...operation, assetId: 'model-' + operation.blobId }, receipt)
   }
-  if (operation.type === 'setParent' || operation.type === 'updateProperty' || operation.type === 'transformModels' ||
+  if (operation.type === 'setParent' || operation.type === 'editOutline' || operation.type === 'updateProperty' || operation.type === 'transformModels' ||
       operation.type === 'editTimelineKeys') {
     return sameEditValue(operation, receipt)
   }
@@ -821,10 +837,12 @@ export function matchesStageEdit(
       (operation.type !== 'editTopology' || (receipt.type === 'editTopology' && receipt.expectedGeneration === operation.expectedGeneration)) &&
       sameEditValue(operation.ops, receipt.ops)
   }
+  if (operation.type === 'unpackTransform') return sameEditValue(operation, receipt)
   if (operation.type === 'updateMaterial' || operation.type === 'updateAnimationClip' || operation.type === 'moveAnimationClip') {
     return sameEditValue(operation, receipt)
   }
-  if (operation.type === 'insertAnimationClip' && receipt.type === 'insertAnimationClip') {
+  if ((operation.type === 'insertAnimationClip' && receipt.type === 'insertAnimationClip') ||
+      (operation.type === 'packTransform' && receipt.type === 'packTransform')) {
     const { clipId: _clipId, ...echo } = receipt
     return sameEditValue(operation, echo)
   }

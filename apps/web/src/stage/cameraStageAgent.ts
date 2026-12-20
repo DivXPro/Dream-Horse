@@ -11,7 +11,7 @@ import { editStageResource } from './cameraStageResources.js'
 type ListResources = Extract<CameraAgentCommand, { type: 'listResources' }>
 type EditStage = Extract<CameraAgentCommand, { type: 'editStage' }>
 
-export async function listCameraStageResources(api: WorkbenchApi, command: ListResources, readScene: WorkbenchHandle['getCommittedSceneState'], signal: AbortSignal) {
+export async function listCameraStageResources(api: WorkbenchApi, command: ListResources, readScene: WorkbenchHandle['getCommittedSceneState'], signal: AbortSignal, registeredSlots?: readonly string[]) {
   const { sceneId, kind, objectId, poseAssetId, offset = 0 } = command
   if (kind === 'timelineKeys' || kind === 'pathPoints') throw new CameraAgentError('INVALID_STAGE_EDIT')
   if (kind === 'pathClips') {
@@ -25,17 +25,25 @@ export async function listCameraStageResources(api: WorkbenchApi, command: ListR
     })), ...(nextOffset < clips.length && { nextOffset }) }
   }
   if (kind === 'animationFrames') return readAnimationFrames(command, signal)
+  if (kind === 'materialSlots') {
+    if (!objectId) throw new CameraAgentError('INVALID_STAGE_EDIT')
+    if (!registeredSlots) await waitForMountedStageObject(api, objectId, signal)
+    const slots = registeredSlots ?? (await api.materials.list({ objectId })).map(slot => slot.slotKey)
+    const entries = slots.slice(offset, offset + 32).map((id, index) => ({ id, slot: offset + index, label: id }))
+    const nextOffset = offset + entries.length
+    return { type: command.type, sceneId, kind, entries, ...(nextOffset < slots.length && { nextOffset }) }
+  }
   if (kind === 'animationTracks') {
     if (!objectId) throw new CameraAgentError('INVALID_STAGE_EDIT')
     await waitForMountedStageObject(api, objectId, signal)
     const { tracks } = await api.animationStrips.list({ objectId })
-    const entries = tracks.filter((track) => !track.kind || track.kind === 'bone').map((track) => ({
-      id: track.id, label: track.id,
+    const entries = tracks.map((track) => ({
+      id: track.id, label: track.id, trackKind: track.kind ?? 'bone',
       blend: track.blend, influence: track.influence, mute: track.mute, solo: track.solo,
-      clips: track.strips.map(({ id, assetId, startMs, sourceInMs, sourceOutMs, repeat, rootMotion,
+      clips: track.strips.map(({ id, assetId, startMs, sourceInMs, sourceOutMs, repeat, playbackCurve, rootMotion,
         influence, mask, blendInMs, blendOutMs, autoCrossfade, baked }) => ({
         influence, mask, blendInMs, blendOutMs, autoCrossfade, baked,
-        id, assetId, startMs, sourceInMs, sourceOutMs, repeat: repeat ?? 1, ...(rootMotion && { rootMotionMode: rootMotion.mode }),
+        id, assetId, startMs, sourceInMs, sourceOutMs, playbackCurve, repeat: repeat ?? 1, ...(rootMotion && { rootMotionMode: rootMotion.mode }),
       })),
     }))
     const page = entries.slice(offset, offset + 32)
@@ -112,7 +120,7 @@ function jsonFields<T>(ops: T): JsonFields<T> {
 
 async function runStageEdit(api: WorkbenchApi, project: IProject, { expectedRevision, operation }: EditStage, signal: AbortSignal, seek: (position: number) => void, readScene?: WorkbenchHandle['getCommittedSceneState']) {
   if (operation.type === 'editGeometry' || operation.type === 'duplicateObject' || operation.type === 'setParent' || operation.type === 'importModel' ||
-      operation.type === 'updateProperty' || operation.type === 'transformModels' || operation.type === 'editTimelineKeys') {
+      operation.type === 'editOutline' || operation.type === 'updateProperty' || operation.type === 'transformModels' || operation.type === 'editTimelineKeys') {
     throw new CameraAgentError('INVALID_STAGE_EDIT')
   }
   if ('objectId' in operation && operation.type !== 'deleteObject' && operation.type !== 'renameObject') {
@@ -198,7 +206,7 @@ async function runStageEdit(api: WorkbenchApi, project: IProject, { expectedRevi
         if (operation[field] !== undefined) values[field] = operation[field] ?? ''
       }
       const slots = await api.materials.list({ objectId: operation.objectId })
-      const slot = slots[0]
+      const slot = slots[operation.slot ?? 0]
       if (!slot) throw new CameraAgentError('INVALID_STAGE_EDIT')
       assertCameraAgentActive(signal)
       const { revision } = await api.materials.update({
@@ -312,6 +320,19 @@ async function runStageEdit(api: WorkbenchApi, project: IProject, { expectedRevi
       const { revision } = await api.animations.apply({ objectId, assetId, expectedRevision })
       return { revision, operation }
     }
+    case 'packTransform': {
+      const { objectId, property, axis } = operation
+      const { revision, stripId } = await api.animationStrips.packTransform({
+        objectId, expectedRevision, ...(property && { propPath: axis ? [property, axis] : [property] }),
+      })
+      return { revision, operation: { ...operation, clipId: stripId } }
+    }
+    case 'unpackTransform': {
+      const { revision } = await api.animationStrips.unpackTransform({
+        objectId: operation.objectId, stripId: operation.clipId, allowBake: operation.allowBake ?? false, expectedRevision,
+      })
+      return { revision, operation }
+    }
     case 'createAnimationTrack': {
       const { revision, trackId } = await api.animationStrips.createTrack({ objectId: operation.objectId, kind: 'bone', expectedRevision })
       return { revision, operation: { ...operation, trackId } }
@@ -327,11 +348,19 @@ async function runStageEdit(api: WorkbenchApi, project: IProject, { expectedRevi
     }
     case 'updateAnimationClip': {
       const { type: _type, clipId, ...args } = operation
-      const { revision } = await api.animationStrips.updateTiming({ ...args, stripId: clipId, expectedRevision })
+      const { tracks } = await api.animationStrips.list({ objectId: args.objectId })
+      const strip = tracks.flatMap(track => track.strips).find(strip => strip.id === clipId)
+      if (!strip) throw new CameraAgentError('INVALID_STAGE_EDIT')
+      const { revision } = await api.animationStrips.updateTiming({
+        objectId: args.objectId, stripId: clipId, expectedRevision,
+        startMs: args.startMs ?? strip.startMs, sourceInMs: args.sourceInMs ?? strip.sourceInMs,
+        sourceOutMs: args.sourceOutMs ?? strip.sourceOutMs, repeat: args.repeat ?? strip.repeat ?? 1,
+        ...(args.playbackCurve && { playbackCurve: args.playbackCurve }),
+      })
       return { revision, operation }
     }
     case 'moveAnimationClip': {
-      const { revision } = await api.animationStrips.moveToTrack({ objectId: operation.objectId, stripId: operation.clipId, trackId: operation.trackId, expectedRevision })
+      const { revision } = await api.animationStrips.moveToTrack({ objectId: operation.objectId, stripId: operation.clipId, trackId: operation.trackId, ...(operation.startMs !== undefined && { startMs: operation.startMs }), expectedRevision })
       return { revision, operation }
     }
     case 'removeAnimationClip': {

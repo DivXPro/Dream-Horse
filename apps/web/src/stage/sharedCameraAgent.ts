@@ -193,6 +193,12 @@ export function availableGeometryActions(state: unknown, objectId: string) {
   return geometryActions.filter(action => item?.operations.includes(action))
 }
 
+export function sharedMaterialSlots(state: unknown, uid: string) {
+  const item = readScene(state).items.get(uid)
+  if (!item) return invalid()
+  return item.solid ? ['body_tbs0x9'] : item.entry.materialSlots ?? []
+}
+
 export function resolver(state: unknown) {
   const index = readScene(state)
   const ids = new Map([...index.items.values()].map(item => ['model:' + item.key, item.uid]))
@@ -1445,6 +1451,14 @@ export async function cameraPipePlan(state: unknown, script: string, api: Workbe
   }
 }
 
+function stripCurve(curve: [number, number, number, number] | undefined) {
+  return curve && curve[0] === curve[1] && curve[2] === curve[3] ? 'linear' : curve
+}
+
+function stripSeconds(ms: number | undefined) {
+  return ms === undefined ? undefined : ms / 1000
+}
+
 export async function editSharedStage(
   shared: SharedCameraScene, command: Edit, signal: AbortSignal,
   api: WorkbenchApi, dramaId: string, motionHost?: SharedMotionHost,
@@ -1457,6 +1471,23 @@ export async function editSharedStage(
     commands.push({ uid, operation, args, ...(options && { options: Object.fromEntries(Object.entries(options).filter(([, v]) => v !== undefined)) }) })
   let result: unknown = op
   switch (op.type) {
+    case 'editOutline': {
+      const raw = readScene(state).objects['Workbench / Tree']?.layout
+      const layout = typeof raw === 'string' && raw ? JSON.parse(raw) : {}
+      const field = op.action === 'moveToFront' ? 'order' : 'hidden'
+      const previous: string[] = layout[field] ?? []
+      const keys = op.objectIds.map(id => {
+        resolve(id)
+        return id.slice(id.indexOf(':') + 1)
+      })
+      const selected = new Set(keys)
+      if (selected.size !== keys.length) return invalid()
+      const rest = previous.filter(key => !selected.has(key))
+      const next = op.action === 'moveToFront' ? [...keys, ...rest]
+        : op.action === 'hide' ? [...new Set([...previous, ...keys])] : rest
+      add('scene:tree', 'tree_layout', [field, next])
+      break
+    }
     case 'duplicateObject': {
       add(resolve(op.objectId), 'duplicate', [crypto.randomUUID(), op.name])
       result = { ...op, createdId: 'model:' + op.name }
@@ -1531,8 +1562,7 @@ export async function editSharedStage(
     }
     case 'updateMaterial': {
       const uid = resolve(op.objectId)
-      const item = readScene(state).items.get(uid)
-      const slot = item?.solid ? 'body_tbs0x9' : item?.entry.materialSlots?.[0]
+      const slot = sharedMaterialSlots(state, uid)[op.slot ?? 0]
       if (typeof slot !== 'string' || !slot) return invalid()
       const scalars = ['metalness', 'roughness', 'opacity', 'transmission', 'ior'] as const
       const textures = ['mapBlobId', 'normalMapBlobId', 'roughnessMapBlobId',
@@ -1669,10 +1699,21 @@ export async function editSharedStage(
       const found = doc && findAnimationStrip(doc, op.clipId)
       if (!found) return invalid()
       add(uid, 'move_strip', [op.clipId, found.track.id], {
-        start: op.startMs / 1000, source_in: op.sourceInMs / 1000, source_out: op.sourceOutMs / 1000, repeat: op.repeat,
+        start: stripSeconds(op.startMs), source_in: stripSeconds(op.sourceInMs),
+        source_out: stripSeconds(op.sourceOutMs), repeat: op.repeat, curve: stripCurve(op.playbackCurve),
       })
       break
     }
+    case 'packTransform': {
+      const clipId = crypto.randomUUID()
+      const scope = op.axis ? op.property + '.' + op.axis : op.property ?? '*'
+      add(resolve(op.objectId), 'pack_transform', [clipId, scope])
+      result = { ...op, clipId }
+      break
+    }
+    case 'unpackTransform':
+      add(resolve(op.objectId), 'unpack_transform', [op.clipId, op.allowBake ?? false])
+      break
     case 'createAnimationTrack': {
       const trackId = crypto.randomUUID()
       add(resolve(op.objectId), 'add_bone_track', [trackId])
@@ -1692,13 +1733,14 @@ export async function editSharedStage(
     case 'insertAnimationClip': {
       const clipId = crypto.randomUUID()
       const uid = resolve(op.objectId)
-      add(uid, 'insert_strip', [op.trackId, clipId, op.assetId, op.startMs, op.sourceOutMs, op.repeat])
-      if (op.sourceInMs) add(uid, 'move_strip', [clipId, op.trackId], { source_in: op.sourceInMs / 1000 })
+      add(uid, 'insert_strip', [op.trackId, clipId, op.assetId, op.startMs, op.sourceOutMs, op.repeat], {
+        sourceInMs: op.sourceInMs || undefined, curve: op.playbackCurve,
+      })
       result = { ...op, clipId }
       break
     }
     case 'removeAnimationClip': add(resolve(op.objectId), 'remove_strip', [op.clipId]); break
-    case 'moveAnimationClip': add(resolve(op.objectId), 'move_strip', [op.clipId, op.trackId]); break
+    case 'moveAnimationClip': add(resolve(op.objectId), 'move_strip', [op.clipId, op.trackId], { start: stripSeconds(op.startMs) }); break
     case 'setRootMotion': add(resolve(op.objectId), 'root_motion', [op.mode], {
       strip: op.clipId,
       settings: JSON.stringify({ mode: op.mode, ...(op.synchronization && { synchronization: op.synchronization }) }),

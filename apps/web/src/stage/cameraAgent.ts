@@ -1,4 +1,4 @@
-import { availableGeometryActions, cameraPipePlan, editSharedCamera, editSharedStage, sharedCameraSnapshot, submitCameraEdits, type SharedCameraScene, type SharedMotionHost } from './sharedCameraAgent.js'
+import { availableGeometryActions, cameraPipePlan, editSharedCamera, editSharedStage, resolver, sharedMaterialSlots, sharedCameraSnapshot, submitCameraEdits, type SharedCameraScene, type SharedMotionHost } from './sharedCameraAgent.js'
 import { pipeError } from './pipeError.js'
 import { withModelingAccess } from './modelingAccess.js'
 import { characterPathClipProgress, parseCharacterPathTimeline } from '@camera-sdk/characterPaths/timeline.js'
@@ -322,7 +322,10 @@ export async function runCameraAgentCommand(
         if ('value' in result) throw new CameraAgentError('INVALID_STAGE_EDIT')
         return result
       }
-      const result = await listCameraStageResources(api, command, editor.getCommittedSceneState, signal)
+      const result = await listCameraStageResources(api, command, editor.getCommittedSceneState, signal,
+        observed && command.kind === 'materialSlots' && command.objectId
+          ? sharedMaterialSlots(observed.state, resolver(observed.state)(command.objectId)) : undefined)
+      if (shared) sharedCameraSnapshot(shared, observed?.revision)
       assertCameraAgentActive(signal)
       return result
     }
