@@ -1,3 +1,5 @@
+import { readAssetDirectory } from './sharedAgentAssets.js'
+import { runtimeResources } from './sharedAgentSnapshots.js'
 import { availableGeometryActions, cameraPipePlan, editSharedCamera, editSharedStage, resolver, sharedMaterialSlots, sharedCameraSnapshot, submitCameraEdits, type SharedCameraScene, type SharedMotionHost } from './sharedCameraAgent.js'
 import { pipeError } from './pipeError.js'
 import { withModelingAccess } from './modelingAccess.js'
@@ -280,6 +282,24 @@ export async function runCameraAgentCommand(
       }
     }
     case 'listResources': {
+      if (command.kind === 'sceneAssets' || command.kind === 'runtimeExtensions') {
+        if (!observed || !shared) throw new CameraAgentError('INVALID_STAGE_EDIT')
+        const { kind, offset = 0, query } = command
+        const library = kind === 'sceneAssets' ? await readAssetDirectory(shared.sceneUrl, observed, signal) : undefined
+        const rows = library
+          ? library.assets.map(({ id, label, ...details }) => ({ id, label, details }))
+          : extensionEntries(runtimeResources(observed.state, shared.client.view().status?.access.runtimeCatalog))
+        assertCameraAgentActive(signal)
+        sharedCameraSnapshot(shared, observed.revision)
+        const filtered = query ? rows.filter(row => [row.id, row.label].some(value =>
+          value.toLowerCase().includes(query.toLowerCase()))) : rows
+        const entries = filtered.slice(offset, offset + 8)
+        const nextOffset = offset + entries.length
+        return parseCameraAgentResult({
+          type: command.type, sceneId, kind, entries, directory: { revision: observed.revision, offset, ...(library && { storedRevision: library.storedRevision }) },
+          ...(nextOffset < filtered.length && { nextOffset }),
+        }, command)
+      }
       if (command.kind === 'pathPoints') {
         const { pathId, offset = 0 } = command
         if (!pathId) throw new CameraAgentError('INVALID_STAGE_EDIT')
@@ -503,4 +523,11 @@ export async function runCameraAgentCommand(
       return { type: command.type, sceneId, ...saved }
     }
   }
+}
+
+function extensionEntries({ catalog, instances }: ReturnType<typeof runtimeResources>) {
+  return [
+    ...catalog.map(details => ({ id: details.id + '@' + details.version, label: details.id, details })),
+    ...instances.map(details => ({ id: details.instanceId, label: details.extension, details })),
+  ]
 }

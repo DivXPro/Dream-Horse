@@ -1,7 +1,7 @@
 import { pipeError } from './pipeError.js'
 import type { WorkbenchApi, WorkbenchHandle, SceneObjectId } from '@dreamerbird/workbench'
 import type { IProject } from '@dreamerbird/core'
-import { CameraAgentError, parseCameraAgentResult, type CameraAgentCommand } from '@dreamloom/script-core'
+import { requiresStageAuthority, CameraAgentError, parseCameraAgentResult, type CameraAgentCommand } from '@dreamloom/script-core'
 import { assertCameraAgentActive, waitForCameraJob } from './desktopCamera.js'
 import { adjustCharacterPose, editCharacterPose, readCharacterRig, readLibraryPose, withPoseControls } from './cameraStagePose.js'
 import { setStageObjectName } from './stageObjectNames.js'
@@ -13,7 +13,7 @@ type EditStage = Extract<CameraAgentCommand, { type: 'editStage' }>
 
 export async function listCameraStageResources(api: WorkbenchApi, command: ListResources, readScene: WorkbenchHandle['getCommittedSceneState'], signal: AbortSignal, registeredSlots?: readonly string[]) {
   const { sceneId, kind, objectId, poseAssetId, offset = 0 } = command
-  if (kind === 'timelineKeys' || kind === 'pathPoints') throw new CameraAgentError('INVALID_STAGE_EDIT')
+  if (kind === 'sceneAssets' || kind === 'runtimeExtensions' || kind === 'timelineKeys' || kind === 'pathPoints') throw new CameraAgentError('INVALID_STAGE_EDIT')
   if (kind === 'pathClips') {
     if (!objectId) throw new CameraAgentError('INVALID_STAGE_EDIT')
     await waitForMountedStageObject(api, objectId, signal)
@@ -119,7 +119,7 @@ function jsonFields<T>(ops: T): JsonFields<T> {
 }
 
 async function runStageEdit(api: WorkbenchApi, project: IProject, { expectedRevision, operation }: EditStage, signal: AbortSignal, seek: (position: number) => void, readScene?: WorkbenchHandle['getCommittedSceneState']) {
-  if (operation.type === 'editGeometry' || operation.type === 'duplicateObject' || operation.type === 'setParent' || operation.type === 'importModel' ||
+  if (requiresStageAuthority(operation) || operation.type === 'editGeometry' || operation.type === 'duplicateObject' || operation.type === 'setParent' || operation.type === 'importModel' ||
       operation.type === 'editOutline' || operation.type === 'updateProperty' || operation.type === 'transformModels' || operation.type === 'editTimelineKeys') {
     throw new CameraAgentError('INVALID_STAGE_EDIT')
   }

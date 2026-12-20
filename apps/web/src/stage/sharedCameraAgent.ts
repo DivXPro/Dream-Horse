@@ -9,7 +9,9 @@ import { determinePoseFrameMode } from '@camera-sdk/poseMode/poseFrame.js'
 import { multiTopologyBatch } from '@camera-sdk/agent/commands/topology.js'
 import { readScene } from '@camera-sdk/collaboration/domainScene.js'
 import { geometryActions } from '@dreamloom/script-core/camera-agent'
-import { propertyTargets } from '@camera-sdk/collaboration/domainProperty.js'
+import { resolver, snapshotCommands } from './sharedAgentSnapshots.js'
+import { assetCommands } from './sharedAgentAssets.js'
+export { resolver }
 import { animation, editAnimation } from '@camera-sdk/collaboration/domainAnimation.js'
 import { findAnimationStrip } from '@camera-sdk/animationStrips/model.js'
 import { parseScenePipe } from '@camera-sdk/agent/pipe/parser.js'
@@ -127,7 +129,7 @@ export function sharedCameraSnapshot({ client }: SharedCameraScene, expectedRevi
 // The mounted client can only preflight. Each command gets a separate, expiring
 // host delegation bound to its observed incarnation and actual resource scope.
 async function submitReceipt(
-  shared: SharedCameraScene, commands: EditCommand[], base: number, signal: AbortSignal, validateOnly = false,
+  shared: SharedCameraScene, commands: EditCommand[], base: number, signal: AbortSignal, validateOnly = false, confirmedSceneId?: string,
 ) {
   const { client, sceneUrl } = shared
   const { incarnation } = sharedCameraSnapshot(shared, base)
@@ -141,6 +143,7 @@ async function submitReceipt(
   const response = await fetch(sceneUrl + '/delegations', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
     body: JSON.stringify({
+      ...(confirmedSceneId && { confirmation: { sceneId: confirmedSceneId, base, target: commands[0]!.uid } }),
       operations: [...new Set(commands.map(c => c.operation))],
       resources: scope.exclusive ? ['*'] : [...new Set([...scope.reads, ...scope.writes])],
       maxEdits: edits.length, ttlMs: 30_000, history: 'issuer',
@@ -182,9 +185,9 @@ async function submitReceipt(
 }
 
 export async function submitCameraEdits(
-  shared: SharedCameraScene, commands: EditCommand[], base: number, signal: AbortSignal, validateOnly = false,
+  shared: SharedCameraScene, commands: EditCommand[], base: number, signal: AbortSignal, validateOnly = false, confirmedSceneId?: string,
 ) {
-  const receipt = await submitReceipt(shared, commands, base, signal, validateOnly)
+  const receipt = await submitReceipt(shared, commands, base, signal, validateOnly, confirmedSceneId)
   return receipt?.revision ?? base
 }
 
@@ -197,23 +200,6 @@ export function sharedMaterialSlots(state: unknown, uid: string) {
   const item = readScene(state).items.get(uid)
   if (!item) return invalid()
   return item.solid ? ['body_tbs0x9'] : item.entry.materialSlots ?? []
-}
-
-export function resolver(state: unknown) {
-  const index = readScene(state)
-  const ids = new Map([...index.items.values()].map(item => ['model:' + item.key, item.uid]))
-  for (const { uid } of propertyTargets(index)) ids.set(uid, uid)
-  for (const [type, keys] of [['camera', index.cameras], ['path', index.paths], ['anchor', index.anchors]] as const) {
-    for (const key of keys) {
-      const id = type + ':' + key
-      if (!index.items.has(id)) ids.set(id, id)
-    }
-  }
-  return (id: string) => {
-    const uid = ids.get(id)
-    if (!uid) throw new CameraAgentError('STAGE_OBJECT_UNAVAILABLE')
-    return uid
-  }
 }
 
 function resources(shared: SharedCameraScene, signal: AbortSignal) {
@@ -1471,6 +1457,26 @@ export async function editSharedStage(
     commands.push({ uid, operation, args, ...(options && { options: Object.fromEntries(Object.entries(options).filter(([, v]) => v !== undefined)) }) })
   let result: unknown = op
   switch (op.type) {
+    case 'replaceModel':
+    case 'retryModel':
+    case 'repairAsset':
+    case 'mapBones':
+    case 'removeBoneMapping':
+      commands.push(...assetCommands(state, op))
+      break
+    case 'pasteObjectSnapshot':
+    case 'runRuntimeExtension':
+    case 'editRuntimeExtension':
+      commands.push(...snapshotCommands(state, op))
+      break
+    case 'deleteSceneAsset':
+      if (op.assetId !== op.confirmAssetId) throw new CameraAgentError('INVALID_STAGE_EDIT')
+      add(op.assetId, 'delete_asset', [])
+      break
+    case 'clearScene':
+      if (op.confirmSceneId !== command.sceneId) throw new CameraAgentError('INVALID_STAGE_EDIT')
+      add('scene:Scene', 'forget_scene', [])
+      break
     case 'editOutline': {
       const raw = readScene(state).objects['Workbench / Tree']?.layout
       const layout = typeof raw === 'string' && raw ? JSON.parse(raw) : {}
@@ -1799,6 +1805,7 @@ export async function editSharedStage(
   const receipt = parseCameraAgentResult({
     type: command.type, sceneId: command.sceneId, revision: base, operation: result,
   }, command, 'preflight')
-  const revision = await submitCameraEdits(shared, commands, base, signal).catch(error => { throw pipeError(error) })
+  const confirmedSceneId = op.type === 'clearScene' || op.type === 'deleteSceneAsset' ? command.sceneId : undefined
+  const revision = await submitCameraEdits(shared, commands, base, signal, false, confirmedSceneId).catch(error => { throw pipeError(error) })
   return { ...receipt, revision }
 }
