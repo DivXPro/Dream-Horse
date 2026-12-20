@@ -457,7 +457,10 @@ export function createAgentRuntime(options: AgentRuntimeOptions) {
           execute: ({ title }) => ({ title }),
         }),
         [SCRIPT_TASK_CONTROL_TOOL]: scriptTask.tool,
-        ...(checkpoint && { [TODO_LIST_TOOL]: createTodoListTool(locale) }),
+        ...(checkpoint && { [TODO_LIST_TOOL]: createTodoListTool(locale, [
+          ...(previousBudget ? previousResponse?.parts ?? [] : []),
+          ...resumedResponse?.parts ?? [],
+        ]) }),
       }
       const reusedWrites = new Set<string>()
       const tools = guardWriteTools(registeredTools, resumedResponse, signal, reusedWrites)

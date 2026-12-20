@@ -5,7 +5,7 @@ import { buildTodoListPolicy, createTodoListTool } from '../src/agent/todo-list.
 describe('Todo List policy', () => {
   test.each(['zh-CN', 'en'] as const)('%s forbids planning during clarification', (locale) => {
     const policy = buildTodoListPolicy(locale)
-    const description = createTodoListTool(locale).description ?? ''
+    const description = createTodoListTool(locale, []).description ?? ''
 
     expect(policy).toMatch(locale === 'zh-CN' ? /澄清轮不创建/ : /clarification turn/i)
     expect(description).toContain(policy)
@@ -27,10 +27,42 @@ describe('Todo List policy', () => {
 
     for (const rule of [...triggers, ...lifecycle]) expect(policy).toContain(rule)
     expect(buildAgentSystemPrompt(undefined, locale)).toContain(policy)
-    expect(createTodoListTool(locale).description).toContain(policy)
+    expect(createTodoListTool(locale, []).description).toContain(policy)
   })
 
   test('unsupported UI languages fall back to the English policy', () => {
     expect(buildTodoListPolicy('ja')).toBe(buildTodoListPolicy('en'))
+  })
+})
+
+describe('write_todos', () => {
+  const options = { toolCallId: 'plan', messages: [], context: undefined }
+  const first = { id: '1', content: '核对角色', status: 'in_progress' } as const
+  const second = { id: '2', content: '补齐场景', status: 'pending' } as const
+
+  test('keeps the original text and requests a status update for a text-only edit', async () => {
+    const execute = createTodoListTool('zh-CN', []).execute!
+    await execute({ todos: [first, second] }, options)
+    expect(await execute({ todos: [{ ...first, content: '角色已核对' }, second] }, options)).toEqual({
+      todos: [first, second],
+      guidance: expect.stringContaining('completed'),
+    })
+    expect(await execute({ todos: [
+      { ...second, content: '场景已存在', status: 'completed' },
+      { ...first, status: 'completed' },
+    ] }, options)).toEqual({
+      todos: [{ ...second, status: 'completed' }, { ...first, status: 'completed' }],
+    })
+  })
+
+  test('restores titles on continuation and accepts new goals under new IDs', async () => {
+    const execute = createTodoListTool('en', [{
+      type: 'tool-write_todos', toolCallId: 'initial', state: 'output-available',
+      input: {}, output: { todos: [first, second] },
+    }]).execute!
+    const next = { id: '3', content: '核对道具', status: 'in_progress' } as const
+    expect(await execute({ todos: [
+      { ...first, content: '角色已核对', status: 'completed' }, next,
+    ] }, options)).toEqual({ todos: [{ ...first, status: 'completed' }, next] })
   })
 })
