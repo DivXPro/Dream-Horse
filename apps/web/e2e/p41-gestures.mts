@@ -1,3 +1,5 @@
+import { checkAgentAssets } from './fixtures/p41-assets.js'
+import { checkAgentSnapshots } from './fixtures/p41-snapshots.js'
 import { checkRecipes } from './fixtures/p41-recipes.js'
 import { runGestures } from './fixtures/stage-gestures.js'
 import {
@@ -17,6 +19,8 @@ const groups = new Map([
   ['rigs', [checkMannyRig, checkQuinnRig, checkQuinnMixRig]],
   ['recipes', [checkRecipes]],
   ['layers', [checkLayeredMotionBake]],
+  ['assets', [checkAgentAssets]],
+  ['snapshots', [checkAgentSnapshots]],
   ['timing', [checkClipTiming, checkTransformClip]],
   ['material', [checkMannequinMaterial]],
   ['outline', [checkOutline]],
