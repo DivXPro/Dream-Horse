@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import type { FastifyInstance } from 'fastify'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import type { SharedRequest, SharedResult } from '@dreamerbird/workbench/collaboration'
+import { recoveryLookup } from '../src/stage/authority/recovery.js'
 import { scene3dScenes } from '../src/db/schema.js'
 import { LOCAL_USER_ID } from '../src/identity.js'
 import { buildServer } from '../src/server.js'
@@ -182,6 +183,19 @@ test('protocol 4 imports a 5 MiB model by stable blob reference and keeps it thr
   const [row] = await app.db.select().from(scene3dScenes)
   expect(JSON.stringify(row?.stateJson).length).toBeLessThan(100_000)
   expect(row?.blobRefsJson.some((ref) => ref.blobId === blobId)).toBe(true)
+
+  if (!row) throw new Error('Missing scene after import')
+  const plan = { previous: row.revision, versions: new Set([row.revision]) }
+  const id = 'model-' + blobId
+  const recover = await recoveryLookup(app.db, row, snapshot.snapshot.state, {}, plan)
+  for (const action of ['retry', 'cache', 'backup', 'history'] as const) {
+    expect(recover(id, action)).toEqual(assets[0])
+  }
+  for (const other of [{ ...row, dramaId: 'w2' }, { ...row, id: 'stage_other' }]) {
+    const foreign = await recoveryLookup(app.db, other, undefined, {}, plan)
+    expect(foreign(id, 'history', row.revision)).toBeUndefined()
+    expect(foreign(id, 'backup')).toBeUndefined()
+  }
 
   const movedLease = (await protocol(url, sessionId, {
     kind: 'acquire',

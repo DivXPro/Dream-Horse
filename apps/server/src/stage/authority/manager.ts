@@ -29,6 +29,7 @@ import { prepareStageMigration } from '@dreamloom/stage-runtime'
 import type { Db } from '../../db/index.js'
 import { scene3dBlobGrants, scene3dBlobs, scene3dScenes } from '../../db/schema.js'
 import type { ObjectStorage } from '../../storage/types.js'
+import { recoveryLookup, recoveryVersions } from './recovery.js'
 import { loadCatalog } from './catalog.js'
 import {
   activateAuthority,
@@ -516,6 +517,7 @@ export function createStageManager(
     const context = catalog.context
     const upgraded = upgradeSharedScene(initial.state, context)
     const restored = upgraded === initial.state ? initial : { ...initial, state: upgraded }
+    const recoveries = new Map<string, { expires: number; plan: NonNullable<ReturnType<typeof recoveryVersions>> }>()
     let previous = restored
     let current: Write | undefined
     const authority = createAsyncSharedAuthority({
@@ -563,13 +565,25 @@ export function createStageManager(
             Object.assign(context, (await loadCatalog(db, job.scene)).context)
           }
           const resolved = await resolveRequest(job.scene, request)
+          for (const [id, entry] of recoveries) if (entry.expires <= Date.now()) recoveries.delete(id)
+          const plan = request.kind === 'commit' || request.kind === 'renew'
+            ? recoveries.get(request.id)?.plan
+            : recoveryVersions(resolved, job.scene.revision - 1)
+          if (plan && request.kind !== 'renew') {
+            context.assetRecovery = await recoveryLookup(db, job.scene, previous.state, context, plan)
+          }
           const result = await authority.handle(actor, resolved)
+          if (result.ok && plan && result.lease) {
+            recoveries.set(result.lease.id, { expires: result.lease.expires, plan })
+          }
+          if (result.ok && (request.kind === 'commit' || request.kind === 'release')) recoveries.delete(request.id)
           if (job.conflict) {
             active.delete(key(scene))
             return { ok: false, code: 'CONFLICT', message: stale().message }
           }
           return result
         } finally {
+          delete context.assetRecovery
           current = undefined
         }
       },

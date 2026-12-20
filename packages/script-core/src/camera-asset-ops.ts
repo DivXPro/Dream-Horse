@@ -17,7 +17,7 @@ const retryModel = z.object({ type: z.literal('retryModel'), objectId }).strict(
 const repairAsset = z.object({
   type: z.literal('repairAsset'), assetId,
   action: z.enum(['retry', 'cache', 'backup', 'history', 'replace']),
-  revision: version.optional().describe('Historical scene revision to recover from, for action history only.'),
+  revision: version.optional().describe('Use a previously observed sceneAssets directory.storedRevision for history. Omit to use the previous stored version.'),
   replacementId: assetId.optional().describe('Replacement model asset ID, required for action replace.'),
 }).strict()
 const mapBones = z.object({

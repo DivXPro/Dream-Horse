@@ -719,7 +719,7 @@ const result = z.union([
   }).strict(),
   z.object({
     type: z.literal('listResources'), sceneId, kind: resourceKind,
-    directory: z.object({ revision, offset: revision }).strict().optional(),
+    directory: z.object({ revision, offset: revision, storedRevision: revision.optional() }).strict().optional(),
     track: z.object({ revision, objectId: modelId, property: timelineProperty, offset: revision }).strict().optional(),
     path: z.object({
       pathId, revision, offset: revision, closed: z.boolean(), progress: z.number().finite(),
@@ -904,7 +904,8 @@ export function parseCameraAgentResult(
   }
   if (request?.type === 'listResources' && (request.kind === 'sceneAssets' || request.kind === 'runtimeExtensions')) {
     if (parsed.type !== 'listResources' || parsed.kind !== request.kind || parsed.sceneId !== request.sceneId ||
-        parsed.directory?.offset !== (request.offset ?? 0) || parsed.entries.some(entry => !entry.details)) {
+        parsed.directory?.offset !== (request.offset ?? 0) ||
+        (request.kind === 'sceneAssets') !== (parsed.directory.storedRevision !== undefined) || parsed.entries.some(entry => !entry.details)) {
       throw new CameraAgentError('COMMAND_FAILED')
     }
   }
