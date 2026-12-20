@@ -553,7 +553,7 @@ export function CanvasVideoGen({
           data-testid={`video-swap-frames-${id}`}
           disabled={busy}
           className={cn(
-            'size-7 rounded-full border',
+            'nodrag size-7 rounded-full border',
             glass
               ? 'border-white/20 bg-white/8 text-white hover:bg-white/15!'
               : 'border-border/55 bg-background/45 text-muted-foreground hover:bg-muted! hover:text-foreground!',
@@ -600,7 +600,8 @@ export function CanvasVideoGen({
           : 'canvas.videoMode.placeholder.extend')}
       rows={variant === 'empty' ? 3 : 1}
       className={cn(
-        'nodrag nowheel resize-none border-0 bg-transparent! shadow-none focus-visible:ring-0 disabled:opacity-70',
+        'nowheel resize-none border-0 bg-transparent! shadow-none focus-visible:ring-0 disabled:opacity-70',
+        variant === 'overlay' && 'nodrag',
         variant === 'empty'
           ? 'min-h-0 flex-1 px-3 pt-3 pb-3 text-sm leading-6 placeholder:text-muted-foreground/55'
           : 'max-h-20 min-h-8 overflow-y-auto px-2.5 py-1.5 text-[13px] leading-5 text-white placeholder:text-white/45',
@@ -835,7 +836,7 @@ export function CanvasVideoGen({
                 aria-label={displayName}
                 playsInline
                 preload="metadata"
-                className="nodrag nopan absolute inset-0 size-full cursor-pointer object-contain"
+                className="absolute inset-0 size-full cursor-pointer object-contain"
                 onClick={(event) => {
                   if (event.detail > 1) return
                   const player = event.currentTarget
@@ -874,12 +875,11 @@ export function CanvasVideoGen({
               <div
                 data-testid={`video-prompt-surface-${id}`}
                 className={cn(
-                  'nodrag absolute inset-x-2 bottom-2 z-10 transition-[opacity,transform] duration-150 ease-out',
+                  'absolute inset-x-2 bottom-2 z-10 transition-[opacity,transform] duration-150 ease-out',
                   busy || issue
                     ? 'pointer-events-auto translate-y-0 opacity-100'
                     : 'pointer-events-none translate-y-1 opacity-0 group-hover/video:pointer-events-auto group-hover/video:translate-y-0 group-hover/video:opacity-100 group-focus-within/video:pointer-events-auto group-focus-within/video:translate-y-0 group-focus-within/video:opacity-100',
                 )}
-                onMouseDown={(event) => event.stopPropagation()}
               >
                 <div className="group/surface rounded-2xl border border-white/10 bg-neutral-950/20 p-1.5 text-white shadow-[0_12px_40px_-12px_rgba(0,0,0,0.75)] backdrop-blur-xl transition-colors duration-150 ease-out hover:bg-neutral-950/45">
                   <div className="opacity-50 transition-opacity duration-150 ease-out group-hover/surface:opacity-100 group-focus-within/surface:opacity-100">

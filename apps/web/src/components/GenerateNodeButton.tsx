@@ -29,7 +29,7 @@ export function GenerateNodeButton({
       data-testid={testId}
       disabled={disabled}
       className={cn(
-        'ml-auto size-9 rounded-full [&_svg]:size-4',
+        'nodrag ml-auto size-9 rounded-full [&_svg]:size-4',
         glass
           ? 'bg-white! text-black! shadow-[0_2px_12px_rgba(0,0,0,0.25)] disabled:bg-white/55! enabled:bg-[var(--accent-action,white)]! enabled:text-[color:var(--accent-on-action,black)]! enabled:hover:bg-[color-mix(in_oklab,var(--accent-action,white)_90%,transparent)]!'
           : 'enabled:hover:bg-accent-action/85',
