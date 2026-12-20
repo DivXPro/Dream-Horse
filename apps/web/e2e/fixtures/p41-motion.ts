@@ -530,3 +530,67 @@ export async function checkMotionRefinement(harness: GestureHarness) {
     await expect(bakedStrip(client)).toHaveCount(2)
   }
 }
+
+export async function checkClipTiming(harness: GestureHarness) {
+  const { page, edit, send, restart } = harness
+  const { id: assetId } = await uploadMotion(page, 'mixamo-walk-in-place')
+  const { insert, snapshot, verifyHistory } = await setupMotion(harness)
+  await insert(assetId, 500, 1000)
+  const original = await snapshot()
+  const trackId = original.tracks[0]!.id
+  const playbackCurve = [0.25, 0, 0.75, 1]
+  const { clipId } = (await edit({
+    type: 'insertAnimationClip', objectId, trackId, assetId, startMs: 0,
+    sourceInMs: 500, sourceOutMs: 1000, repeat: 1, playbackCurve,
+  })).operation
+  const inserted = await snapshot()
+  expect(findStrip(inserted, clipId)).toMatchObject({ playbackCurve, sourceInMs: 500 })
+  await verifyHistory(original, inserted)
+  await edit({ type: 'updateAnimationClip', objectId, clipId, sourceInMs: 600 })
+  const trimmed = await snapshot()
+  expect(findStrip(trimmed, clipId)).toEqual({ ...findStrip(inserted, clipId), sourceInMs: 600 })
+  const { trackId: destination } = (await edit({ type: 'createAnimationTrack', objectId })).operation
+  const beforeMove = await snapshot()
+  await edit({ type: 'moveAnimationClip', objectId, clipId, trackId: destination, startMs: 1200 })
+  const moved = await snapshot()
+  expect(moved.tracks.find(track => track.id === destination)?.strips).toEqual([
+    { ...findStrip(trimmed, clipId), startMs: 1200 },
+  ])
+  await restart()
+  await verifyHistory(beforeMove, moved)
+  const resources = await send({ type: 'listResources', kind: 'animationTracks', objectId })
+  expect(resources.entries).toContainEqual(expect.objectContaining({
+    id: destination, clips: [expect.objectContaining({ id: clipId, playbackCurve, startMs: 1200, sourceInMs: 600 })],
+  }))
+  await edit({ type: 'updateAnimationClip', objectId, clipId, playbackCurve: [0, 0, 1, 1] })
+  const linear = await snapshot()
+  expect(findStrip(linear, clipId)).not.toHaveProperty('playbackCurve')
+  await verifyHistory(moved, linear)
+}
+
+export async function checkMannequinMaterial(harness: GestureHarness) {
+  await harness.edit({ type: 'placeModel', assetId: 'dreamhorse-mannequin-manny-mixamo', name, position: { x: 0, y: 0, z: 0 } })
+  await checkMaterialSlot(harness, name, 0)
+}
+
+export async function checkMaterialSlot({ edit, send, read, undo, redo, reopen }: GestureHarness, name: string, slot: number) {
+  const objectId = 'model:' + name
+  const rows = async () => (await read()).sheetsById.Scene.staticOverrides.byObject
+  const before = await rows()
+  const placement = JSON.parse(before.Placements.list).find((row: { key: string }) => row.key === name)
+  const slots: string[] = placement.materialSlots
+  expect(slots.length).toBeGreaterThan(slot)
+  const catalog = await send({ type: 'listResources', kind: 'materialSlots', objectId })
+  expect(catalog.entries).toEqual(slots.map((id, slot) => ({ id, label: id, slot })))
+  const operation = { type: 'updateMaterial', objectId, slot, color: '#224488' }
+  const { revision } = await edit(operation)
+  const expected = { [slots[slot]!]: { color: operation.color } }
+  expect((await rows())[name].materialOverrides).toEqual(expected)
+  await send({ type: 'editStage', expectedRevision: revision, operation: { ...operation, slot: slots.length } }, 'INVALID_STAGE_EDIT')
+  expect((await send({ type: 'inspect' })).revision).toBe(revision)
+  await undo()
+  expect((await rows())[name]?.materialOverrides).toEqual(before[name]?.materialOverrides)
+  await redo()
+  await reopen()
+  expect((await rows())[name].materialOverrides).toEqual(expected)
+}

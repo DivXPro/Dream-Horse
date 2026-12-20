@@ -7,16 +7,19 @@ import {
 import { checkTimedLocalIK, checkTimedFullbodyIK } from './fixtures/p41-timed-ik.js'
 import { checkPath, checkPathTangent } from './fixtures/p41-path.js'
 import {
-  checkTimeline, checkTimelineSelection, checkTimelineTracks, checkLargeSelection, checkTimelineMultiObject,
+  checkTimeline, checkTimelineSelection, checkTimelineTracks, checkLargeSelection, checkTimelineMultiObject, checkTransformClip, checkOutline,
 } from './fixtures/p41-timeline.js'
 import { checkCurveHandle } from './fixtures/p41-curve.js'
-import { checkMotion, checkMotionCombinations, checkMotionRefinement, checkLayeredMotionBake } from './fixtures/p41-motion.js'
+import { checkMotion, checkMotionCombinations, checkMotionRefinement, checkLayeredMotionBake, checkClipTiming, checkMannequinMaterial } from './fixtures/p41-motion.js'
 
 const groups = new Map([
   ['pose', [checkFK, checkTimedFK, checkNonzeroTimedFK, checkFractionalTimedFK, checkLocalIK, checkFullbodyIK]],
   ['rigs', [checkMannyRig, checkQuinnRig, checkQuinnMixRig]],
   ['recipes', [checkRecipes]],
   ['layers', [checkLayeredMotionBake]],
+  ['timing', [checkClipTiming, checkTransformClip]],
+  ['material', [checkMannequinMaterial]],
+  ['outline', [checkOutline]],
   ['touch', [checkTouchIK]],
   ['complex', [checkQuinnWrists, checkImportedYBot]],
   ['ik', [checkImportedRig, checkImportedQuaterniusRig, checkMultiTargetIK, checkTimedLocalIK, checkTimedFullbodyIK]],

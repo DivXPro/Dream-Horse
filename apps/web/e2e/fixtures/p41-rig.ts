@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { expect, type Page } from '@playwright/test'
 import type { Camera, Object3D } from 'three'
+import { checkMaterialSlot } from './p41-motion.js'
 import type { GestureHarness } from './stage-gestures.js'
 
 type Mode = 'fk' | 'local' | 'fullbody'
@@ -262,6 +263,7 @@ async function checkRigImport(harness: GestureHarness, path: string | URL, model
   await undo()
   await reopen()
   await checkRigMode(model, 'fullbody', (await send({ type: 'inspect' })).revision, harness)
+  if (name === 'ImportedYBot') await checkMaterialSlot(harness, name, 1)
 }
 
 export function checkMultiTargetIK(harness: GestureHarness) {

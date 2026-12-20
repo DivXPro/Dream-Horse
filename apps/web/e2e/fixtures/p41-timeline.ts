@@ -158,3 +158,45 @@ async function checkKeyDrag({ page, observer, edit, send, finish, read, undo, re
   for (const client of pages) await openTimeline(client)
   await verify(after)
 }
+
+export async function checkTransformClip({ edit, read, send, restart }: GestureHarness) {
+  const name = 'AxisBox'
+  const objectId = 'model:' + name
+  await edit({ type: 'placePrimitive', name, kind: 'box', position: { x: 0, y: 0, z: 0 } })
+  await edit({
+    type: 'executePipe',
+    script: 'box = object("model:AxisBox") | keyframe("position.x", 1, 2) | keyframe("position.x", 2, 4) | keyframe("position.y", 1, 3)',
+  })
+  const tracks = async () => (await read()).sheetsById.Scene.sequence.tracksByObject[name]
+  const original = await tracks()
+  const { clipId } = (await edit({ type: 'packTransform', objectId, property: 'position', axis: 'x' })).operation
+  const remaining = await tracks()
+  expect(Object.keys(remaining.trackIdByPropPath)).toEqual(['["position","y"]'])
+  await restart()
+  const resources = await send({ type: 'listResources', kind: 'animationTracks', objectId })
+  expect(resources.entries).toContainEqual(expect.objectContaining({
+    trackKind: 'object', clips: [expect.objectContaining({ id: clipId })],
+  }))
+  await edit({ type: 'unpackTransform', objectId, clipId })
+  expect(await tracks()).toEqual(original)
+}
+
+export async function checkOutline({ edit, read, undo, redo, reopen }: GestureHarness) {
+  for (const name of ['First', 'Second', 'Third']) {
+    await edit({ type: 'placePrimitive', name, kind: 'box', position: { x: 0, y: 0, z: 0 } })
+  }
+  const layout = async () => JSON.parse((await read()).sheetsById.Scene.staticOverrides.byObject['Workbench / Tree'].layout)
+  const change = (action: string, ...names: string[]) => edit({
+    type: 'editOutline', action, objectIds: names.map(name => 'model:' + name),
+  })
+  await change('hide', 'First', 'Second')
+  await change('show', 'First')
+  await change('moveToFront', 'Third', 'First', 'Second')
+  await change('moveToFront', 'Second')
+  expect(await layout()).toMatchObject({ hidden: ['Second'], order: ['Second', 'Third', 'First'] })
+  await undo()
+  expect(await layout()).toMatchObject({ hidden: ['Second'], order: ['Third', 'First', 'Second'] })
+  await redo()
+  await reopen()
+  expect(await layout()).toMatchObject({ hidden: ['Second'], order: ['Second', 'Third', 'First'] })
+}

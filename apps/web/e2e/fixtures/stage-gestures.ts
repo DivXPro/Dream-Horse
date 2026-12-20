@@ -19,6 +19,7 @@ export async function runGestures(...checks: ((harness: GestureHarness) => Promi
   const toolNames = {
     inspect: 'inspect_camera_studio',
     inspectModel: 'inspect_camera_studio_model',
+    listResources: 'list_camera_studio_resources',
     validatePipe: 'validate_camera_studio_pipe',
     editStage: 'edit_camera_studio_stage',
   }
