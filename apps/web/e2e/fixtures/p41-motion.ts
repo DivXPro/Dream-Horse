@@ -11,7 +11,7 @@ type Strip = {
   sourceInMs: number; sourceOutMs: number; blendInMs?: number
   rootAlignment?: { x: number; y: number; z: number; yaw: number }
 }
-type Track = { kind: 'object' | 'bone'; strips: Strip[] }
+type Track = { id: string; kind: 'object' | 'bone'; strips: Strip[] }
 type Animation = { tracks: Track[]; actions?: Action[] }
 type MotionAsset = { key: string; file: string; name: string; rig: string; duration: number; contentHash: string }
 
@@ -84,14 +84,14 @@ async function setupMotion({ edit, send, read, undo, redo }: GestureHarness) {
   })).operation.clipId as string
   const snapshot = async (): Promise<Animation> =>
     JSON.parse((await read()).sheetsById.Scene.staticOverrides.byObject[name].animationTracks)
-  const replay = async (source: string) => {
-    const script = 'actor = object("' + objectId + '")\nactor | ' + source
+  const replay = async (...operations: string[]) => {
+    const script = [`actor = object("${objectId}")`, ...operations.map(source => `actor | ${source}`)].join('\n')
     const before = await snapshot()
     const plan = await send({ type: 'validatePipe', script })
     expect(await snapshot()).toEqual(before)
     const result = await edit({ type: 'executePipe', script })
     expect(result.revision).toBe(plan.revision + 1)
-    return result.operation.motion[0]
+    return result.operation.motion?.[0]
   }
   async function verifyHistory(before: Animation, after: Animation) {
     await undo(transactionTimeout)
@@ -113,6 +113,15 @@ async function alignInStudio({ page, commitStudio }: GestureHarness, label: stri
   await commitStudio(() => apply.click())
   await expect(panel.getByRole('status')).toContainText('过渡 ' + durationMs + ' ms')
   await expect(panel.getByRole('status')).toContainText('匹配支撑脚')
+}
+
+async function bakeInStudio({ page, commitStudio }: GestureHarness, sampleRate: number) {
+  await page.locator('.cs-timeline-add').and(page.getByRole('button', { name: '添加', exact: true })).click()
+  await page.getByText('烘焙动画…', { exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '烘焙动画', exact: true })
+  await dialog.getByRole('spinbutton', { name: '采样帧率' }).fill(String(sampleRate))
+  await commitStudio(() => dialog.getByRole('button', { name: '烘焙动画', exact: true }).click(), transactionTimeout)
+  await expect(dialog).toBeHidden()
 }
 
 export async function checkMotion(harness: GestureHarness) {
@@ -153,12 +162,7 @@ export async function checkMotion(harness: GestureHarness) {
   for (const client of pages) await openTimeline(client)
   await verifyAligned()
 
-  await page.locator('.cs-timeline-add').and(page.getByRole('button', { name: '添加', exact: true })).click()
-  await page.getByText('烘焙动画…', { exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: '烘焙动画', exact: true })
-  await dialog.getByRole('spinbutton', { name: '采样帧率' }).fill(String(fps))
-  await commitStudio(() => dialog.getByRole('button', { name: '烘焙动画', exact: true }).click())
-  await expect(dialog).toBeHidden()
+  await bakeInStudio(harness, fps)
   const studioBake = await snapshot()
   expect(studioBake.tracks.slice(0, aligned.tracks.length)).toEqual(aligned.tracks)
   const layers = bakedLayers(studioBake)
@@ -325,6 +329,127 @@ export async function checkMotionCombinations(harness: GestureHarness) {
   await reopen()
   for (const client of pages) await openTimeline(client)
   await verify(before)
+}
+
+export async function checkLayeredMotionBake(harness: GestureHarness) {
+  const { page, observer, undo, redo, restart, commitStudio } = harness
+  const clients = [page, observer]
+  const walk = await uploadMotion(page, 'mixamo-walk-in-place')
+  const run = await uploadMotion(page, 'mixamo-locomotion-running')
+  const { insert, snapshot, replay, verifyHistory } = await setupMotion(harness)
+  const walkId = await insert(walk.id, 0, 1000)
+  const runId = await insert(run.id, 1000, 650)
+  const original = await snapshot()
+  for (const client of clients) await openTimeline(client)
+
+  const runLabel = (range: string) => new RegExp(`^${run.name} \\(${range}`)
+  const incoming = (client: Page) => stripOnTimeline(client, runLabel('0\\.60–'))
+  await alignInStudio(harness, runLabel('1\\.00–1\\.65s\\)$'), 400, 180)
+  const aligned = await snapshot()
+  const alignedRun = findStrip(aligned, runId)
+  expect(aligned.tracks).toHaveLength(2)
+  expect(alignedRun).toMatchObject({ startMs: 600, blendInMs: 400, rootAlignment: expect.any(Object) })
+  expect(alignedRun.startMs + alignedRun.sourceOutMs - alignedRun.sourceInMs).toBeGreaterThan(1000)
+  const overlayId = aligned.tracks.find(track => track.strips.some(strip => strip.id === runId))!.id
+  await undo(transactionTimeout)
+  expect(await snapshot()).toEqual(original)
+  expect(await replay(`match_motion(fromStripId="${walkId}", toStripId="${runId}", blendMs=400, phaseWindowMs=180)`))
+    .toMatchObject({ tool: 'align', data: { startMs: 600, offset: alignedRun.rootAlignment } })
+  expect(await snapshot()).toEqual(aligned)
+
+  const properties = (client: Page) => client.getByRole('form', { name: '片段属性', exact: true })
+  const select = (client: Page, label: string) => properties(client).getByRole('combobox', { name: label, exact: true })
+  const field = (client: Page, label: string) => properties(client).getByRole('spinbutton', { name: label, exact: true })
+  const crossfade = (client: Page) => properties(client).getByRole('switch', { name: '自动交叉淡化', exact: true })
+  const history = [aligned]
+  await incoming(page).click()
+  for (const [label, option] of [['混合模式', '叠加'], ['骨骼遮罩', '左臂']] as const) {
+    await select(page, label).click()
+    await commitStudio(() => page.getByRole('option', { name: option, exact: true }).click())
+    history.push(await snapshot())
+  }
+  for (const [label, value] of [
+    ['图层权重', '0.5'], ['片段权重', '0.75'], ['淡入（秒）', '0.1'], ['淡出（秒）', '0.15'],
+  ] as const) {
+    await commitStudio(async () => {
+      const input = field(page, label)
+      await input.fill(value)
+      await input.press('Enter')
+    })
+    history.push(await snapshot())
+  }
+  await commitStudio(() => crossfade(page).click())
+  const mixed = await snapshot()
+  expect(mixed.tracks.find(track => track.id === overlayId)).toMatchObject({ blend: 'additive', influence: 0.5 })
+  expect(findStrip(mixed, runId)).toMatchObject({
+    mask: 'left_arm', influence: 0.75, blendInMs: 100, blendOutMs: 150, autoCrossfade: true,
+  })
+  for (const expected of history.reverse()) {
+    await undo(transactionTimeout)
+    expect(await snapshot()).toEqual(expected)
+  }
+  await replay(
+    `blend_track("${overlayId}", mode="additive", weight=0.5)`,
+    `blend_strip("${runId}", mask="left_arm", influence=0.75, fade_in=0.1, fade_out=0.15, auto_crossfade=true)`,
+  )
+  expect(await snapshot()).toEqual(mixed)
+  await verifyHistory(aligned, mixed)
+
+  async function verifyMixedUI(client: Page) {
+    await incoming(client).click()
+    await expect(select(client, '混合模式')).toHaveText('叠加')
+    await expect(select(client, '骨骼遮罩')).toHaveText('左臂')
+    await expect(field(client, '图层权重')).toHaveValue('0.5')
+    await expect(field(client, '片段权重')).toHaveValue('0.75')
+    await expect(field(client, '淡入（秒）')).toHaveValue('0.1')
+    await expect(field(client, '淡出（秒）')).toHaveValue('0.15')
+    await expect(crossfade(client)).toBeChecked()
+  }
+  await verifyMixedUI(observer)
+  const bake = `bake_motion(fps=${fps})`
+  await replay(`blend_track("${overlayId}", mute=true)`)
+  await replay(bake)
+  const mutedLayers = bakedLayers(await snapshot())
+  await undo(transactionTimeout)
+  await undo(transactionTimeout)
+  expect(await snapshot()).toEqual(mixed)
+
+  await bakeInStudio(harness, fps)
+  const studioBake = await snapshot()
+  expect(studioBake.tracks.slice(0, mixed.tracks.length)).toEqual(mixed.tracks)
+  const layers = bakedLayers(studioBake)
+  const sampleBone = (source: typeof layers, boneName: string, timeMs: number) => {
+    const sample = source.find(layer => layer.kind === 'bone')?.channels
+      .find(channel => channel.boneName === boneName)?.keys.find(key => key.timeMs === timeMs)
+    expect(sample).toBeDefined()
+    return sample!.value
+  }
+  expect(sampleBone(layers, 'mixamorigLeftArm', 400)).toEqual(sampleBone(mutedLayers, 'mixamorigLeftArm', 400))
+  expect(sampleBone(layers, 'mixamorigLeftArm', 800)).not.toEqual(sampleBone(mutedLayers, 'mixamorigLeftArm', 800))
+  expect(sampleBone(layers, 'mixamorigLeftLeg', 800)).toEqual(sampleBone(mutedLayers, 'mixamorigLeftLeg', 800))
+  await verifyHistory(mixed, studioBake)
+  await undo(transactionTimeout)
+  expect(await snapshot()).toEqual(mixed)
+  expect(await replay(bake)).toMatchObject({ tool: 'bake', data: { fps, durationMs: 10000, frames: 51, boneCount: 65 } })
+  const agentBake = await snapshot()
+  expect(agentBake.tracks.slice(0, mixed.tracks.length)).toEqual(mixed.tracks)
+  expect(bakedLayers(agentBake)).toEqual(layers)
+
+  await restart()
+  expect(await snapshot()).toEqual(agentBake)
+  for (const client of clients) {
+    await openTimeline(client)
+    await expect(stripOnTimeline(client, /^烘焙动画 \(/)).toHaveCount(2)
+    await verifyMixedUI(client)
+  }
+  for (const expected of [mixed, aligned, original]) {
+    await undo(transactionTimeout)
+    expect(await snapshot()).toEqual(expected)
+  }
+  for (const expected of [aligned, mixed, agentBake]) {
+    await redo(transactionTimeout)
+    expect(await snapshot()).toEqual(expected)
+  }
 }
 
 export async function checkMotionRefinement(harness: GestureHarness) {
