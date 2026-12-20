@@ -179,6 +179,7 @@ export function pipeActionPlan(
         ...base, type: 'editActionKeys', ...selection,
         edit: { kind: 'copy', toTimeMs: pipeSeconds(args[1]) },
       } as Operation)
+    if (text !== 'action_move_keys' && text !== 'action_duplicate_keys') return invalid()
     const limit = Number.MAX_SAFE_INTEGER / 1000
     const deltaMs = finite(args[1], -limit, limit) * 1000
     return resolve({

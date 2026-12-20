@@ -99,3 +99,11 @@ test.each([
     }))
   }
 })
+
+test('rejects unknown grouped action names instead of generating duplicates', () => {
+  expect(() => pipeActionCommands(uid, raw, strip.id, {
+    text: 'action_typo_keys',
+    args: [keys.map(({ channel, timeMs }) => [channel.kind, timeMs / 1000]), 0.2],
+    options: new Map(),
+  }, fps)).toThrow(expect.objectContaining({ code: 'INVALID_STAGE_EDIT' }))
+})
