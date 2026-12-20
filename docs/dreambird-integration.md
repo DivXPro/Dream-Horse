@@ -2,6 +2,10 @@
 
 ## 当前 SDK
 
+Dream Horse 0.2.65 使用 DreamBird 2.10.2 正式版，对应源码 187180945。Web、Server、stage-runtime 直接锁定 npm 版本，使用仓库锁文件中的 SHA-512 校验。生产安装不再依赖本地 SDK 归档。
+
+## 2.10.0 候选阶段记录
+
 Workbench studio.7.12 支持变换轨道打包与拆包的撤销和重做，并在恢复前校验其他作者对轨道的修改。
 
 Workbench studio.7.11 在插入动画片段时校验裁剪区间与播放曲线，并保留轨道和片段增删、移动的个人历史。撤销和重做前检查其他作者的修改，整毫秒时间在往返转换后保持精确。
@@ -28,7 +32,7 @@ studio.4 将建模、锚点和静态相机与路径操作接入对象历史。�
 
 Workbench 归档已包含异步权威端 `createAsyncSharedAuthority`、关键帧分量曲线 `componentCurves`、无骨骼外置模型的 rig 推导缓存、空或稀疏姿势补齐、共享 FK/IK 布尔 `limits` 与旋转目标、对象与路径片段可逆历史等修复，宿主直接安装 tarball 中的完整构建产物，不应用 pnpm 补丁。归档内 `dist/collaboration.mjs` 的 SHA-256 为 `c88410a7d402d2e788d432c647e2dbef511dadee2dc38d154b8ea16a063d37dc`，`dist/scene/modeling/kernel.wasm` 的 SHA-256 为 `fc022e10fd895f3308e63cdd8e1bb61162e626d56b36d82e4c756764f8b2bd11`，`dist/scene/modeling/modeling.worker.js` 的 SHA-256 为 `d67e4e0fdb1c89b349b186ae73ab3ac6ba8e0c55c44340231331e03591e7960e`；安装后的文件与 DreamBird 构建产物一致。
 
-当前 2.10.0-rc.1 要求 ABI 25 的 `kernel.wasm` 与 Worker 协议 26 配套加载，不能与 ABI 24 混用。桌面端将服务端依赖中的 `kernel.wasm` 复制为 `server-resources/stage-kernel.wasm`，并通过 `DREAMLOOM_STAGE_KERNEL_PATH` 指定；服务端也优先读取该变量，未设置时解析 `@dreamerbird/workbench/collaboration/kernel.wasm`。
+2.10.0 要求 ABI 25 的 `kernel.wasm` 与 Worker 协议 26 配套加载，不能与 ABI 24 混用。桌面端将服务端依赖中的 `kernel.wasm` 复制为 `server-resources/stage-kernel.wasm`，并通过 `DREAMLOOM_STAGE_KERNEL_PATH` 指定；服务端也优先读取该变量，未设置时解析 `@dreamerbird/workbench/collaboration/kernel.wasm`。
 
 独立离线安装验证在仅声明五个 vendor tarball 的隔离目录执行 `pnpm install --offline --frozen-lockfile --ignore-workspace --ignore-scripts`，需显式声明匹配的 peer 依赖版本（`react 19.2.8`、`react-dom 19.2.8`、`three 0.187.0`、`@react-three/fiber 9.8.2`、`@types/react 19.2.18`、`@types/react-dom 19.2.4`）并使用已填充的 pnpm store；空 store 环境需先联网填充一次依赖。本轮在本地已填充 store 下安装成功，安装后的 `collaboration.mjs` 与 `kernel.wasm` 哈希与归档一致。仓库根目录使用 `pnpm install --frozen-lockfile` 复现相同 tarball 摘要与依赖树。生产发布前仍需完成实际平台安装包验证。
 
@@ -51,12 +55,7 @@ Workbench 归档已包含异步权威端 `createAsyncSharedAuthority`、关键�
 
 ## 依赖与升级
 
-升级时同步更新 `vendor/dreamerbird/` 下五个 tarball 与 `pnpm-lock.yaml` 的 SHA-512 integrity，保持 Web、服务端、桌面和 `@dreamloom/stage-runtime` 使用同一版本。根 `package.json` 当前没有 Workbench 的 `pnpm.patchedDependencies` 条目，宿主不维护 Workbench 补丁；保留 Vite 的模块去重、静态资源路径和编辑器单例。
-
-1. 在 DreamBird 运行 `pnpm --filter @dreamerbird/workbench build:scene`，比较其 `packages/workbench/dist/collaboration.mjs` 与 `dist/scene/modeling/kernel.wasm` 的 SHA-256 是否与归档及安装包一致。
-2. 在 DreamLoom 运行 `pnpm install --frozen-lockfile` 复现依赖树；在仅声明五个 vendor tarball 的隔离目录运行 `pnpm install --offline --frozen-lockfile --ignore-workspace --ignore-scripts` 验证离线安装。
-3. 确认 ABI 25 的 kernel 与 Worker 协议 26 配套，桌面资源包含 `server-resources/stage-kernel.wasm` 并由 `DREAMLOOM_STAGE_KERNEL_PATH` 指定。按[协作编辑与验收](stage-collaboration.md)运行协议 3 与协议 4 浏览器回归，包括 `stage-sharing.mts`、`stage-protocol4.mts`、`p41-consistency.mts` 与 `p41-capabilities.mts`。
-4. 恢复正式 npm 发行版时同时更新所有消费者、移除候选包覆盖并重新生成锁文件。
+先确认 DreamBird 的九个包均已发布，再同步更新三个消费者的直接依赖及 pnpm-lock.yaml。执行 pnpm install --frozen-lockfile，再运行 node scripts/with-temp-dir.mjs node scripts/verify-stage-sdk.mjs。该检查使用本地缓存执行隔离安装，并逐文件比较三个消费者的 Workbench 生产文件。升级前备份数据，回滚时使用对应版本的清单、锁文件和安装包。
 
 ## 建模命令
 

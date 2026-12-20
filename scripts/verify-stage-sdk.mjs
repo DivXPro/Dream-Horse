@@ -1,33 +1,40 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFile, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { basename, join, resolve, sep } from 'node:path'
+import { join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const root = resolve(import.meta.dirname, '..')
-const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
+const manifest = JSON.parse(await readFile(join(root, 'apps/web/package.json'), 'utf8'))
 const lock = await readFile(join(root, 'pnpm-lock.yaml'), 'utf8')
 const cwd = await mkdtemp(join(tmpdir(), 'stage-sdk-'))
 try {
   const packages = {}
   for (const name of ['core', 'dataverse', 'react', 'r3f', 'workbench']) {
     const id = '@dreamerbird/' + name
-    const spec = manifest.pnpm.overrides[name === 'core' ? '@dreamloom/web>' + id : id]
-    assert.match(spec, /^file:vendor\/dreamerbird\/[\w.-]+\.tgz$/)
-    const archive = join(root, spec.slice(5))
-    const hash = createHash('sha512').update(await readFile(archive)).digest('base64')
-    assert.ok(lock.includes(`integrity: sha512-${hash}, tarball: ${spec}`), id)
-    await copyFile(archive, join(cwd, basename(archive)))
-    packages[id] = 'file:./' + basename(archive)
+    const version = manifest.dependencies['@dreamerbird/workbench']
+    assert.match(version, /^\d+\.\d+\.\d+$/)
+    const entry = lock.split(`  '${id}@${version}':\n`)[1]?.split('\n')[0]
+    assert.match(entry ?? '', /integrity: sha512-[a-zA-Z0-9+/=]+/, id)
+    packages[id] = version
   }
   const dependencies = {
     ...packages, react: '19.2.8', 'react-dom': '19.2.8', three: '0.187.0', '@types/three': '0.187.0',
     '@react-three/fiber': '9.8.2', '@types/react': '19.2.18', '@types/react-dom': '19.2.4',
   }
+  // Offline resolution must not select metadata newer than the cached tarballs.
+  const workbench = lock.split("  '@dreamerbird/workbench@" + packages['@dreamerbird/workbench'] + '(')[1]
+  const baseUi = workbench?.split('\n\n')[0].match(/'@base-ui\/react': (\d+\.\d+\.\d+)/)?.[1]
+  assert.ok(baseUi, 'Missing Workbench Base UI dependency in lockfile')
+  const overrides = { '@base-ui/react': baseUi }
+  for (const [, id, version] of lock.matchAll(/^  '(@floating-ui\/[\w-]+)@(\d+\.\d+\.\d+)':/gm)) {
+    if (id in overrides) assert.equal(overrides[id], version)
+    overrides[id] = version
+  }
   await writeFile(join(cwd, 'package.json'), JSON.stringify({
-    private: true, dependencies, pnpm: { overrides: packages },
+    private: true, dependencies, pnpm: { overrides },
   }))
   for (const mode of ['--lockfile-only', '--frozen-lockfile']) {
     execFileSync('pnpm', ['install', mode, '--offline', '--ignore-workspace', '--ignore-scripts'], {

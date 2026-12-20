@@ -57,6 +57,15 @@ describe('reproducible build', () => {
     const version = readWebPackageJson().dependencies['@dreamerbird/workbench']!
     if (!version.includes('-rc.')) {
       expect(source).not.toContain('vendor/dreamerbird/')
+      for (const name of ['core', 'r3f', 'dataverse', 'react', 'workbench']) {
+        const entry = source.split(`  '@dreamerbird/${name}@${version}':\n`)[1]?.split('\n')[0]
+        expect(entry, name).toMatch(/integrity: sha512-[a-zA-Z0-9+/=]+/)
+      }
+      for (const consumer of ['apps/server', 'packages/stage-runtime']) {
+        const { dependencies } = JSON.parse(readFileSync(join(webRoot, '../..', consumer, 'package.json'), 'utf8'))
+        expect(dependencies['@dreamerbird/core']).toBe(version)
+        expect(dependencies['@dreamerbird/workbench']).toBe(version)
+      }
       return
     }
     const root = JSON.parse(readFileSync(join(webRoot, '../../package.json'), 'utf8'))
