@@ -284,6 +284,73 @@ test('a rejected final staged edit leaves no partial state and later batches sti
   }
 })
 
+test('repeated batch preflights leave the scene unchanged and keep staging available', async () => {
+  const remote = await remoteClient(await openSession())
+  try {
+    expect(await remote.join()).toMatchObject({ ok: true })
+    const edits = moveEdits(65)
+    for (let attempt = 0; attempt < 5; attempt++) {
+      expect(await remote.client.preflight(edits, 0)).toMatchObject({ ok: true })
+    }
+    expect(await boxPosition()).toEqual([0, 0, 0])
+    expect(await sceneRevision()).toBe(3)
+    expect(await remote.client.submit(edits, 0)).toMatchObject({ ok: true, receipt: { revision: 1 } })
+    expect(await boxPosition()).toEqual([65, 0, 0])
+  } finally {
+    await remote.close()
+  }
+})
+
+test('a batch touching more than 256 resources can be delegated and undone by its issuer', async () => {
+  const origin = await app.listen({ port: 0, host: '127.0.0.1' })
+  const connect = (sessionId: string) => createRemoteStageSession({
+    transport: createRemoteStageTransport({ url: origin + url + '/protocol', token: 'test', sessionId }),
+    pollMs: 60_000,
+  })
+  const uids = Array.from({ length: 129 }, (_, index) => `batch-box-${index}`)
+  uids[0] = 'x'.repeat(250)
+  const human = connect(await openSession())
+  try {
+    expect(await human.join()).toMatchObject({ ok: true })
+    const created = await human.client.submit(uids.map((uid, index) => ({
+      uid,
+      source: `target | place_primitive("box", [0,0,0], name="BatchBox${index}")`,
+    })), 0)
+    expect(created).toMatchObject({ ok: true, receipt: { revision: 1 } })
+    const edits = uids.map(uid => ({ uid, source: 'target | position(2, 0, 0)' }))
+    const preflight = await human.client.preflight(edits, 1)
+    expect(preflight).toMatchObject({ ok: true, scope: { exclusive: false } })
+    if (!preflight.ok || !preflight.scope) throw new Error('missing preflight scope')
+    const resources = [...preflight.scope.reads, ...preflight.scope.writes]
+    expect(resources).toHaveLength(258)
+    expect(resources).toContain(`transform:${uids[0]}`)
+    const { sessionId } = await issueDelegation({ resources, maxEdits: edits.length, history: 'issuer' })
+    const agent = connect(sessionId)
+    try {
+      expect(await agent.join()).toMatchObject({ ok: true })
+      expect(await agent.client.submit(edits, 1)).toMatchObject({
+        ok: true,
+        receipt: { revision: 2, actor: { type: 'agent' }, from: LOCAL_USER_ID, issuerHistory: true },
+      })
+    } finally {
+      await agent.close()
+    }
+
+    const targets = new Set(uids)
+    function positions() {
+      return human.targets().filter(target => targets.has(target.uid)).map(target => target.position)
+    }
+    await human.client.refresh()
+    expect(positions()).toEqual(uids.map(() => [2, 0, 0]))
+    expect(await human.client.undo()).toMatchObject({ ok: true, receipt: { revision: 3, linkedRevision: 2 } })
+    expect(positions()).toEqual(uids.map(() => [0, 0, 0]))
+    expect(await human.client.redo()).toMatchObject({ ok: true, receipt: { revision: 4, linkedRevision: 2 } })
+    expect(positions()).toEqual(uids.map(() => [2, 0, 0]))
+  } finally {
+    await human.close()
+  }
+})
+
 test('rejects mismatched chunk digests, incomplete manifests and replay races without side effects', async () => {
   const sessionId = await openSession()
   const edits = moveEdits(65)
@@ -454,16 +521,9 @@ test('isolates staged transactions by session and role, and cleans up on cancel 
   }
 })
 
-test('replays a staged commit after a lost response, including across a server restart', async () => {
+test('can reuse a preflight stage for commit and replay it after a server restart', async () => {
   const sessionId = await openSession()
   const edit: SharedEdit = { uid: 'box', source: 'target | position(2, 0, 0)' }
-  const acquired = (await protocol(sessionId, {
-    kind: 'acquire',
-    base: 0,
-    incarnation,
-    intent: { kind: 'edit', edits: [edit] },
-  })).json<SharedResult>()
-  if (!acquired.ok || !acquired.lease) throw new Error('missing lease')
   const id = 'stage-commit-replay'
   expect((await beginStage(sessionId, {
     id,
@@ -475,6 +535,18 @@ test('replays a staged commit after a lost response, including across a server r
     digest: digestOf([edit]),
     edits: [edit],
   })).statusCode).toBe(200)
+  const preview = await stagedProtocol(sessionId, {
+    kind: 'preflight', base: 0, incarnation, intent: { kind: 'edit', edits: [] },
+  }, id)
+  expect(preview.statusCode, preview.body).toBe(200)
+  expect(preview.json()).toMatchObject({ ok: true })
+  const acquired = (await protocol(sessionId, {
+    kind: 'acquire',
+    base: 0,
+    incarnation,
+    intent: { kind: 'edit', edits: [edit] },
+  })).json<SharedResult>()
+  if (!acquired.ok || !acquired.lease) throw new Error('missing lease')
   const commit: SharedRequest = {
     kind: 'commit',
     id: acquired.lease.id,

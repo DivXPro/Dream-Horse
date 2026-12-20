@@ -114,8 +114,10 @@ export function createRemoteStageTransport(options: {
         directEdits(edits)
       )
         return protocol.send(request, signal)
+      let previewStageId: string | undefined
       try {
         const staged = await stageEdits(staging, request, edits, signal)
+        if (request.kind === 'preflight') previewStageId = staged.staged
         return await protocol.send(staged, signal)
       } catch (error) {
         if (error instanceof StageHttpError) {
@@ -129,6 +131,8 @@ export function createRemoteStageTransport(options: {
             return { ok: false, code: 'CONFLICT', message: 'Staged transaction is unavailable. Retry the edit.' }
         }
         throw error
+      } finally {
+        if (previewStageId) await cancelStage(staging, previewStageId)
       }
     },
   }
@@ -223,7 +227,6 @@ function stageRequestSignal(signal: AbortSignal | undefined, timeoutMs: number) 
 
 function stageHeaders(options: StagingOptions) {
   return {
-    'Content-Type': 'application/json',
     Authorization: 'Bearer ' + options.token,
     'X-Scene-Client': options.sessionId,
   }
@@ -242,7 +245,10 @@ async function stageFetch(
       const response = await fetch(options.sceneUrl + path, {
         method,
         redirect: 'error',
-        headers: stageHeaders(options),
+        headers: {
+          ...stageHeaders(options),
+          ...(body !== undefined && {'Content-Type': 'application/json'}),
+        },
         ...(body === undefined ? {} : {body: JSON.stringify(body)}),
         signal: stageRequestSignal(signal, options.timeoutMs),
       })
@@ -324,7 +330,7 @@ async function stageEdits(
     } else {
       throw new Error('Staged transactions require an edit request')
     }
-    return {...staged, staged: id} as unknown as SharedRequest
+    return {...staged, staged: id}
   } catch (error) {
     await cancelStage(options, id)
     throw error

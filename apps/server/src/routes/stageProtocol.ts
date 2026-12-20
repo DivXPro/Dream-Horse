@@ -17,10 +17,11 @@ const restoreBody = z.object({ revision }).strict()
 const emptyBody = z.object({}).strict().optional()
 const session = z.string().min(1).max(128)
 const sessionBody = z.object({ resume: session.optional() }).strict().optional()
+const maxDelegationResources = maxTransactionEdits * 4
 const delegationBody = z.object({
   history: z.literal('issuer').optional(),
   operations: z.array(z.string().refine(name => Object.hasOwn(sharedCapabilities, name))).min(1).max(1024),
-  resources: z.array(z.string().regex(/\S/).max(256)).min(1).max(256),
+  resources: z.array(z.string().regex(/\S/).max(1024)).min(1).max(maxDelegationResources),
   maxEdits: z.number().int().min(1).max(maxTransactionEdits),
   ttlMs: z.number().int().min(1_000).max(300_000),
 }).strict()
