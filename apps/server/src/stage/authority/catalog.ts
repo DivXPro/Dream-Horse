@@ -1,3 +1,4 @@
+import { mannequinCatalog } from './mannequins.js'
 import type { SharedDomainContext } from '@dreamerbird/workbench/collaboration'
 import { collectStageLibraryReferences } from '@dreamloom/script-core'
 import { and, eq, inArray, or } from 'drizzle-orm'
@@ -29,6 +30,7 @@ export async function loadCatalog(db: Db, scene: SceneRow) {
   const existingBlobs = new Set(blobs.map(({ id }) => id))
   const textures = new Set(existingBlobs)
   const models = new Set<string>()
+  const modelSlots = new Map<string, string[]>()
   const modelRigs = new Map<string, string>()
   const rigs = new Map(builtinRigs)
   const rigBones = new Map<string, Set<string>>()
@@ -48,21 +50,17 @@ export async function loadCatalog(db: Db, scene: SceneRow) {
     }
   }
   // These models ship with the application rather than the database library.
-  for (const [id, rig] of [
-    ['dreamhorse-mannequin-manny-mixamo', 'rig-16a71e249f45355b'],
-    ['dreamhorse-mannequin-quinn-mixamo', 'rig-16a71e249f45355b'],
-    ['dreamhorse-mannequin-manny', 'rig-79f898d7e6778970'],
-    ['dreamhorse-mannequin-quinn', 'rig-79f898d7e6778970'],
-  ]) {
-    models.add(id!)
-    modelRigs.set(id!, rig!)
-    const bones = builtinRigBones.get(id!)
+  for (const [id, rig, slot] of mannequinCatalog) {
+    modelSlots.set(id, [slot])
+    models.add(id)
+    modelRigs.set(id, rig)
+    const bones = builtinRigBones.get(id)
     if (bones) {
-      rigBones.set(rig!, new Set(bones))
+      rigBones.set(rig, new Set(bones))
     }
   }
   const context: SharedDomainContext = {
-    models,
+    models, modelSlots,
     textures,
     animationCatalog: { modelRigs, rigBones, rigs, clips, gestures },
   }
