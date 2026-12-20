@@ -1,5 +1,25 @@
 # P4 单人 Studio 与 Agent 协作能力矩阵
 
+## studio.7.11 源码复查
+
+检查范围包括 Workbench 的 Scene Pipe 执行器、协作命令校验、个人历史和授权，宿主的 Camera Agent 请求与回执、共享编辑转换、运行时分片和服务端资料目录。对照旧执行器的 59 个显式分支和 SDK 的 81 个协作操作时，同时检查了参数、失败分支和直接写入。通用前缀分派另行查看，例如 action_duplicate_keys 在共享侧由 action_*_keys 处理。
+
+| 编辑功能 | 单人 Studio（协议 4） | 协作权威 | Agent | 实现位置 | 测试证据 | 剩余边界 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 动画裁剪与变速 | 支持 | 按最终区间校验 | 可部分更新、读回、恢复线性，跨轨移动可指定起点 | domainBoneAnimation.ts、cameraStageAgent.ts、sharedCameraAgent.ts | timing、domainBoneAnimation.test.ts | 同轨重叠仍拒绝 |
+| 动作关键帧 | 选区吸附 | 整批校验 | 移动、重复、复制沿用 Studio 的选区规则 | sharedAgentActions.ts | sharedAgentActions.test.ts | 未知命令拒绝 |
+| 变换打包与拆包 | 支持 | pack_transform、unpack_transform | packTransform、unpackTransform，animationTracks 返回对象轨和骨骼轨 | domainTransformConversion.ts、cameraStageAgent.ts | checkTransformClip | 转换本身仍为 SDK 历史边界，采样拆包须明确允许 |
+| 大纲顺序与可见性 | 持久化 | tree_layout | editOutline 支持 hide、show、moveToFront，未选对象保持相对顺序 | sharedCameraAgent.ts | checkOutline | 仅协议 4，未开放界面折叠状态 |
+| 材质 | 支持按槽编辑 | 服务端登记四套人物材质槽 | materialSlots 分页查询，updateMaterial 可传 slot | mannequins.ts、catalog.ts、cameraStageAgent.ts | 四份 GLB、Manny、Y Bot 第二槽 | 仅操作已登记槽位 |
+| 历史与并发 | 个人撤销重做 | 恢复前校验跨作者冲突 | 委托编辑归签发用户 | authority.ts、domain.ts | 跨用户动作键与材质双向冲突、1001 ms 精度 | 冲突时拒绝覆盖其他作者数据 |
+| 分片预检与委托 | 支持 | 保留底层暂存复用 | 自动清理临时预检分片，支持 129 对象精确授权 | stage-runtime/src/index.ts、stageProtocol.ts | stage-batch-transactions.test.ts | 4096 项资源，单项最多 1024 字符 |
+
+### 仍需区分的操作
+
+- SDK 协议具备模型替换、资产修复、手工骨骼映射、运行时扩展和快照粘贴等操作。当前 Camera Agent 工具没有覆盖这些操作的完整参数与回执。资产导入、自动映射与对象复制分别按现有入口统计。资产删除、清空场景等操作需要相应的权限和意图校验。
+- 旧协议 3 的本地执行器和协议 4 的事务失败语义仍不同。多步骤脚本中，协议 4 的持久化步骤一次提交，导出与播放单独执行。播放头、框选和预览仅影响客户端。
+- 本轮以新增专项和已执行的回归作为证据。命令表中出现的名字不单独作为通过依据。
+
 ## studio.7.9 专项对照
 
 以下各行均为持久化编辑。触点、拖动预览与面板选择只存在于客户端，最终写入复用协议 4 的权限、租约和修订校验。

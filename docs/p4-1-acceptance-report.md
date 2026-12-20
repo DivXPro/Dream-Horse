@@ -1,5 +1,49 @@
 # P4 单人 Studio 与 Agent 协作验收报告
 
+## studio.7.11 验收
+
+DreamBird 从 `7a5b5dc44` 到 `9b07a7f55`。DreamLoom 从 `2bc05506` 到 `e2bf0903`。同一套测试的全量结果与后续定向复测分列，不合并计数。
+
+| 范围 | 实测结果 |
+| --- | --- |
+| SDK | 首轮完整回归 337 套、2992 项、8 个快照通过，74.25 秒。增加并发与精度保护后最终协作回归 49 套、422 项通过，7.371 秒。SDK 浏览器 10 项通过 |
+| Web 及服务端 | 全量 Web 212 文件 2111 项、Server 122 文件 1392 项通过。切到最终 SDK 后 Web 相关 227 项、服务端 Stage 121 项通过，四套人物 GLB 校验 4 项、真实骨架与协议 17 项另行通过。最后一次动作命令复测 35 项通过 |
+| 其他包 | Stage Runtime 5、Script Core 445、Agent Runtime 120、Agent Service 30、Desktop 205 项通过。新增契约后 Camera Agent 43 项、工具 32 项复测通过。Agent Service 含无头 Chromium 真实编辑与重开 |
+| 真实浏览器 | 协议 3、4、p41-consistency、p41-capabilities 通过。原 10 组 30 项在 7.9 至 7.10 开发阶段运行通过。新增 timing 两项、outline 和 material 各一项，最终 SDK 下通过。复杂骨架和分层动画也以新制品复测 |
+| 应用与桌面端 | 应用首次 10/12，重建 Script Core 后两项分别复测通过，最终构建再次通过 2/2，24.8 秒。桌面摄影棚和 Agent 28/28，3.5 分钟。后台继续编辑与动作可见性补测 2/2 |
+| 构建 | SDK、Script Core、Web 和桌面生产构建通过。七个宿主包、手势测试、SDK 类型检查通过。离线冻结安装、独立消费者校验通过。生产 kernel.wasm SHA-256 与 SDK 一致，为 fc022e10fd895f3308e63cdd8e1bb61162e626d56b36d82e4c756764f8b2bd11。生产建模 Worker 生成成功 |
+
+### 复现与复测
+
+- SDK 旧版轨道操作返回 reversible=false。改为可撤销后首次连续撤销仍被 BOUNDARY 拒绝，修正历史边界后五步操作在重开后逐步撤销与重做通过。双用户测试复现其他轨道的键被覆盖，新增对象行还可能误删他人材质。目前两个方向均返回 CONFLICT，保留原状态和修订。另测 1001 ms 键撤销后，其他作者移动灯光不妨碍轨道撤销。
+- 原群组吸附四项复现失败，修复后六项通过。action_typo_keys 在修复前错误生成复制命令，修复后明确拒绝。预检分片配额和精确授权分别复现 LOCKED、BAD_REQUEST。修复后覆盖重复预检、分片复用、重启回执、129 对象和 258 项资源授权及整体历史。
+- 首次 Manny 测试没有 materialSlots。读取实际 GLB 后确认每套内置人物各有一个材质槽，第二槽由真实导入的 Y Bot 验证。测试检查目录与槽位顺序、目标槽写入、越界拒绝、修订、撤销、重做和重开。Manny 19.684 秒，Y Bot 含 IK 及材质 32.762 秒，Quinn 双腕 17.616 秒。
+- 大纲隐藏、显示、顺序、历史与重开 15.068 秒。片段裁剪、播放曲线、跨轨移位与服务重启 13.774 秒，单轴打包、保留其他轴、重开读取及还原 11.393 秒。重启期间出现一次代理连接重置，重连和修订断言通过。图层混合与烘焙 37.679 秒。
+- Web 应用的 Female、Male 在查询片段时返回 COMMAND_FAILED。Web 开发环境从源码读取新增字段，服务端使用旧版 Script Core 构建。先构建 Script Core 再启动应用回归后通过。构建保留既有大分块和浏览器外部模块警告。
+- 测试使用双 Chromium 上下文、临时数据库和真实权威服务。Agent 采用可重复的工具输入，比较持久化对象、轨道、帧时间、材质槽、历史与重开后的业务数据。会话、请求 ID 和墙钟时间不参与对照。未执行实时外部推理、实体触屏和跨平台发布验收。尚无等价入口的功能见能力矩阵。
+
+### 主要执行命令
+
+```sh
+(cd ../theatre && pnpm --filter @dreamerbird/workbench typecheck && pnpm --filter @dreamerbird/workbench build)
+(cd ../theatre && node node_modules/jest/bin/jest.js packages/workbench/src/scene packages/core/src packages/utils/src packages/saaz/src --maxWorkers=3 --modulePathIgnorePatterns='/(\.worktrees|\.claude)/' --silent)
+(cd ../theatre && node node_modules/jest/bin/jest.js packages/workbench/src/scene/collaboration --maxWorkers=2 --modulePathIgnorePatterns='/(\.worktrees|\.claude)/' --silent)
+pnpm install --offline --frozen-lockfile
+node scripts/with-temp-dir.mjs node scripts/verify-stage-sdk.mjs ../theatre/packages/workbench/dist
+pnpm --filter @dreamloom/script-core build
+pnpm --filter @dreamloom/web build
+pnpm --filter @dreamloom/desktop build
+export DREAMLOOM_TEST_WEB_DIST=1
+export CHROMIUM_PATH='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+(cd apps/server && node ../../scripts/with-temp-dir.mjs vitest run --maxWorkers=3)
+(cd apps/web && NODE_OPTIONS=--no-experimental-webstorage node ../../scripts/with-temp-dir.mjs vitest run --maxWorkers=3)
+node scripts/with-temp-dir.mjs node apps/server/node_modules/tsx/dist/cli.mjs --conditions=development apps/web/e2e/p41-gestures.mts material complex timing
+node scripts/with-temp-dir.mjs node apps/server/node_modules/tsx/dist/cli.mjs --conditions=development apps/web/e2e/p41-gestures.mts outline
+node scripts/with-temp-dir.mjs node apps/server/node_modules/tsx/dist/cli.mjs --conditions=development apps/web/e2e/p41-gestures.mts layers
+node scripts/with-temp-dir.mjs @playwright/test test -c playwright.app.config.ts stage-modeling.spec.ts agent-stage-copy.spec.ts stage-editor.spec.ts set-stage-create.spec.ts --reporter=line
+(cd apps/desktop && node ../../scripts/with-temp-dir.mjs @playwright/test test camera-studio.spec.ts camera-agent.spec.ts --reporter=line)
+```
+
 ## studio.7.9 验收
 
 本轮从 DreamLoom `bc3e5135`、DreamBird `6f6479ce3` 开始。最终 Workbench 为 `7a5b5dc44`，宿主制品提交为 `15dec218`。以下为 macOS arm64 上的分阶段结果。旧版结果按版本保留。

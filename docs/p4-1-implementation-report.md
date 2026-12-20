@@ -1,5 +1,16 @@
 # P4 单人 Studio 与 Agent 协作实现报告
 
+## studio.7.11 增量
+
+本轮基线为 DreamLoom `2bc05506` 和 DreamBird `7a5b5dc44`。下文 studio.7.9 及更早的报告保留对应版本的结果。
+
+- DreamBird `d652a1f32`、`c69e87734` 将轨道增删、片段插入、移动与移除接入条件历史。insert_strip 兼容原六个位置参数，新增 sourceInMs、curve 选项。片段按裁剪后的长度校验，避免先按未裁剪长度插入导致误报重叠。
+- `24d5c1d94` 在恢复对象行时保护其他作者的轨道和材质。整行创建或移除时检查原值，跨轨修改使用语义比较，避免 JSON 属性次序导致误判。冲突不写入修订。 `9b07a7f55` 只在整数毫秒可精确还原输入秒数时使用整数，避免 1.001 秒往返产生误差。
+- DreamLoom `02213537` 保留建模计划和片段回执，预检与执行均使用 120 秒预算。`56295f95` 修复群组关键帧吸附改变间距的问题。`e721c997` 拒绝未知的批量动作名，防止误复制。
+- `97cbfdb0` 在预检后释放运行时创建的临时分片，修复无正文 DELETE 的 Content-Type。协议调用者仍可自行复用暂存，精确委托按资源逐一校验。
+- `9bf8c23e` 锁定 Workbench studio.7.11。`4df49ae4` 登记四套人物槽位并以 SDK 解析实际 GLB 核对。`5d2eddcb`、`e2bf0903` 补齐编辑转换、资源查询、Agent 工具提示与双端测试。
+- 部署顺序为冻结安装、构建 script-core、构建 Web 和桌面端、同步升级服务端和客户端。未改数据库。新增历史记录使用扩展后的快照操作列表，旧 SDK 可能拒绝读取，回退必须先保留当前数据库和资产，再用升级前备份及原制品在隔离环境核对恢复。不得用旧快照直接覆盖在线场景。
+
 ## studio.7.9 实现
 
 - DreamBird `c3a03bf91`、`7a5b5dc44` 按指针 ID 保存手脚目标的拖动平面与偏移。捕获的触点独立更新，忽略无关鼠标和额外触点。取消、失焦或回到起点恢复初始姿势。最后释放时提交一条全身 IK 编辑，有时间目标时沿用姿势键。
@@ -11,7 +22,7 @@
 
 本轮优先交付一名用户与受委托 Agent 在同一场景交替编辑、撤销重做、保存和恢复的工作流。保留多人加入、租约、修订、独立身份和角色校验。下文表格以旧协议 3 单人模式作兼容对照，新建单人 Studio 使用协议 4。
 
-两个仓库的基线分别为 DreamLoom `c0c9128a`、DreamBird `284347f5`。DreamBird 的修改已重新构建并打包为 `vendor/dreamerbird/dreamerbird-workbench-2.10.0-rc.1-studio.7.9.tgz`，同时更新 `pnpm-lock.yaml` 完整性；宿主不再使用 `pnpm.patchedDependencies` 修改 Workbench 包内容。
+两个仓库的基线分别为 DreamLoom `c0c9128a`、DreamBird `284347f5`。DreamBird 的修改已重新构建并打包为 `vendor/dreamerbird/dreamerbird-workbench-2.10.0-rc.1-studio.7.11.tgz`，同时更新 `pnpm-lock.yaml` 完整性；宿主不再使用 `pnpm.patchedDependencies` 修改 Workbench 包内容。
 
 ## studio.7.6 增量
 
@@ -208,7 +219,7 @@ Agent / Pipe ─┘             │
 
 ## 兼容性、部署与回滚
 
-- SDK 制品：`vendor/dreamerbird/dreamerbird-workbench-2.10.0-rc.1-studio.7.9.tgz` 大小 45,409,910 字节，SHA-256 `ffed175d7332a485415eff1cf889bff637c48df7dba52ff7164fead4b7f0d7db`，SHA-512 base64 `cuwEHJV3YCrgL0LmDM1kjryYIgF2J1hlIiHvbliGJDOe5ZWNxnCIqtPskcoLc61UHFHjCm79WswFTQDOCG8gGg==`。包内 `dist/collaboration.mjs` SHA-256 `b423b043a2d2f038ce1b3217bd81c35a84cc834fca433e494ab299262eabc06e`，`dist/scene/modeling/kernel.wasm` SHA-256 `fc022e10fd895f3308e63cdd8e1bb61162e626d56b36d82e4c756764f8b2bd11`，`dist/scene/modeling/modeling.worker.js` SHA-256 `d67e4e0fdb1c89b349b186ae73ab3ac6ba8e0c55c44340231331e03591e7960e`；`pnpm-lock.yaml` 使用同一 SHA-512 完整性值。隔离目录离线安装需显式声明匹配的 peer 依赖版本（`react 19.2.8`、`react-dom 19.2.8`、`three 0.187.0`、`@react-three/fiber 9.8.2`、`@types/react 19.2.18`、`@types/react-dom 19.2.4`）并使用已填充的 pnpm store，空 store 需先联网填充一次依赖；本轮在该条件下安装成功且安装后文件哈希与归档一致。
+- SDK 制品：`vendor/dreamerbird/dreamerbird-workbench-2.10.0-rc.1-studio.7.11.tgz` 大小 45,410,948 字节，SHA-256 `fb0feaa67057f6dfd7675f26a26582a6e86c6b1952b2d3f365d4f50c22e333c7`，SHA-512 base64 `74yuFpX/cIAD45xoazaJFYU25rKRhul2dV+ddqOHHKhoFh2xNeFfEJGdO8hM8tShxK5vHRRm9UNJoU8yQ5f5PA==`。包内 `dist/collaboration.mjs` SHA-256 `4871708337d48411a484bc68f6076ba36cf02705271f275c874758bd58ac48f2`，`dist/scene/modeling/kernel.wasm` SHA-256 `fc022e10fd895f3308e63cdd8e1bb61162e626d56b36d82e4c756764f8b2bd11`，`dist/scene/modeling/modeling.worker.js` SHA-256 `d67e4e0fdb1c89b349b186ae73ab3ac6ba8e0c55c44340231331e03591e7960e`；`pnpm-lock.yaml` 使用同一 SHA-512 完整性值。隔离目录离线安装需显式声明匹配的 peer 依赖版本（`react 19.2.8`、`react-dom 19.2.8`、`three 0.187.0`、`@react-three/fiber 9.8.2`、`@types/react 19.2.18`、`@types/react-dom 19.2.4`）并使用已填充的 pnpm store，空 store 需先联网填充一次依赖；本轮在该条件下安装成功且安装后文件哈希与归档一致。
 - 协议兼容：协议 3 场景保持旧版快照与协作开关路由，已通过 `stage-sharing.mts` 回归；协议 4 场景启用权威服务端、租约与修订号，已通过 `stage-protocol4.mts`、`p41-consistency.mts` 与 `p41-capabilities.mts`。激活后旧 PATCH、PUT、moves、协作切换均被拒绝，素材库中引用协议 4 场景的条目禁止 PUT 覆盖并返回 409 `ASSET_IN_USE`，封面写入带 `canWrite` 角色条件，旧版补丁文件不再由 pnpm 应用。
 - 数据库迁移：协议 3 使用 `0056_stage_collaboration`，协议 4 使用 `0057_stage_authority`、`0058_stage_authority_archive`、`0059_stage_archived_versions`，全部为增量迁移；已应用迁移文件不改写。
 - WASM 与 Worker：协议 4 需要 ABI 25 的 `kernel.wasm` 与 Worker 协议 26 配套。服务端优先读取 `DREAMLOOM_STAGE_KERNEL_PATH`，未设置时解析 `@dreamerbird/workbench/collaboration/kernel.wasm`；桌面端使用 `server-resources/stage-kernel.wasm`。部署时同步替换 Web 构建产物 `apps/web/dist/assets/kernel-*.wasm`、服务端依赖和桌面资源，避免混用旧 ABI。
