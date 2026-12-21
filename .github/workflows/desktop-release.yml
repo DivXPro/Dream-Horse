@@ -303,7 +303,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           name: Dream Horse ${{ steps.version.outputs.version }}
-          generate_release_notes: true
+          body: |
+            Dream Horse ${{ steps.version.outputs.version }} desktop installers for macOS (arm64 / x64) and Windows x64.
+            Verify downloads with the attached SHA256SUMS-*.txt files.
           files: |
             release-assets/*
             apps/web/public/mannequins/UPSTREAM-NOTICE.md
