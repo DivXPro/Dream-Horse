@@ -77,6 +77,7 @@ try {
     'scene/poseMode/fullbodyControls.js', 'scene/TopToolbar.js',
     'scene/WorkbenchViewport.js',
     'scene/poseMode/controlSpec.js', 'scene/poseMode/fullbodyPoints.js', 'scene/poseMode/jointEditing.js',
+    'uiComponents/propertyPanel.js',
     'scene/poseMode/poseFrame.js', 'scene/poseMode/poseTrack.js', 'scene/poseMode/PosePropEditor.js',
     'scene/animationStrips/sharedAction.js', 'scene/animationStrips/model.js',
     'scene/collaboration/domainSequence.js',

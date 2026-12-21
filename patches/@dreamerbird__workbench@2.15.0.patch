@@ -344,3 +344,108 @@ index 0ff63f4..c932676 100644
          },
          vertexShader: OUTLINE_VERT,
          fragmentShader: OUTLINE_FRAG,
+diff --git a/dist/uiComponents/propertyPanel.d.ts b/dist/uiComponents/propertyPanel.d.ts
+new file mode 100644
+index 0000000..9992aa7
+--- /dev/null
++++ b/dist/uiComponents/propertyPanel.d.ts
+@@ -0,0 +1,17 @@
++import React from 'react';
++export declare function PropertyPanelSection({ title, count, summary, action, defaultOpen, open: controlledOpen, onOpenChange, className, children, onToggle, ...props }: Omit<React.ComponentProps<'details'>, 'title'> & {
++    title: React.ReactNode;
++    count?: number;
++    summary?: React.ReactNode;
++    action?: React.ReactNode;
++    defaultOpen?: boolean;
++    onOpenChange?: (open: boolean) => void;
++}): React.JSX.Element;
++export declare function PropertyPanelField({ label, htmlFor, unit, trailing, className, children, }: {
++    label: React.ReactNode;
++    htmlFor?: string;
++    unit?: React.ReactNode;
++    trailing?: React.ReactNode;
++    className?: string;
++    children: React.ReactNode;
++}): React.JSX.Element;
+diff --git a/dist/uiComponents/propertyPanel.js b/dist/uiComponents/propertyPanel.js
+new file mode 100644
+index 0000000..f173728
+--- /dev/null
++++ b/dist/uiComponents/propertyPanel.js
+@@ -0,0 +1,76 @@
++import React, { useState } from "react";
++import { CaretRight } from "@phosphor-icons/react";
++function PropertyPanelSection({
++  title,
++  count,
++  summary,
++  action,
++  defaultOpen = false,
++  open: controlledOpen,
++  onOpenChange,
++  className,
++  children,
++  onToggle,
++  ...props
++}) {
++  const [internalOpen, setInternalOpen] = useState(defaultOpen);
++  const open = controlledOpen ?? internalOpen;
++  return /* @__PURE__ */ React.createElement(
++    "details",
++    {
++      ...props,
++      className: ["cs-property-section", className].filter(Boolean).join(" "),
++      open,
++      onToggle: (event) => {
++        const next = event.currentTarget.open;
++        if (controlledOpen === void 0) setInternalOpen(next);
++        onOpenChange?.(next);
++        onToggle?.(event);
++      }
++    },
++    /* @__PURE__ */ React.createElement("summary", { className: "cs-property-section-summary" }, /* @__PURE__ */ React.createElement(
++      CaretRight,
++      {
++        className: "cs-property-section-chevron",
++        size: 12,
++        weight: "bold",
++        "aria-hidden": true
++      }
++    ), /* @__PURE__ */ React.createElement("span", { className: "cs-property-section-title" }, title), count !== void 0 && /* @__PURE__ */ React.createElement("span", { className: "cs-property-section-count" }, count), summary !== void 0 && summary !== "" && /* @__PURE__ */ React.createElement("span", { className: "cs-property-section-summary-text" }, summary), action && /* @__PURE__ */ React.createElement(
++      "span",
++      {
++        className: "cs-property-section-action",
++        onClick: (event) => {
++          event.preventDefault();
++          event.stopPropagation();
++        },
++        onKeyDown: (event) => event.stopPropagation()
++      },
++      action
++    )),
++    /* @__PURE__ */ React.createElement("div", { className: "cs-property-section-body" }, children)
++  );
++}
++function PropertyPanelField({
++  label,
++  htmlFor,
++  unit,
++  trailing,
++  className,
++  children
++}) {
++  return /* @__PURE__ */ React.createElement(
++    "div",
++    {
++      className: ["cs-property-field", className].filter(Boolean).join(" "),
++      "data-property-field": true
++    },
++    htmlFor ? /* @__PURE__ */ React.createElement("label", { className: "cs-property-field-label", htmlFor }, label) : /* @__PURE__ */ React.createElement("span", { className: "cs-property-field-label" }, label),
++    /* @__PURE__ */ React.createElement("div", { className: "cs-property-field-control" }, children, unit && /* @__PURE__ */ React.createElement("span", { className: "cs-property-field-unit" }, unit)),
++    trailing && /* @__PURE__ */ React.createElement("div", { className: "cs-property-field-trailing" }, trailing)
++  );
++}
++export {
++  PropertyPanelField,
++  PropertyPanelSection
++};

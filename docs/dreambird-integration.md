@@ -2,7 +2,19 @@
 
 ## 当前 SDK
 
-Dream Horse 0.2.67 使用 DreamBird 2.13.1 正式版，对应源码 c118aaf2d。Web、Server、stage-runtime 直接锁定 npm 版本，使用仓库锁文件中的 SHA-512 校验。生产安装不再依赖本地 SDK 归档。
+Dream Horse 0.2.69 使用 DreamBird 2.15.0 正式版，对应源码 6c538dc3c。Web、Server、stage-runtime 直接锁定 npm 版本，使用仓库锁文件中的 SHA-512 校验。生产安装不再依赖本地 SDK 归档。
+
+## 2.14.0–2.15.0 变更
+
+DreamBird 2.14.0 增加 DB-01 空间计算层，提供只读快照、共享几何 BVH 缓存、空间查询、碰撞与间隙检测、放置求解、相机投影与可见性分析、布局求解和场景诊断，并导出 `@dreamerbird/workbench/spatial` 与 `@dreamerbird/workbench/spatial/node`。该版本同时提供冻结的 `spatial.*` Agent 命令、Scene Pipe 工具、授权协作桥和无头会话。
+
+DreamBird 2.15.0 将建模属性面板拆分为间距一致的分区，补充紧凑修改器摘要、状态控件和溢出操作，并把过程几何脚本移入独立的 Base UI 编辑器，支持模板、输入校验以及显式应用和取消。
+
+DreamLoom 同步锁定 2.14.0–2.15.0 的 Workbench UI 与协作产物，现有摄影棚宿主、Agent 工具和 Skill 无需接口调整；`spatial.*` 命令与空间计算接口尚未接入 DreamLoom 的摄影棚工具注册。Server 的 `loadArchivedVersion`、`loadVersion` 与 `loadAuthority` 显式标注 `AuthorityRecord` 返回类型，避免 2.15.0 的 `AuthorityRecord` 引用未导出内部类型 `Reference` 时声明生成失败。
+
+Workbench `2.15.0` 的场景产物仍引用未写入包声明的 `react-icons`。根清单通过 `pnpm.packageExtensions` 为 `@dreamerbird/workbench@2.15.0` 补充 `react-icons@5.7.0`，隔离安装与 Web 生产构建均按该依赖解析。
+
+npm 发布的 Workbench `2.15.0` 缺少 `dist/uiComponents/propertyPanel.js` 与对应类型声明，而 `dist/scene/modeling/inspector.js` 等文件直接引用该模块。宿主补丁依据上游 `v2.15.0` 的 `packages/workbench/src/uiComponents/propertyPanel.tsx` 补入编译产物与类型声明。补丁同时保留 Agent 协作活动提示、对象锁标签、Agent 描边、轮廓透明度和资产库源列表快照等扩展，`patches/@dreamerbird__workbench@2.15.0.patch` 的 SHA-256 为 `f91db12fcec9ae70dcb8c8bcb140b2f581a59344322a82bd5c09bf9e4638bb81`。
 
 ## 2.12.0–2.13.1 变更
 
@@ -11,10 +23,6 @@ DreamBird 2.12.0 重整对象检查器的修改器面板，支持搜索、编辑
 DreamBird 2.12.0 与 2.13.0 的 Release 构建未通过建模翻译完整性检查，未发布到 npm；2.13.1 是包含这两版功能和翻译修复的首个正式包。
 
 DreamLoom 的 `editModifiers` 已接入 `boolean`、`setBooleanOperand`、`freeze` 和 `duplicateModifier`。`inspect_camera_studio_model` 为布尔修改器返回 `linked` 与当前绑定工具的 `operand`，不向 Agent 暴露内部 `source` 字符串或三角面缓存。共享场景通过现有 `modeling` 协议提交同一组操作，并沿用协议 4 的预检、租约和版本检查。摄影棚 Skill 与工具描述已同步修改器栈、Boolean 输入条件、联动快照语义和禁用副本规则。
-
-Workbench `2.13.1` 的场景产物引用了未写入包声明的 `react-icons`。根清单通过 `pnpm.packageExtensions` 为 `@dreamerbird/workbench@2.13.1` 补充 `react-icons@5.7.0`，隔离安装与 Web 生产构建均按该依赖解析。
-
-宿主通过 `patches/@dreamerbird__workbench@2.13.1.patch` 保留 Agent 协作活动提示、对象锁标签、Agent 描边、轮廓透明度和资产库源列表快照等扩展，补丁文件 SHA-256 为 `6704d723f5868439bad30b3d7d19da07dbbb8f1f668a3064d0811b170de1673b`。
 
 ## 已保留的 2.11.0 行为
 

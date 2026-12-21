@@ -54,7 +54,7 @@ async function readRecord(db: Db, scene: SceneRow, revision: number, guard?: SQL
 
 // Trusted maintenance only. Public version browsing is isolated to the
 // current activation, even if a previous activation belongs to the same user.
-export async function loadArchivedVersion(db: Db, scene: SceneRow, revision: number) {
+export async function loadArchivedVersion(db: Db, scene: SceneRow, revision: number): Promise<AuthorityRecord | undefined> {
   const [head] = await db.select({ record: archives.recordJson }).from(archives).where(and(
     eq(archives.sceneId, scene.id), eq(archives.dramaId, scene.dramaId), eq(archives.revision, revision),
   ))
@@ -65,11 +65,11 @@ export async function loadArchivedVersion(db: Db, scene: SceneRow, revision: num
   return row?.record
 }
 
-export function loadVersion(db: Db, scene: SceneRow, revision: number) {
+export function loadVersion(db: Db, scene: SceneRow, revision: number): Promise<AuthorityRecord | undefined> {
   return readRecord(db, scene, revision)
 }
 
-export function loadAuthority(db: Db, scene: SceneRow) {
+export function loadAuthority(db: Db, scene: SceneRow): Promise<AuthorityRecord | undefined> {
   // A queued request may still hold a previous scene row after a commit.
   // Never reopen that historical version as the live authority.
   return readRecord(db, scene, scene.revision, exists(db.select({ id: scenes.id }).from(scenes).where(and(
