@@ -12,7 +12,12 @@ test('stopping a turn releases a blocked HTTP response even when the reader stay
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('Expected TCP listener')
   const accepted = once(server, 'request')
-  const request = get('http://127.0.0.1:' + address.port, response => response.pause())
+  const ignoreExpectedReset = () => {}
+  const request = get('http://127.0.0.1:' + address.port, response => {
+    response.on('error', ignoreExpectedReset)
+    response.pause()
+  })
+  request.on('error', ignoreExpectedReset)
   try {
     const reply: ServerResponse = (await accepted)[1]
     reply.once('close', () => disconnected.abort())
