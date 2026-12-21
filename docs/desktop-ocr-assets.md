@@ -100,10 +100,11 @@ cd apps/desktop && npx vitest run test/ocr-assets.test.ts
 - 矩阵只有 `windows-latest`(x64)。
 - **push tag `ocr-runtime-*`**:build job 成功后,release job 下载 artifact、
   生成 `manifest.json`、校验 `win32-x64` 存在,再用
-  `softprops/action-gh-release@v2` 在公开下载仓库创建/更新
+  `softprops/action-gh-release@v2` 在本仓库创建/更新
   `ocr-runtime-v<version>` 预发布 Release(归档 + `manifest.json`)。
   预发布且不标记 latest,避免抢走桌面版最新版本；version 从 tag 推导
-  (`ocr-runtime-v1` → `1`)。发布使用 `DREAMHORSE_RELEASE_TOKEN`。
+  (`ocr-runtime-v1` → `1`)。发布使用仓库自带的 `GITHUB_TOKEN`
+  (`contents: write`)。
 - **workflow_dispatch**:只构建并上传 Actions artifacts,**不发布**
   Release,用于验证构建或排查平台问题。
 

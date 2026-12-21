@@ -3,8 +3,8 @@ name: Desktop Release
 # 三目标原生构建:macOS arm64 / macOS x64 / Windows x64。
 #
 # 触发:
-# - push tag `v*`        : 设置 DREAMHORSE_HOSTED_RELEASE=true 后启用正式构建,
-#                          使用专用凭证在公开的 Dream-Horse 仓库发布。
+# - push tag `v*`        : 正式构建;全部成功后使用仓库自带的 GITHUB_TOKEN
+#                          在当前仓库创建/更新 GitHub Release。
 # - workflow_dispatch    : 手动构建;`signed=true` 且 secrets 存在时签名。
 # - pull_request         : 仅未签名构建 + 全量测试 + packaged E2E,不读取签名 secrets。
 #
@@ -38,7 +38,6 @@ env:
 
 jobs:
   build:
-    if: ${{ github.event_name != 'push' || vars.DREAMHORSE_HOSTED_RELEASE == 'true' }}
     name: ${{ matrix.slug }}
     runs-on: ${{ matrix.os }}
     strategy:
@@ -214,10 +213,17 @@ jobs:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       # checkout 必须最先执行:它会 git clean 工作区,若放在下载产物之后会把
       # 尚未合并的 updater-meta/ 与 release-assets/ 当作未跟踪文件删掉。
       - uses: actions/checkout@v4
+
+      - name: Resolve release version
+        id: version
+        shell: bash
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
       # 二进制产物按 slug 精确下载(不能用 dreamloom-desktop-* 通配 + merge-multiple:
       # 它同样匹配 *-updater-meta artifact,会把同名的 latest-mac.yml 互相覆盖)。
@@ -296,7 +302,8 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          repository: DivXPro/Dream-Horse
-          token: ${{ secrets.DREAMHORSE_RELEASE_TOKEN }}
-          target_commitish: main
-          files: release-assets/*
+          name: Dream Horse ${{ steps.version.outputs.version }}
+          generate_release_notes: true
+          files: |
+            release-assets/*
+            apps/web/public/mannequins/UPSTREAM-NOTICE.md

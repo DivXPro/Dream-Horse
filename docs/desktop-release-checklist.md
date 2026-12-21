@@ -6,7 +6,7 @@
 ## 1. 发布前门禁(全部通过才可打 tag)
 
 - [ ] **正式 tag 已选定**:使用稳定的 `vX.Y.Z`。安装包文件名、设置页版本和
-      公开下载仓库的 Release tag 都使用同一个版本号。
+      本仓库的 Release tag 都使用同一个版本号。
 - [ ] **干净机器人工验收**(Task 9 评审 deferred Minor,逐目标平台执行):
       在**未装 Node/pnpm/Tesseract**、未跑过本项目的干净机器(或等价干净
       虚拟机/新系统用户)上,对每个目标平台(macOS arm64 / macOS x64 /
@@ -29,7 +29,7 @@
       全量测试 + packaged E2E。**重点观察首个 Windows job**——本分支是
       第一次跑 `windows-latest` job,签名 secrets、NSIS 打包与启动冒烟都有
       首跑风险;如失败,按 desktop-packaging.md「故障排查」处理后再合。
-- [ ] **在线更新附件齐全**。公开下载仓库的正式 Release 使用对应 tag。确认三种安装包
+- [ ] **在线更新附件齐全**。本仓库的正式 Release 使用对应 tag。确认三种安装包
       的名称与版本、系统和架构匹配，并在 GitHub Release API 中确认附件大小与 SHA-256。
       对支持在线更新的上一版，验证菜单「立即更新」、头像上方进度环、自动退出重启的流程，安装后确认
       剧目、资产和设置可用。CI 发布时另复核旧客户端使用的 `latest-mac.yml` 同时覆盖两种
@@ -48,15 +48,13 @@
 
 ## 2. 发布流程
 
-1. **打 tag**:在待发布源码提交上创建 `vX.Y.Z`，按
-   [本地构建与发布](desktop-packaging.md#本地构建与发布)生成并上传安装包。
-   下载仓库为 `DivXPro/Dream-Horse`。
-2. **可选的 CI 构建**:启用 `DREAMHORSE_HOSTED_RELEASE` 后，推送源码 tag
-   触发三目标原生矩阵(macos-15 arm64 / macos-15-intel x64 /
-   windows-latest x64)各自 `pnpm test` → 条件签名(mac 签名 + notarize,
-   win Authenticode)→ 打包 → packaged E2E(mac 完整 Playwright 4 测试;
-   Windows 启动冒烟)→ 生成 `SHA256SUMS-<slug>.txt` → 上传产物。三目标
-   全部成功后,`release` job 汇总产物创建/更新 **GitHub Release**。
+1. **打 tag**:在 `DivXPro/Dream-Horse` 的待发布提交上创建 `vX.Y.Z` 并推送。
+2. **CI 构建与发布**:推送源码 tag 触发三目标原生矩阵(macos-15 arm64 /
+   macos-15-intel x64 / windows-latest x64)各自 `pnpm test` → 条件签名
+   (mac 签名 + notarize, win Authenticode)→ 打包 → packaged E2E(mac 完整
+   Playwright 4 测试; Windows 启动冒烟)→ 生成 `SHA256SUMS-<slug>.txt` →
+   上传产物。三目标全部成功后,`release` job 使用仓库自带的 `GITHUB_TOKEN`
+   汇总产物创建/更新 **GitHub Release**。
 3. **产物落点**:GitHub Release 资产,命名
    `DreamHorse-<version>-mac-arm64.dmg` / `-mac-x64.dmg` /
    `-win-x64.exe`(NSIS)，以及 macOS ZIP 和 `SHA256SUMS-*.txt`。

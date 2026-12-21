@@ -17,7 +17,7 @@
 
 触发方式:
 
-- **push tag `v*`** — 源码仓库设置变量 `DREAMHORSE_HOSTED_RELEASE=true` 后启用正式构建。构建全部成功后，使用 `DREAMHORSE_RELEASE_TOKEN` 将产物发布到公开的 `DivXPro/Dream-Horse`。凭证只需对发布仓库有 Contents 写权限。
+- **push tag `v*`** — 触发正式构建。构建全部成功后，`release` job 使用仓库自带的 `GITHUB_TOKEN`（`contents: write`）在当前仓库创建或更新 GitHub Release。
 - **workflow_dispatch** — 手动构建;`signed=true` 时按同上规则签名。
 - **pull_request** — 仅未签名构建 + 全量测试(`pnpm test`)+ packaged E2E;**不读取任何签名 secrets**,无 secrets 也必须全绿。
 
@@ -50,6 +50,8 @@ CI 每个平台只在自己的 runner 上构建自己的产物,不用 `--mac --w
 | `WIN_CERTS` | 代码签名证书(pfx,base64) | 证书持有者(建议 EV 证书避免 SmartScreen 声誉累积) | 1–3 年,到期前向 CA 续期并重导出 pfx |
 | `WIN_CERTS_PASSWORD` | 上述 pfx 的导出密码 | 同上 | 随证书导出设置 |
 
+Release 发布使用仓库自带的 `GITHUB_TOKEN`，无需额外的发布凭证 secret。
+
 导出为 base64:
 
 ```bash
@@ -74,7 +76,7 @@ base64 -i DeveloperID.p12 | pbcopy
 
 ## 本地构建与发布
 
-在源码仓库的待发布提交上创建稳定 tag，再从仓库根目录构建。以 `v0.2.1` 为例：
+在 `DivXPro/Dream-Horse` 的待发布提交上创建稳定 tag，再从仓库根目录构建。以 `v0.2.1` 为例：
 
 ```bash
 git tag -a v0.2.1 -m "DreamHorse 0.2.1"
@@ -98,7 +100,7 @@ SHA-256 输出 → 清理中间产物。electron-builder 始终带 `--publish ne
 `*.blockmap`、`*.exe.zip`、`latest*.yml` 与 `builder-debug.yml` 会在校验完成后删除。
 需要打包产物 E2E 或 Windows 启动冒烟时,请在删除前运行(CI 保持现有完整流程)。
 
-验收后，将对应版本的安装包和校验文件上传到下载仓库的 Release 草稿：
+验收后，将对应版本的安装包和校验文件上传到本仓库的 Release 草稿：
 
 ```bash
 gh release create v0.2.1 -R DivXPro/Dream-Horse \
@@ -109,7 +111,7 @@ gh release create v0.2.1 -R DivXPro/Dream-Horse \
   apps/desktop/release/SHA256SUMS-local-{mac-arm64,mac-x64,win-x64}.txt
 ```
 
-公开仓库的 tag 关联该仓库的 README 提交。源码提交和源码 tag 保留在私有仓库。
+源码提交、源码 tag 与 Release 均位于 `DivXPro/Dream-Horse`。
 发布草稿前附上[第三方许可与对应源码说明](../vendor/dreamerbird/README.md#license-notes)。
 本地未签名发行也走同一套内置在线更新流程；首次安装仍由用户手动下载安装包。
 
@@ -236,7 +238,7 @@ mac 两个 job 跑完整 packaged Playwright 规格(4 个测试:中文路径持�
 
 ## 在线更新
 
-已打包的桌面端在每次启动时自动读取公开下载仓库 `DivXPro/Dream-Horse` 的最新正式 Release，
+已打包的桌面端在每次启动时自动读取 `DivXPro/Dream-Horse` 的最新正式 Release，
 之后每小时自动重新检查一次。
 主进程将稳定 tag `vX.Y.Z` 与 `app.getVersion()` 比较，按系统和架构选取对应的
 `DreamHorse-<version>-mac-arm64.zip`、`-mac-x64.zip` 或 `-win-x64.exe`。
