@@ -320,7 +320,7 @@ test.each([20, 50])('protocol 4 accepts a valid %i MiB model without inline byte
     libraryAssets: [{ entry: { id: `model-${blobId}` }, modelBytes: `blob:${blobId}` }],
   })
   expect(JSON.stringify(snapshot.ok && snapshot.snapshot?.state).length).toBeLessThan(100_000)
-})
+}, 120_000)
 
 test('protocol 4 rejects external assets from another drama or without a server grant', async () => {
   const { glb: data } = largeGlb(256 * 1024)

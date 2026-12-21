@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { act } from 'react'
-import { fireEvent } from '@testing-library/react'
+import { fireEvent, waitFor } from '@testing-library/react'
 import type { Editor } from '@tiptap/core'
 import {
   createMemoryEntityDictionary,
@@ -39,12 +39,18 @@ function caretInto(editor: Editor, type: string): void {
   editor.commands.setTextSelection(pos + size - 1)
 }
 
+const waitForOption = (text: string) =>
+  waitFor(() => {
+    const option = Array.from(document.body.querySelectorAll('.dl-option-item')).find(
+      (item) => item.textContent === text,
+    ) as HTMLElement | undefined
+    if (!option) throw new Error(`option not found: ${text}`)
+    return option
+  }, { timeout: 5_000 })
+
 /** Click a popup option the way Base UI expects a real mouse selection. */
-function pickOption(text: string) {
-  const option = Array.from(document.body.querySelectorAll('.dl-option-item')).find(
-    (item) => item.textContent === text,
-  ) as HTMLElement
-  if (!option) throw new Error(`option not found: ${text}`)
+async function pickOption(text: string) {
+  const option = await waitForOption(text)
   act(() => {
     fireEvent.pointerDown(option)
     fireEvent.click(option)
@@ -55,6 +61,12 @@ const popupOpen = () => document.body.querySelector('.dl-option-popup') !== null
 
 const popupInput = () =>
   document.body.querySelector('.dl-entity-combobox-input') as HTMLInputElement
+
+const waitForPopup = () =>
+  waitFor(() => expect(popupOpen()).toBe(true), { timeout: 5_000 })
+
+const waitForNoPopup = () =>
+  waitFor(() => expect(popupOpen()).toBe(false), { timeout: 5_000 })
 
 describe('auto-open pickers for freshly created structured blocks', () => {
   it('insertNextBlock does not tag a prose target', async () => {
@@ -78,20 +90,20 @@ describe('auto-open pickers for freshly created structured blocks', () => {
     act(() => {
       editor.commands.insertNextBlock()
     })
-    await nextTick()
-    await nextTick()
 
     // Blocks: 0 heading / 1 action / 2 cue / 3 dialogue / 4 NEW cue — the tag
     // is consumed by the new cue's node view and its picker is open.
+    await waitFor(() => {
+      const newCue = editor.view.dom.querySelectorAll('.dl-character-cue')[1] as HTMLElement | undefined
+      expect(newCue).toBeDefined()
+      expect(newCue!.querySelector('[data-testid="character-cue-editor"]')).not.toBeNull()
+    })
     expect(autoEditBlockKey.getState(editor.state)?.blockId ?? null).toBeNull()
-    const newCue = editor.view.dom.querySelectorAll('.dl-character-cue')[1] as HTMLElement
-    expect(newCue.querySelector('[data-testid="character-cue-editor"]')).not.toBeNull()
-    expect(popupOpen()).toBe(true)
+    await waitForPopup()
 
     // Picking applies and closes.
-    pickOption('林萧')
-    await nextTick()
-    expect(popupOpen()).toBe(false)
+    await pickOption('林萧')
+    await waitForNoPopup()
     const inserted = editor.state.doc.child(4)
     expect(inserted.type.name).toBe('characterCue')
     expect(inserted.attrs.characterId).toBe('character_001')
@@ -112,49 +124,46 @@ describe('auto-open pickers for freshly created structured blocks', () => {
     await nextTick()
 
     caretInto(editor, 'transition')
+    const headingCount = editor.view.dom.querySelectorAll('.dl-scene-heading').length
     act(() => {
       editor.commands.insertNextBlock()
     })
-    await nextTick()
-    await nextTick()
 
     // First field (hollywood order): the I/O select is open on the new heading.
-    const headings = editor.view.dom.querySelectorAll('.dl-scene-heading')
-    const heading = headings[headings.length - 1] as HTMLElement
-    expect(heading.querySelector('[aria-label="内景/外景"]')).not.toBeNull()
-    expect(popupOpen()).toBe(true)
+    const heading = await waitFor(() => {
+      const headings = editor.view.dom.querySelectorAll('.dl-scene-heading')
+      expect(headings).toHaveLength(headingCount + 1)
+      return headings[headings.length - 1] as HTMLElement
+    })
+    await waitFor(() => expect(heading.querySelector('[aria-label="内景/外景"]')).not.toBeNull())
+    await waitForPopup()
 
     // Picking 外 applies and advances to the set combobox.
-    pickOption('外')
-    await nextTick()
-    await nextTick()
-    expect(heading.querySelector('[aria-label="布景"]')).not.toBeNull()
-    expect(document.body.querySelector('.dl-entity-combobox-input')).not.toBeNull()
+    await pickOption('外')
+    await waitFor(() => expect(heading.querySelector('[aria-label="布景"]')).not.toBeNull())
+    await waitFor(() => expect(popupInput()).not.toBeNull())
 
     // Picking the set applies and advances to the time-of-day select.
-    pickOption('旧货码头')
-    await nextTick()
-    await nextTick()
-    expect(heading.querySelector('[aria-label="时段"]')).not.toBeNull()
-    expect(popupOpen()).toBe(true)
+    await pickOption('旧货码头')
+    await waitFor(() => expect(heading.querySelector('[aria-label="时段"]')).not.toBeNull())
+    await waitForPopup()
 
     // Picking the time (the last field) saves the heading and appends an
     // empty action below, caret moved inside — no next picker opens.
     const childCount = editor.state.doc.childCount
-    pickOption('夜')
-    await nextTick()
-    await nextTick()
+    await pickOption('夜')
+    await waitForNoPopup()
+    await waitFor(() => expect(editor.state.doc.childCount).toBe(childCount + 1))
 
-    const oldSegments = Array.from(heading.querySelectorAll('.dl-heading-segment')).map(
-      (segment) => segment.textContent,
-    )
-    expect(oldSegments).toEqual(['外', '旧货码头', '夜'])
-    expect(editor.state.doc.childCount).toBe(childCount + 1)
+    await waitFor(() => {
+      expect(
+        Array.from(heading.querySelectorAll('.dl-heading-segment')).map((segment) => segment.textContent),
+      ).toEqual(['外', '旧货码头', '夜'])
+    })
     const inserted = editor.state.doc.lastChild!
     expect(inserted.type.name).toBe('action')
     expect(inserted.textContent).toBe('')
     expect(editor.state.selection.$from.node(1)).toBe(inserted)
-    expect(popupOpen()).toBe(false)
     editor.destroy()
   })
 
@@ -173,15 +182,10 @@ describe('auto-open pickers for freshly created structured blocks', () => {
     act(() => {
       editor.commands.insertNextBlock()
     })
-    await nextTick()
-    await nextTick()
+    await waitForPopup()
 
-    pickOption('外')
-    await nextTick()
-    await nextTick()
-    pickOption('旧货码头')
-    await nextTick()
-    await nextTick()
+    await pickOption('外')
+    await pickOption('旧货码头')
 
     const originalPos = editor.state.doc.childCount - 1
     const original = () => editor.state.doc.child(originalPos)
@@ -196,16 +200,14 @@ describe('auto-open pickers for freshly created structured blocks', () => {
       selectionAtCommit = { from: editor.state.selection.from, to: editor.state.selection.to }
     }
     editor.on('update', createRangeSelection)
-    pickOption('夜')
-    await nextTick()
-    await nextTick()
+    await pickOption('夜')
+    await waitForNoPopup()
 
     expect(original().attrs.intExt).toBe('EXT')
     expect(original().attrs.setId).toBe('set_001')
     expect(original().attrs.timeOfDay).toBe('夜')
     expect(original().textContent).toBe('外. 旧货码头 - 夜')
     expect(editor.state.doc.childCount).toBe(childCount)
-    expect(popupOpen()).toBe(false)
     expect(editor.view.dom.querySelector('[aria-label="内景/外景"]')).toBeNull()
     // The rejected close must not fall into the manual-caret path: the range
     // selection survives untouched — no collapse to the heading end, no
@@ -230,15 +232,10 @@ describe('auto-open pickers for freshly created structured blocks', () => {
     act(() => {
       editor.commands.insertNextBlock()
     })
-    await nextTick()
-    await nextTick()
+    await waitForPopup()
 
-    pickOption('外')
-    await nextTick()
-    await nextTick()
-    pickOption('旧货码头')
-    await nextTick()
-    await nextTick()
+    await pickOption('外')
+    await pickOption('旧货码头')
 
     const originalPos = editor.state.doc.childCount - 1
     const original = () => editor.state.doc.child(originalPos)
@@ -248,9 +245,8 @@ describe('auto-open pickers for freshly created structured blocks', () => {
       caretInto(editor, 'action')
     }
     editor.on('update', moveSelectionOutsideHeading)
-    pickOption('夜')
-    await nextTick()
-    await nextTick()
+    await pickOption('夜')
+    await waitForNoPopup()
 
     expect(editor.state.selection.$from.node(1).type.name).toBe('action')
     expect(editor.state.doc.childCount).toBe(childCount)
@@ -258,7 +254,6 @@ describe('auto-open pickers for freshly created structured blocks', () => {
     expect(original().attrs.setId).toBe('set_001')
     expect(original().attrs.timeOfDay).toBe('夜')
     expect(original().textContent).toBe('外. 旧货码头 - 夜')
-    expect(popupOpen()).toBe(false)
     expect(editor.view.dom.querySelector('[aria-label="内景/外景"]')).toBeNull()
     editor.destroy()
   })
@@ -278,8 +273,7 @@ describe('auto-open pickers for freshly created structured blocks', () => {
     act(() => {
       editor.commands.insertNextBlock()
     })
-    await nextTick()
-    await nextTick()
+    await waitForPopup()
 
     const originalPos = editor.state.doc.childCount - 1
     const original = () => editor.state.doc.child(originalPos)
@@ -292,27 +286,26 @@ describe('auto-open pickers for freshly created structured blocks', () => {
         }, { updateSelection: false })
       })
     }
-    fireEvent.keyDown(document.body.querySelector('.dl-option-item')!, { key: 'Tab' })
-    await nextTick()
-    await nextTick()
+    const firstOption = await waitFor(() => {
+      const option = document.body.querySelector('.dl-option-item')
+      if (!option) throw new Error('option not found')
+      return option
+    })
+    fireEvent.keyDown(firstOption, { key: 'Tab' })
+    await waitFor(() => expect(popupInput()).not.toBeNull())
     expect(original().attrs.intExt).toBe('INT')
     expect(original().textContent).toBe('')
-    expect(document.body.querySelector('.dl-entity-combobox-input')).not.toBeNull()
 
     fireEvent.change(popupInput(), { target: { value: '旧货码头 ' } })
     fireEvent.keyDown(popupInput(), { key: 'Tab' })
-    await nextTick()
-    await nextTick()
-    expect(original().attrs.setId).toBe('set_001')
+    await waitFor(() => expect(original().attrs.setId).toBe('set_001'))
     expect(dictionary.getSets()).toHaveLength(2)
 
-    const night = Array.from(document.body.querySelectorAll('.dl-option-item')).find(
-      (item) => item.textContent === '夜',
-    ) as HTMLElement
+    const night = await waitForOption('夜')
     const childCount = editor.state.doc.childCount
     fireEvent.keyDown(night, { key: 'Tab' })
-    await nextTick()
-    await nextTick()
+    await waitForNoPopup()
+    await waitFor(() => expect(editor.state.doc.childCount).toBe(childCount + (reuse ? 0 : 1)))
     expect(original().type.name).toBe('sceneHeading')
     expect(original().attrs).toMatchObject({ sceneId, blockId, setId: 'set_001', timeOfDay: '' })
     expect(editor.state.doc.childCount).toBe(childCount + (reuse ? 0 : 1))
@@ -321,7 +314,6 @@ describe('auto-open pickers for freshly created structured blocks', () => {
     expect(action.textContent).toBe('')
     if (reuse) expect(action.attrs.blockId).toBe('block_existing_action')
     expect(editor.state.selection.$from.parent).toBe(action)
-    expect(popupOpen()).toBe(false)
     editor.destroy()
   })
 
@@ -340,18 +332,13 @@ describe('auto-open pickers for freshly created structured blocks', () => {
     act(() => {
       editor.commands.insertNextBlock()
     })
-    await nextTick()
-    await nextTick()
+    await waitForPopup()
 
-    const ext = Array.from(document.body.querySelectorAll('.dl-option-item')).find(
-      (item) => item.textContent === '外',
-    ) as HTMLElement
+    const ext = await waitForOption('外')
     fireEvent.keyDown(ext, { key: 'Tab' })
-    await nextTick()
-    await nextTick()
+    await waitFor(() => expect(popupInput()).not.toBeNull())
     fireEvent.keyDown(popupInput(), { key: 'Tab' })
-    await nextTick()
-    await nextTick()
+    const night = await waitForOption('夜')
 
     const originalPos = editor.state.doc.childCount - 1
     const original = () => editor.state.doc.child(originalPos)
@@ -359,18 +346,13 @@ describe('auto-open pickers for freshly created structured blocks', () => {
     const childCount = editor.state.doc.childCount
     caretInto(editor, 'action')
     const otherAction = editor.state.selection.$from.node(1)
-    const night = Array.from(document.body.querySelectorAll('.dl-option-item')).find(
-      (item) => item.textContent === '夜',
-    ) as HTMLElement
     fireEvent.keyDown(night, { key: 'Tab' })
-    await nextTick()
-    await nextTick()
+    await waitForNoPopup()
 
     expect(editor.state.doc.childCount).toBe(childCount)
     expect(original().type.name).toBe('sceneHeading')
     expect(original().attrs.blockId).toBe(originalBlockId)
     expect(editor.state.selection.$from.node(1)).toBe(otherAction)
-    expect(popupOpen()).toBe(false)
     editor.destroy()
   })
 
@@ -390,24 +372,16 @@ describe('auto-open pickers for freshly created structured blocks', () => {
     act(() => {
       editor.commands.insertNextBlock()
     })
-    await nextTick()
-    await nextTick()
-    expect(document.body.querySelector('.dl-entity-combobox-input')).not.toBeNull()
+    await waitFor(() => expect(popupInput()).not.toBeNull())
 
     fireEvent.keyDown(popupInput(), { key: 'Tab' })
-    await nextTick()
-    await nextTick()
+    await waitFor(() => expect(editor.view.dom.querySelector('[aria-label="时段"]')).not.toBeNull())
     // The pickers' triggers live in the editor DOM (the test element is
     // detached from document.body; only the popup portals reach it).
-    expect(editor.view.dom.querySelector('[aria-label="时段"]')).not.toBeNull()
 
-    const day = Array.from(document.body.querySelectorAll('.dl-option-item')).find(
-      (item) => item.textContent === '日',
-    ) as HTMLElement
+    const day = await waitForOption('日')
     fireEvent.keyDown(day, { key: 'Tab' })
-    await nextTick()
-    await nextTick()
-    expect(editor.view.dom.querySelector('[aria-label="内景/外景"]')).not.toBeNull()
+    await waitFor(() => expect(editor.view.dom.querySelector('[aria-label="内景/外景"]')).not.toBeNull())
     editor.destroy()
   })
 
@@ -426,8 +400,7 @@ describe('auto-open pickers for freshly created structured blocks', () => {
     act(() => {
       editor.commands.insertNextBlock()
     })
-    await nextTick()
-    await nextTick()
+    await waitForPopup()
 
     const originalPos = editor.state.doc.childCount - 1
     const original = () => editor.state.doc.child(originalPos)
@@ -437,13 +410,11 @@ describe('auto-open pickers for freshly created structured blocks', () => {
     // The EntityCombobox's outside-commit is a MANUAL-edit behavior: inside
     // the continuous flow an outside press must discard the draft and end
     // the sequence — not mint a set and open the time picker.
-    pickOption('外')
-    await nextTick()
-    await nextTick()
+    await pickOption('外')
+    await waitFor(() => expect(popupInput()).not.toBeNull())
     fireEvent.change(popupInput(), { target: { value: '未保存地点' } })
     fireEvent.pointerDown(document.body)
-    await nextTick()
-    await nextTick()
+    await waitForNoPopup()
 
     expect(original().attrs.intExt).toBe('EXT') // the applied field survives
     expect(original().attrs.setId).toBeNull()
@@ -451,7 +422,6 @@ describe('auto-open pickers for freshly created structured blocks', () => {
     expect(dictionary.getSets()).toHaveLength(2)
     expect(editor.state.doc.childCount).toBe(childCount)
     expect(editor.view.dom.querySelector('[aria-label="时段"]')).toBeNull()
-    expect(popupOpen()).toBe(false)
     editor.destroy()
   })
 
@@ -470,18 +440,14 @@ describe('auto-open pickers for freshly created structured blocks', () => {
     act(() => {
       editor.commands.insertNextBlock()
     })
-    await nextTick()
-    await nextTick()
-    expect(popupOpen()).toBe(true)
+    await waitForPopup()
 
     // Outside press dismisses the I/O select without a pick: no advance.
     act(() => {
       fireEvent.pointerDown(document.body)
       fireEvent.mouseDown(document.body)
     })
-    await nextTick()
-    await nextTick()
-    expect(popupOpen()).toBe(false)
+    await waitForNoPopup()
     const headings = editor.view.dom.querySelectorAll('.dl-scene-heading')
     const heading = headings[headings.length - 1] as HTMLElement
     // Back to three placeholder segments — not advanced to the set editor.

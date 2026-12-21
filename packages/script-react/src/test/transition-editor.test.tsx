@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { act } from 'react'
-import { fireEvent } from '@testing-library/react'
+import { fireEvent, waitFor } from '@testing-library/react'
 import type { Editor } from '@tiptap/core'
 import { Slice } from '@tiptap/pm/model'
 import {
@@ -73,6 +73,12 @@ function pickOption(text: string) {
 
 const popupOpen = () => document.body.querySelector('.dl-option-popup') !== null
 
+const waitForPopup = () =>
+  waitFor(() => expect(popupOpen()).toBe(true), { timeout: 5_000 })
+
+const waitForNoPopup = () =>
+  waitFor(() => expect(popupOpen()).toBe(false), { timeout: 5_000 })
+
 /** Dispatch handleTextInput exactly like prosemirror-view does. */
 function textInputVerdict(editor: Editor, from: number, text: string): boolean {
   return (
@@ -110,11 +116,10 @@ describe('structured transition block', () => {
 
     // The auto-edit tag was consumed by the transition's node view: its kind
     // picker is open without a click.
-    expect(popupOpen()).toBe(true)
+    await waitForPopup()
 
     pickOption('CUT TO:')
-    await nextTick()
-    expect(popupOpen()).toBe(false)
+    await waitForNoPopup()
     const transition = theTransition(editor)
     expect(transition!.node.attrs.kind).toBe('cut-to')
     expect(transition!.node.textContent).toBe('')
@@ -152,8 +157,7 @@ describe('structured transition block', () => {
     act(() => {
       fireEvent.click(dom.querySelector('.dl-heading-segment')!)
     })
-    await nextTick()
-    expect(popupOpen()).toBe(true)
+    await waitForPopup()
     pickOption('FADE OUT.')
     await nextTick()
     expect(theTransition(editor)!.node.attrs.kind).toBe('fade-out')
@@ -172,8 +176,7 @@ describe('structured transition block', () => {
 
       const label = editor.view.dom.querySelector('[data-block-type="transition"] .dl-heading-segment')!
       act(() => fireEvent.click(label))
-      await nextTick()
-      expect(popupOpen()).toBe(false)
+      await waitForNoPopup()
       expect(label.textContent).toBe('CUT TO:')
     } finally {
       editor.destroy()

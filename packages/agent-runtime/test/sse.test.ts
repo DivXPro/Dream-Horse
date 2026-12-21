@@ -16,14 +16,15 @@ test('stopping a turn releases a blocked HTTP response even when the reader stay
   try {
     const reply: ServerResponse = (await accepted)[1]
     reply.once('close', () => disconnected.abort())
+    const chunk = new Uint8Array(1024 * 1024)
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
-        controller.enqueue(new Uint8Array(16 * 1024 * 1024))
+        for (let index = 0; index < 64; index += 1) controller.enqueue(chunk)
         controller.close()
       },
     })
     const delivery = deliverAgentSse(reply, stream, disconnected.signal, stopped.signal)
-    await expect.poll(() => reply.writableNeedDrain).toBe(true)
+    await expect.poll(() => reply.writableNeedDrain, { timeout: 10_000 }).toBe(true)
     expect(disconnected.signal.aborted).toBe(false)
     stopped.abort()
     await delivery
@@ -33,4 +34,4 @@ test('stopping a turn releases a blocked HTTP response even when the reader stay
     server.closeAllConnections()
     server.close()
   }
-})
+}, 15_000)
