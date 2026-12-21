@@ -38,6 +38,7 @@ try {
     overrides[id] = version
   }
   const patchedDependencies = rootManifest.pnpm?.patchedDependencies ?? {}
+  const packageExtensions = rootManifest.pnpm?.packageExtensions ?? {}
   for (const relativePath of Object.values(patchedDependencies)) {
     const destination = join(cwd, relativePath)
     await mkdir(dirname(destination), { recursive: true })
@@ -45,7 +46,11 @@ try {
   }
   await writeFile(join(cwd, 'package.json'), JSON.stringify({
     private: true, dependencies,
-    pnpm: { overrides, ...(Object.keys(patchedDependencies).length > 0 && { patchedDependencies }) },
+    pnpm: {
+      overrides,
+      ...(Object.keys(packageExtensions).length > 0 && { packageExtensions }),
+      ...(Object.keys(patchedDependencies).length > 0 && { patchedDependencies }),
+    },
   }))
   for (const mode of ['--lockfile-only', '--frozen-lockfile']) {
     execFileSync('pnpm', ['install', mode, '--offline', '--ignore-workspace', '--ignore-scripts'], {

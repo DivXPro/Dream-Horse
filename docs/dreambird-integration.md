@@ -2,15 +2,25 @@
 
 ## 当前 SDK
 
-Dream Horse 0.2.66 使用 DreamBird 2.11.0 正式版，对应源码 e488bff8c。Web、Server、stage-runtime 直接锁定 npm 版本，使用仓库锁文件中的 SHA-512 校验。生产安装不再依赖本地 SDK 归档。
+Dream Horse 0.2.67 使用 DreamBird 2.13.1 正式版，对应源码 c118aaf2d。Web、Server、stage-runtime 直接锁定 npm 版本，使用仓库锁文件中的 SHA-512 校验。生产安装不再依赖本地 SDK 归档。
 
-## 2.11.0 变更
+## 2.12.0–2.13.1 变更
 
-Workbench 2.11.0 新增「导演自由漫游」视口交互。用户在摄影棚工具栏开启后，用 WASD 移动、Q/E 升降、鼠标观察，按住 Shift 加速、滚轮调速，按 Esc 或再次点击工具栏按钮退出。该模式临时隔离视口输入与编辑快捷键，只在本地改变观察位置，不写入场景、机位、时间轴、历史或协作事务，退出后视口停在当前漫游位置。
+DreamBird 2.12.0 重整对象检查器的修改器面板，支持搜索、编辑、复制和拖拽排序。复制出的修改器默认禁用，Boolean 操作增加分段按钮和视口工具对象选择。2.13.0 为本地与共享场景的 Agent API 增加 Boolean 建模：预检并应用 `difference`、`union`、`intersection`，替换刀体、冻结联动几何，并把修改器复制为禁用副本。2.13.1 补齐七种非英语摄影棚语言中的建模与修改器词条。
 
-2.11.0 相对 2.10.2 的公开导出和 Scene Pipe 命令没有新增项，导演自由漫游属于用户视口交互。Agent 的观察继续使用 `preview_camera_studio_frames` 的 `observe`、`view` 与 `cameraId`。用户处于自由漫游时，Workbench 的交互上下文返回 `busy: true` 与 `tool: "free-roam"`，宿主和 Agent 的写入按 busy 处理，等待用户退出自由漫游后再继续。摄影棚 Skill、工具描述与参考文档已同步该行为。
+DreamBird 2.12.0 与 2.13.0 的 Release 构建未通过建模翻译完整性检查，未发布到 npm；2.13.1 是包含这两版功能和翻译修复的首个正式包。
 
-宿主通过 `patches/@dreamerbird__workbench@2.11.0.patch` 保留 Agent 协作活动提示、对象锁标签、Agent 描边、轮廓透明度和资产库源列表快照等扩展，补丁文件 SHA-256 为 `62cb67642afe55ce0f8caea5da04892867087e85aedc640f494a2ce086317c62`。
+DreamLoom 的 `editModifiers` 已接入 `boolean`、`setBooleanOperand`、`freeze` 和 `duplicateModifier`。`inspect_camera_studio_model` 为布尔修改器返回 `linked` 与当前绑定工具的 `operand`，不向 Agent 暴露内部 `source` 字符串或三角面缓存。共享场景通过现有 `modeling` 协议提交同一组操作，并沿用协议 4 的预检、租约和版本检查。摄影棚 Skill 与工具描述已同步修改器栈、Boolean 输入条件、联动快照语义和禁用副本规则。
+
+Workbench `2.13.1` 的场景产物引用了未写入包声明的 `react-icons`。根清单通过 `pnpm.packageExtensions` 为 `@dreamerbird/workbench@2.13.1` 补充 `react-icons@5.7.0`，隔离安装与 Web 生产构建均按该依赖解析。
+
+宿主通过 `patches/@dreamerbird__workbench@2.13.1.patch` 保留 Agent 协作活动提示、对象锁标签、Agent 描边、轮廓透明度和资产库源列表快照等扩展，补丁文件 SHA-256 为 `6704d723f5868439bad30b3d7d19da07dbbb8f1f668a3064d0811b170de1673b`。
+
+## 已保留的 2.11.0 行为
+
+2.11.0 新增的「导演自由漫游」继续作为用户视口交互提供。用户开启后用 WASD 移动、Q/E 升降、鼠标观察，按住 Shift 加速、滚轮调速，按 Esc 或再次点击工具栏按钮退出。该模式临时隔离视口输入与编辑快捷键，只在本地改变观察位置，不写入场景、机位、时间轴、历史或协作事务，退出后视口停在当前漫游位置。
+
+Agent 的观察继续使用 `preview_camera_studio_frames` 的 `observe`、`view` 与 `cameraId`。用户处于自由漫游时，Workbench 的交互上下文返回 `busy: true` 与 `tool: "free-roam"`，宿主和 Agent 的写入按 busy 处理，等待用户退出自由漫游后再继续。
 
 ## 2.10.0 候选阶段记录
 

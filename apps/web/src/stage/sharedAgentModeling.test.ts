@@ -83,6 +83,27 @@ test('updates modifiers, joins and separates original sources with usable model 
     .toMatchObject({ created: ['model:B'] })
 })
 
+test('applies shared Boolean tool replacement, freeze and disabled duplication in one checked edit', async () => {
+  const { run, read, ref, fixture } = setup()
+  const receipt = await run({
+    type: 'editModifiers', objectId: 'model:A', expectedInputHash: ref('A').expectedInputHash,
+    ops: [
+      { op: 'boolean', id: 'op1', operand: 'model:B', operation: 'difference', linked: true },
+      { op: 'setBooleanOperand', id: 'op1', operand: 'model:B', linked: true },
+      { op: 'freeze', id: 'op1' },
+      { op: 'duplicateModifier', id: 'op1', newId: 'op2' },
+    ],
+  })
+  expect(receipt).toMatchObject({ inputHash: expect.any(String), stats: { triangles: 12 } })
+  expect(fixture.revision).toBe(1)
+  const effects = read().items.get('A')!.solid!.shape.effects ?? []
+  expect(effects).toMatchObject([
+    { id: 'op1', kind: 'boolean', operation: 'difference', enabled: true },
+    { id: 'op2', kind: 'boolean', operation: 'difference', enabled: false },
+  ])
+  for (const effect of effects) expect(effect).not.toHaveProperty('source')
+})
+
 test('transforms collection members around their center in world space, including rotation and scale', async () => {
   const { run, fixture, read } = setup()
   fixture.state = applySharedEdits(fixture.state, [bindEdit('collection:pair', { operation: 'collection', args: ['create', 'Pair', ['A', 'B']] })]).state

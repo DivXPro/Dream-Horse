@@ -30,6 +30,15 @@ type Vector = { x: number; y: number; z: number }
 const xyz = ({ x, y, z }: Vector) => ({ x, y, z })
 const invalid = (): never => { throw new CameraAgentError('INVALID_STAGE_EDIT') }
 
+function sharedModifierOps(index: SceneIndex, ops: Operation<'editModifiers'>['ops']) {
+  const operands = new Map([...index.items.values()].map(item => ['model:' + item.key, item.uid]))
+  return ops.map((op) => {
+    if (op.op !== 'boolean' && op.op !== 'setBooleanOperand') return op
+    const operand = operands.get(op.operand) ?? invalid()
+    return { ...op, operand }
+  })
+}
+
 function groupCommands(index: SceneIndex, op: Operation<'transformGroup'>): EditCommand[] {
   const outline = parseOutline(String(index.objects['Workbench / Outline']?.data ?? ''))
   const group = outline.collections.find(({ id }) => id === op.groupId)
@@ -194,7 +203,7 @@ async function meshPlan(
   }
   if (op.type === 'editModifiers') {
     const { uid } = target(op)
-    commands.push({ uid, operation: 'modeling', args: [JSON.stringify(op.ops)] })
+    commands.push({ uid, operation: 'modeling', args: [JSON.stringify(sharedModifierOps(index, op.ops))] })
     return { commands, operation: { ...op, ...report(preview(), { uid }) } }
   }
   const pending = topology(op)

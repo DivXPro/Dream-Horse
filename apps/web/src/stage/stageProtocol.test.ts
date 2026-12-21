@@ -130,7 +130,12 @@ test('uses the drama library for textures and rejects unrelated asset paths', as
 test('desktop waits for the protected viewport and strips stale saves and agent bridges', async () => {
   server()
   const client = await joinStageProtocol('/scene')
-  const editor = { client, close: client.close }
+  const editor = {
+    client,
+    close: client.close,
+    view: () => undefined,
+    subscribe: () => () => {},
+  }
   const handle = { ready: true, api: { ready: Promise.resolve() }, sceneProps: {} }
   workbench.mockReturnValue(handle)
   let finish!: () => void

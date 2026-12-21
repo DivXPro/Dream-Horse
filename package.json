@@ -38,8 +38,15 @@
     "vitest": "^3.0.0"
   },
   "pnpm": {
+    "packageExtensions": {
+      "@dreamerbird/workbench@2.13.1": {
+        "dependencies": {
+          "react-icons": "5.7.0"
+        }
+      }
+    },
     "patchedDependencies": {
-      "@dreamerbird/workbench@2.11.0": "patches/@dreamerbird__workbench@2.11.0.patch"
+      "@dreamerbird/workbench@2.13.1": "patches/@dreamerbird__workbench@2.13.1.patch"
     },
     "onlyBuiltDependencies": [
       "better-sqlite3",

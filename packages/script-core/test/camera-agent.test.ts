@@ -473,7 +473,8 @@ describe('DreamBird 2.7 modeling protocol', () => {
     const totals = { vertices: 3, edges: 3, faces: 1 }
     const result = { type: read.type, sceneId, objectId: model.objectId, revision: 8, inputHash: 'next',
       stats: { ...totals, triangles: 1 }, placementId: 'placement', sourceId: 'source', modifiers: [modifier,
-        { id: 'op2', kind: 'boolean', operation: 'cut', enabled: true, triangleCount: 12 },
+        { id: 'op2', kind: 'boolean', operation: 'difference', enabled: true, triangleCount: 12,
+          linked: true, operand: 'model:Tool' },
         { id: 'op3', kind: 'fillet', enabled: true, radius: 0.1, segments: 2, refs: ['box:0', longRef], anchors }],
       sources: { depth: 2, units: 420, parts: [{ key: 'Frame', sourceId: 'original' }], issue: 'SOURCE_CHANGED' },
       warnings: ['selection changed'], offset: 0, totalFaces: 1, faces: [{ id: 0, owner: 'mesh', role: 'face-0', triangles: 1, anchors }],
@@ -490,6 +491,25 @@ describe('DreamBird 2.7 modeling protocol', () => {
     expect(() => parseCameraAgentResult({ ...result, faces: undefined }, request)).toThrow('COMMAND_FAILED')
     result.topology.diagnostics.intersections = [[7]]
     expect(() => parseCameraAgentResult(result)).toThrow()
+  })
+
+  it('accepts guarded Boolean modifier operations and rejects malformed parameters', () => {
+    const model = { type: 'editModifiers', objectId: 'model:Wall', expectedInputHash: 'input' }
+    const ops = [
+      { op: 'boolean', id: 'op1', operand: 'model:Cutter', operation: 'difference', linked: true },
+      { op: 'setBooleanOperand', id: 'op1', operand: 'model:Other', linked: false },
+      { op: 'freeze', id: 'op1' },
+      { op: 'duplicateModifier', id: 'op1', newId: 'op2' },
+    ]
+    expect(edit({ ...model, ops })).toMatchObject({ operation: { ops } })
+    for (const invalid of [
+      { op: 'boolean', id: 'op1', operand: 'model:Cutter', operation: 'cut', linked: true },
+      { op: 'boolean', id: 'op1', operand: 'Cutter', operation: 'union', linked: true },
+      { op: 'boolean', id: 'op1', operand: 'model:Cutter', operation: 'union' },
+      { op: 'setBooleanOperand', id: 'op1', operand: 'model:Cutter', linked: 'yes' },
+      { op: 'freeze', id: '1' },
+      { op: 'duplicateModifier', id: 'op1', newId: 'copy' },
+    ]) expect(() => edit({ ...model, ops: [invalid] })).toThrow()
   })
 
   it('accepts advanced operations on both batch paths and rejects invalid parameters before dispatch', () => {

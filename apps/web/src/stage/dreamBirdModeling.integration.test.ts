@@ -205,6 +205,48 @@ test('M27 a repeated Boolean window cut does not remove more wall volume', () =>
   }
 })
 
+test('DreamBird 2.13 Agent Boolean edits replace tools, freeze live geometry and duplicate a disabled copy', () => {
+  const target = new Mesh()
+  const firstTool = new Mesh()
+  const secondTool = new Mesh()
+  bindMesh(target, solve(initialSize))
+  bindMesh(firstTool, solve(initialSize))
+  bindMesh(secondTool, solve(initialSize))
+  firstTool.position.x = 0.5
+  secondTool.position.x = 0.75
+  const tools = new Map([
+    ['Cutter', { mesh: firstTool, source: JSON.stringify(['Cutter', 'cutter-uid']) }],
+    ['Other', { mesh: secondTool, source: JSON.stringify(['Other', 'other-uid']) }],
+  ])
+  const cutter = (input: { operand: string } | { source: string }) => {
+    const key = 'operand' in input ? input.operand.slice('model:'.length) : JSON.parse(input.source)[0]
+    const tool = tools.get(key)
+    if (!tool) throw Error('Missing Boolean tool')
+    return { source: tool.source, triangles: snapshotOperand(target, tool.mesh)! }
+  }
+  const command = parseCameraAgentCommand({
+    type: 'editStage', sceneId: 'scene-a', expectedRevision: 3, operation: {
+      type: 'editModifiers', objectId: 'model:Wall', expectedInputHash: inputHash({ shape: box, size: initialSize }),
+      ops: [
+        { op: 'boolean', id: 'op1', operand: 'model:Cutter', operation: 'difference', linked: true },
+        { op: 'setBooleanOperand', id: 'op1', operand: 'model:Other', linked: true },
+        { op: 'freeze', id: 'op1' },
+        { op: 'duplicateModifier', id: 'op1', newId: 'op2' },
+      ],
+    },
+  })
+  if (command.type !== 'editStage' || command.operation.type !== 'editModifiers') throw Error('Unexpected edit')
+  const edited = applyEdits({ shape: box, size: initialSize }, command.operation.ops, undefined, undefined, cutter)
+  const reopened = decode(encode(edited.shape))!
+  expect(reopened.effects).toMatchObject([
+    { id: 'op1', kind: 'boolean', operation: 'difference', enabled: true },
+    { id: 'op2', kind: 'boolean', operation: 'difference', enabled: false },
+  ])
+  for (const effect of reopened.effects ?? []) expect(effect).not.toHaveProperty('source')
+  const report = solve(edited.size, reopened, { format: 'json' }).artifact!
+  expect(JSON.parse(new TextDecoder().decode(report)).metrics.volume).toBeCloseTo(0.75, 5)
+})
+
 test('M27 inspect and hole repair preserve the preview input and reject stale generations', () => {
   const { mesh, diagnostics } = edit({ mesh: emptyTopology(), expectedGeneration: 0, commands: [
     ...[[0,0,0], [1,0,0], [0,1,0], [0,0,1]].map(position => ({ op: 'createVertex' as const, position })),

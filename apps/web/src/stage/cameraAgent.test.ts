@@ -852,13 +852,16 @@ test('model inspection keeps source identity, semantic anchors, stable refs and 
   const anchors = [0, 0, 0, 1, 0, 0, 0, 1, 0]
   const faces = [{ id: 6, owner: 'result', role: 'face-6', triangles: 1, anchors }]
   const modifier = { id: 'op1', kind: 'meshEdit', op: 'fill', enabled: true, anchors, refs: ['a', 'b', 'c'] }
+  const linkedBoolean = { id: 'op2', kind: 'boolean', operation: 'difference', enabled: true,
+    triangleCount: 12, source: JSON.stringify(['Tool', 'tool-uid']), triangles: [1, 2, 3] }
+  const snapshotBoolean = { id: 'op3', kind: 'boolean', operation: 'union', enabled: false, triangleCount: 6 }
   const inspect = vi.fn()
     .mockRejectedValueOnce({ code: 'OBJECT_NOT_FOUND', message: 'Native solid not mounted' })
     .mockRejectedValueOnce({ code: 'INVALID_STATE', message: 'No exact solid available', details: { reason: 'loading' } })
     .mockResolvedValue({
     revision: 3, inputHash: 'hash', stats: { vertices: 3, edges: 3, faces: 1, triangles: 1 },
     placementId: 'placed', sourceId: 'base', sources, warnings: ['invalid:op1'], totalFaces: 1, faces,
-    modifiers: [{ ...modifier, asset: 'private' }],
+    modifiers: [{ ...modifier, asset: 'private' }, linkedBoolean, snapshotBoolean],
     topology: { mesh: { generation: 8, vertices: [{ id: 1, position: [0, 0, 0], color: [1, 0, 0, 1] }],
       edges: [{ id: 4, vertices: [1, 2], seam: true }], faces: [face] }, diagnostics },
   })
@@ -872,8 +875,19 @@ test('model inspection keeps source identity, semantic anchors, stable refs and 
   expect(inspect).toHaveBeenCalledTimes(3)
   expect(inspect).toHaveBeenCalledWith({ objectId, topology: true, offset: 0, limit: 1 })
   expect(result).toMatchObject({ placementId: 'placed', sourceId: 'base', sources, warnings: ['invalid:op1'],
-    modifiers: [modifier], faces, totalFaces: 1,
+    faces, totalFaces: 1,
     topology: { generation: 8, diagnostics, faces: [face], edges: [{ seam: true }], vertices: [{ color: [1, 0, 0, 1] }] } })
+  if (result.type !== 'inspectModel') throw new Error('Unexpected inspection result')
+  expect(result.modifiers[0]).toMatchObject(modifier)
+  expect(result.modifiers[1]).toEqual({
+    id: 'op2', kind: 'boolean', operation: 'difference', enabled: true, triangleCount: 12,
+    linked: true, operand: 'model:Tool',
+  })
+  expect(result.modifiers[1]).not.toHaveProperty('source')
+  expect(result.modifiers[1]).not.toHaveProperty('triangles')
+  expect(result.modifiers[2]).toEqual({
+    id: 'op3', kind: 'boolean', operation: 'union', enabled: false, triangleCount: 6, linked: false,
+  })
   expect(result).not.toHaveProperty('modifiers.0.asset')
   expect(await execute({ type: 'inspectModel', sceneId, objectId })).not.toHaveProperty('faces')
 })

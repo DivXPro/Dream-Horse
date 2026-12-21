@@ -72,6 +72,18 @@ function readVector(value: unknown) {
   }
 }
 
+function linkedOperand(source: unknown) {
+  if (typeof source !== 'string' || !source) return
+  try {
+    const parsed: unknown = JSON.parse(source)
+    if (Array.isArray(parsed) && typeof parsed[0] === 'string' && parsed[0] && !/[\u0000-\u001f\u007f]/.test(parsed[0])) {
+      return `model:${parsed[0]}` as const
+    }
+  } catch {
+    return
+  }
+}
+
 // The desktop SDK exposes the scene API before restored model meshes are mounted.
 export async function waitForCameraModels(api: WorkbenchApi, signal: AbortSignal, cameraId?: string) {
   const deadline = performance.now() + 15_000
@@ -186,11 +198,15 @@ export async function runCameraAgentCommand(
         } }),
         // Keep editable references, never copy entire modifiers (assets, boolean geometry).
         modifiers: modifiers.map(({
-          id, kind, enabled, code, refs, anchors, parts, firstSize, selector, op,
+          id, kind, enabled, code, refs, anchors, parts, firstSize, selector, op, source,
           amount, segments, width, radius, profile, depth, inset, thickness, operation, triangleCount,
         }) => ({
           id, kind, enabled, code, refs, anchors, parts, firstSize, selector, op,
           amount, segments, width, radius, profile, depth, inset, thickness, operation, triangleCount,
+          ...(kind === 'boolean' && {
+            linked: typeof source === 'string' && source.length > 0,
+            ...(linkedOperand(source) && { operand: linkedOperand(source) }),
+          }),
         })),
       }, command)
     }

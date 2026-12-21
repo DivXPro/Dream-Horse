@@ -37,6 +37,8 @@ plate = solid("result = box(2.8, 2.8, 0.36) | bevel(\"vertical\", 0.38, 8)")
 {"type":"editModifiers","objectId":"model:Plate","expectedInputHash":"HASH","ops":[{"op":"setParam","id":"op1","field":"code","value":"result = box(3, 2, 0.4)"}]}
 ```
 
+修改器栈的 Boolean 布尔运算、刀体替换、联动冻结和禁用副本见 [DreamBird 2.13 建模](modeling-27.md#修改器栈与布尔工具)。
+
 只对 recipe 修改器设置 code。还可用 `setEnabled` 配合 enabled、`move` 配合 direction（1 或 -1），以及 `remove`。每次最多 64 项。修改后重新检查几何统计与修改器顺序。
 
 ## 弧线行走和低机位跟拍

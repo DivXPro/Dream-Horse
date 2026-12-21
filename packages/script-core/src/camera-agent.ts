@@ -309,7 +309,9 @@ const referenceFields = {
   refs: z.array(safeText.max(1024)).optional(), parts: z.array(revision).optional(),
   firstSize: revision.optional(), selector: z.string().optional(),
 }
-const modifierHeader = { id: z.string().regex(/^op[1-9][0-9]{0,8}$/), enabled: z.boolean() }
+const modifierId = z.string().regex(/^op[1-9][0-9]{0,8}$/)
+const modifierHeader = { id: modifierId, enabled: z.boolean() }
+const booleanModifierOperation = z.enum(['union', 'difference', 'intersection'])
 export const geometryActions = ['convertTopology', 'restoreTopology', 'applyModifiers', 'makeIndependent'] as const
 const editGeometry = z.object({
   type: z.literal('editGeometry'), objectId: modelId, expectedInputHash: resourceId, action: z.enum(geometryActions),
@@ -317,6 +319,15 @@ const editGeometry = z.object({
 const editModifiers = z.object({
   type: z.literal('editModifiers'), objectId: modelId, expectedInputHash: resourceId,
   ops: z.array(z.discriminatedUnion('op', [
+    z.object({ op: z.literal('duplicateModifier'), id: modifierId, newId: modifierId }).strict(),
+    z.object({
+      op: z.literal('boolean'), id: modifierId, operand: modelId,
+      operation: booleanModifierOperation, linked: z.boolean(),
+    }).strict(),
+    z.object({
+      op: z.literal('setBooleanOperand'), id: modifierId, operand: modelId, linked: z.boolean(),
+    }).strict(),
+    z.object({ op: z.literal('freeze'), id: modifierId }).strict(),
     z.object({ op: z.literal('reselect'), id: resourceId, anchors, ...referenceFields }).strict(),
     z.object({ op: z.literal('append'), modifier: z.discriminatedUnion('kind', [
       z.object({ ...modifierHeader, kind: z.literal('recipe'), code: z.string().min(1).max(8192) }).strict(),
@@ -657,6 +668,7 @@ const inspectedModifier = z.object({
   op: resourceId.optional(), anchors: anchors.optional(), ...referenceFields,
   amount: parameter, segments: revision.optional(), width: parameter, radius: parameter, profile: parameter,
   depth: parameter, inset: parameter, thickness: parameter, operation: resourceId.optional(), triangleCount: revision.optional(),
+  linked: z.boolean().optional(), operand: modelId.optional(),
 }).strict()
 const result = z.union([
   z.object({ type: z.literal('inspectContext'), sceneId, ...contextFields, modeling: modelingCapabilities.optional(), topologyOperations: z.array(resourceId),

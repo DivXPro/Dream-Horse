@@ -1,8 +1,20 @@
-# DreamBird 2.7 建模
+# DreamBird 2.13 建模
 
 先查 `inspect_camera_studio_context({sceneId})` 的 modeling、topologyOperations、busy 和 readOnlyReason。预览占用、无编辑权限或租约已失效时停止写入。先用 [Scene Pipe](scene-pipe.md) 的预检与执行流程提交下面独立的脚本，避免逐顶点调用工具。每段用预检返回的 revision，保留回执 operation.objects。已有物体需精确修改时再读取局部拓扑。
 
 用 `preview_camera_studio_frames({sceneId,observe:"scene",quality:"draft"})` 检查整体，发现问题后以 `observe:"object "+objectId` 隔离四视图。只对有疑问的细节取 high。对照尺寸和诊断修正参数，再复查相同视角。不要把整张顶点表放入回复。
+
+## 修改器栈与布尔工具
+
+先确认 `inspect_camera_studio_context` 的 `modeling.operations` 包含所需操作。对目标和刀体分别调用 `inspect_camera_studio_model`，使用同一场景 revision 检查两者均已就绪、为不同对象、网格封闭且能作为布尔输入，并在提交时传入目标的 `inputHash`。通过 `edit_camera_studio_stage` 的 `editModifiers` 操作提交修改器栈，刀体在 `operand` 中使用完整 `model:...` ID。不要通过 `append` 添加 `kind:"boolean"`，也不要传入内部 `source` 或三角面数组。
+
+- `{"op":"boolean","id":"op1","operand":"model:Tool","operation":"difference","linked":true}` 在目标上添加布尔修改器。`operation` 可为 `difference`、`union` 或 `intersection`。`linked:true` 让结果随后续刀体几何和变换更新，`linked:false` 保存提交时的几何快照。
+- `{"op":"setBooleanOperand","id":"op1","operand":"model:OtherTool","linked":true}` 替换现有布尔修改器的刀体，保留启停状态；`linked` 决定新刀体是否继续联动。
+- `{"op":"freeze","id":"op1"}` 捕获当前联动刀体的几何并解除联动。仅对带联动来源的布尔修改器使用，用户未明确要求固定几何时保留联动。
+- `{"op":"duplicateModifier","id":"op1","newId":"op2"}` 把现有修改器复制为参数相同的禁用副本。布尔副本保留当前联动关系；调整参数或位置间距后，再用 `setEnabled` 启用。基础倒角和矩形开口不支持复制。
+- `{"op":"setParam","id":"op1","field":"operation","value":"union"}` 可切换布尔类型；`setEnabled`、`move` 和 `remove` 用于管理修改器栈。
+
+提交后重新调用 `inspect_camera_studio_model`，核对修改器顺序、启停状态、`operation`、`linked` 和 `operand`。保留原刀体，除非用户明确要求删除。修改器操作可放在同一原子批次，拓扑操作另批提交。共享场景沿用同一 `edit_camera_studio_stage` 参数，由宿主按协议 4 预检并提交。
 
 ## 墙体、门框和窗框
 
