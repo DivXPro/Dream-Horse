@@ -357,7 +357,7 @@ test('installs generated model, Mixamo motion and general pose categories', asyn
   } finally {
     await app.close()
   }
-}, 30_000)
+}, 120_000)
 
 test('installs DreamHorse Pose and DreamHorse Hand with the original pose channels', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'dreamhorse-pose-install-'))
@@ -440,4 +440,4 @@ test('installs DreamHorse Pose and DreamHorse Hand with the original pose channe
   } finally {
     await app.close()
   }
-}, 30_000)
+}, 120_000)

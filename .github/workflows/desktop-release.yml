@@ -85,8 +85,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # 共享 runner 的核心数有限,按包串行执行测试,避免多个 Vitest 进程争用资源导致重型用例误超时。
       - name: Run repo tests
-        run: pnpm test
+        run: node scripts/with-temp-dir.mjs turbo run test --concurrency=1
 
       # 版本以 tag 为唯一真源:写入 apps/desktop/package.json 后,
       # electron-builder 产物名、latest-*.yml 与运行期 app.getVersion() 一致。
