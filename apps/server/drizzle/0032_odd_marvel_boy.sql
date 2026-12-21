@@ -1,0 +1,1 @@
+ALTER TABLE `script_edit_event` ADD `sequence` integer DEFAULT 0 NOT NULL;

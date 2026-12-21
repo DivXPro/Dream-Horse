@@ -1,0 +1,22 @@
+{
+  "name": "@dreamloom/wrangler-plugin-sdk",
+  "version": "0.1.0",
+  "description": "Renderer contracts, geometry, and Canvas helpers for Wrangler interaction plugins",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": ["dist"],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsup src/index.ts --format esm --dts --clean",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@dreamloom/wrangler": "workspace:^",
+    "@types/three": "0.186.0"
+  }
+}

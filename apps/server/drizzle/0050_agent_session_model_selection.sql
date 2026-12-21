@@ -1,0 +1,1 @@
+ALTER TABLE `agent_sessions` ADD `modelOverride` integer DEFAULT false NOT NULL;

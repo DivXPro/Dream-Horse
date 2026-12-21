@@ -1,0 +1,302 @@
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { Check, CircleNotch, Clock, Cpu, Gear, Info, Palette, WarningCircle } from '@phosphor-icons/react'
+import { useTheme } from 'next-themes'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select'
+import { LANGUAGE_LABELS, SUPPORTED_LOCALES, useTranslation } from '@/i18n/index.js'
+import { errorText } from '@/i18n/ui-error.js'
+import { ACCENT_COLORS, getAccentColor, saveAccentColor, subscribeAccentColor } from '../settings/accent-color.js'
+import { ProviderSettingsPanel } from '../settings/ProviderSettingsPanel.js'
+import { DataRootSettingsPanel } from '../settings/DataRootSettingsPanel.js'
+import { ArtStylesPanel } from '../settings/ArtStylesPanel.js'
+import { getAppInfo, getProviderSettings, saveProviderSettings } from '../settings/api.js'
+import type { AppInfo, ProviderSettingsInput, ProviderSettingsResponse } from '../settings/api.js'
+import { buildInput, reconcileSavedDraft, toDraft, type Draft } from '../settings/provider-draft.js'
+
+const SECTIONS = [
+  { key: 'general', labelKey: 'settings.general.title', icon: Gear },
+  { key: 'models', labelKey: 'settings.models.title', icon: Cpu },
+  { key: 'artStyles', labelKey: 'artStyles:title', icon: Palette },
+  { key: 'about', labelKey: 'settings.about.title', icon: Info },
+] as const
+
+const SAVE_ICONS = { saved: Check, pending: Clock, saving: CircleNotch, failed: WarningCircle }
+const THEMES = ['system', 'light', 'dark'] as const
+const AUTO_SAVE_MS = 500
+const preferenceRow = 'flex flex-wrap items-center justify-between gap-x-5 gap-y-2 py-4 text-sm'
+const preferenceSelect = 'w-40 max-w-full bg-card'
+
+function GeneralSettings({ dataRoot }: { dataRoot: boolean }) {
+  const { t, i18n } = useTranslation()
+  const { theme = 'system', setTheme } = useTheme()
+  const accentColor = useSyncExternalStore(subscribeAccentColor, getAccentColor)
+  const language = SUPPORTED_LOCALES.find((locale) => locale === i18n.language) ?? 'zh-CN'
+  const themeLabel = t('shell.account.appearance')
+  const accentColorLabel = t('settings.general.accentColor.label')
+  const languageLabel = t('shell.account.language')
+
+  return (
+    <div className="divide-y divide-border/60 border-y border-border/60">
+      <div className={preferenceRow}>
+        <span className="font-medium">{themeLabel}</span>
+        <Select value={theme} onValueChange={(value) => { if (value) setTheme(value) }}>
+          <SelectTrigger aria-label={themeLabel} className={preferenceSelect}>
+            <span className="min-w-0 flex-1 truncate text-left">{t(`shell.account.theme.${theme}`)}</span>
+          </SelectTrigger>
+          <SelectContent align="end" alignItemWithTrigger={false} className="w-max min-w-40">
+            {THEMES.map((value) => (
+              <SelectItem key={value} value={value}>{t(`shell.account.theme.${value}`)}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className={preferenceRow}>
+        <span className="font-medium">{accentColorLabel}</span>
+        <Select value={accentColor} onValueChange={(value) => { if (value) saveAccentColor(value) }}>
+          <SelectTrigger aria-label={accentColorLabel} className={preferenceSelect}>
+            <span className="min-w-0 flex-1 truncate text-left">{t(`settings.general.accentColor.${accentColor}`)}</span>
+          </SelectTrigger>
+          <SelectContent align="end" alignItemWithTrigger={false} className="w-max min-w-40">
+            {ACCENT_COLORS.map((color) => (
+              <SelectItem key={color} value={color}>{t(`settings.general.accentColor.${color}`)}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className={preferenceRow}>
+        <span className="font-medium">{languageLabel}</span>
+        <Select value={language} onValueChange={(value) => { if (value) void i18n.changeLanguage(value) }}>
+          <SelectTrigger aria-label={languageLabel} className={preferenceSelect}>
+            <span lang={language} className="min-w-0 flex-1 truncate text-left">{LANGUAGE_LABELS[language]}</span>
+          </SelectTrigger>
+          <SelectContent align="end" alignItemWithTrigger={false} className="w-max min-w-40">
+            {SUPPORTED_LOCALES.map((locale) => (
+              <SelectItem key={locale} value={locale} lang={locale}>{LANGUAGE_LABELS[locale]}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      {dataRoot && <DataRootSettingsPanel />}
+    </div>
+  )
+}
+
+function AboutSettings({ info }: { info: AppInfo | null }) {
+  const { t } = useTranslation()
+  return (
+    <div data-testid="settings-about">
+      <div className="mb-5 flex items-center gap-3">
+        <img src="/brand/logo.svg" alt="" className="size-11 shrink-0 dark:invert" />
+        <p className="text-sm text-muted-foreground">{t('settings.about.description')}</p>
+      </div>
+      <dl className="divide-y divide-border/60 border-y border-border/60">
+        <div className={preferenceRow}>
+          <dt className="font-medium">{t('settings.about.version')}</dt>
+          <dd className="flex items-center gap-2">
+            <span className="font-mono" data-testid="settings-version">{info?.version ?? '—'}</span>
+            {info?.version === '0.0.0' && <Badge variant="outline">{t('settings.about.dev')}</Badge>}
+          </dd>
+        </div>
+        <div className={preferenceRow}>
+          <dt className="font-medium">{t('settings.about.runtime')}</dt>
+          <dd data-testid="settings-runtime">{info ? t(`settings.about.${info.runtime}`) : '—'}</dd>
+        </div>
+      </dl>
+    </div>
+  )
+}
+
+export function SettingsView({ onArtStylesChanged }: { onArtStylesChanged?: () => void } = {}) {
+  const { t } = useTranslation()
+  const [section, setSection] = useState<(typeof SECTIONS)[number]['key']>('general')
+  const [view, setView] = useState<ProviderSettingsResponse | null>(null)
+  const [draft, setDraft] = useState<Draft | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [appInfo, setAppInfo] = useState<AppInfo | null>(null)
+  const failedSignature = useRef<string | null>(null)
+  const savingRef = useRef(false)
+
+  const load = async () => {
+    setLoading(true)
+    setError(null)
+    try {
+      const next = await getProviderSettings()
+      setView(next)
+      setDraft(toDraft(next))
+      failedSignature.current = null
+    } catch (err) {
+      setError(errorText(err, t))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    void load()
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    void getAppInfo()
+      .then((info) => {
+        if (!cancelled) setAppInfo(info)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const commit = useCallback(async (input: ProviderSettingsInput, signature: string, submittedDraft: Draft) => {
+    if (!view || savingRef.current) return
+    savingRef.current = true
+    setSaving(true)
+    try {
+      const next = await saveProviderSettings(input)
+      setView(next)
+      setDraft((current) => (current ? reconcileSavedDraft(current, input, view, next, submittedDraft) : current))
+      failedSignature.current = null
+      setError(null)
+    } catch (err) {
+      failedSignature.current = signature
+      setError(errorText(err, t))
+    } finally {
+      savingRef.current = false
+      setSaving(false)
+    }
+  }, [t, view])
+
+  const pending = useMemo(() => (view && draft ? buildInput(view, draft) : null), [view, draft])
+  const hasPending = pending !== null && Object.keys(pending).length > 0
+
+  useEffect(() => {
+    if (!draft || !pending || !hasPending || loading || saving) return
+    const signature = JSON.stringify(pending)
+    if (failedSignature.current === signature) return
+    const hasRemoval = Object.values(pending).some((module) =>
+      Object.values(module.providers ?? {}).some(({ added }) => added === false),
+    )
+    if (hasRemoval) {
+      void commit(pending, signature, draft)
+      return
+    }
+    const timer = setTimeout(() => void commit(pending, signature, draft), AUTO_SAVE_MS)
+    return () => clearTimeout(timer)
+  }, [draft, pending, hasPending, loading, saving, commit])
+
+  const retry = () => {
+    if (!draft || !pending || !hasPending) return
+    failedSignature.current = null
+    void commit(pending, JSON.stringify(pending), draft)
+  }
+
+  const status = saving ? 'saving' : error ? 'failed' : hasPending ? 'pending' : 'saved'
+  const StatusIcon = SAVE_ICONS[status]
+  const statusMessage = (
+    <span role="status" className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+      <StatusIcon aria-hidden="true" className={`size-3.5 shrink-0 ${
+        status === 'saving' ? 'animate-spin motion-reduce:animate-none' :
+        status === 'failed' ? 'text-destructive' :
+        status === 'saved' ? 'text-emerald-600 dark:text-emerald-400' : ''
+      }`} />
+      {t(`settings.save.${status}`)}
+    </span>
+  )
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
+      <aside className="max-h-1/2 shrink-0 overflow-y-auto border-b border-sidebar-border px-3 pt-4 pb-3 sm:max-h-none sm:w-44 sm:border-r sm:border-b-0 sm:py-6 lg:w-56 lg:px-4 lg:py-8 2xl:w-64">
+        <h1 id="settings-title" className="mb-3 px-2.5 text-lg font-semibold sm:mb-5">{t('settings.title')}</h1>
+        <nav aria-labelledby="settings-title" className="grid grid-cols-2 gap-1 sm:grid-cols-1">
+          {SECTIONS.map(({ key, labelKey, icon: Icon }) => (
+            <Button
+              key={key}
+              variant="ghost"
+              aria-current={section === key ? 'page' : undefined}
+              className="h-auto min-h-9 min-w-0 justify-start gap-2 px-2.5 py-2 text-left font-normal whitespace-normal text-muted-foreground aria-[current=page]:bg-fill-hover aria-[current=page]:font-medium aria-[current=page]:text-foreground"
+              onClick={() => setSection(key)}
+            >
+              <Icon aria-hidden="true" className="size-4 shrink-0" />
+              {t(labelKey)}
+            </Button>
+          ))}
+        </nav>
+      </aside>
+      <main
+        key={section}
+        aria-labelledby="settings-section-title"
+        className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto bg-background"
+      >
+        <div className="mx-auto w-full max-w-5xl px-4 py-5 sm:px-8 sm:py-6 lg:px-10 lg:py-8">
+          <header className="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <h2 id="settings-section-title" className="text-balance text-2xl font-semibold">
+              {t(SECTIONS.find(({ key }) => key === section)!.labelKey)}
+            </h2>
+            {section === 'models' && !loading && view && (
+              <div data-testid="settings-save-status">{statusMessage}</div>
+            )}
+          </header>
+          {section === 'general' && <GeneralSettings dataRoot={appInfo?.dataRoot === true} />}
+          {section === 'artStyles' && <ArtStylesPanel onChange={onArtStylesChanged} />}
+          {section === 'about' && <AboutSettings info={appInfo} />}
+          {section === 'models' && (
+            <div className="space-y-4">
+              {error && (
+                <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-4">
+                  <p className="text-sm text-destructive" role="alert">{error}</p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {hasPending && (
+                      <Button variant="outline" size="sm" onClick={retry} disabled={saving || loading}>
+                        {t('common.retry')}
+                      </Button>
+                    )}
+                    <Button variant="ghost" size="sm" onClick={() => void load()} disabled={saving || loading}>
+                      {t('settings.actions.reload')}
+                    </Button>
+                  </div>
+                </div>
+              )}
+              {loading && (
+                <div className="rounded-xl border bg-card p-4 text-sm text-muted-foreground" role="status">
+                  {t('settings.loading')}
+                </div>
+              )}
+              {!loading && view && draft && (
+                <>
+                  {view.warnings.length > 0 && (
+                    <div className="space-y-1 rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 text-xs text-amber-800 dark:text-amber-300">
+                      {view.warnings.map((warning) => <p key={warning}>{warning}</p>)}
+                    </div>
+                  )}
+                  <ProviderSettingsPanel
+                    view={view}
+                    draft={draft}
+                    onChange={(update) => setDraft((current) => (current ? update(current) : current))}
+                    saveFeedback={
+                      <div className="min-w-0 flex-1 space-y-1">
+                        {statusMessage}
+                        {error && (
+                          <div className="flex flex-wrap items-start gap-x-2">
+                            <p className="text-xs leading-relaxed text-destructive" role="alert">{error}</p>
+                            {hasPending && (
+                              <Button size="xs" variant="outline" onClick={retry} disabled={saving}>
+                                {t('common.retry')}
+                              </Button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    }
+                  />
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      </main>
+    </div>
+  )
+}

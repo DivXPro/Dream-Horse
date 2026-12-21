@@ -1,0 +1,653 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="../../apps/web/public/brand/logo.svg" type="image/svg+xml">
+  <title>图像与视频生成 · DreamLoom Mock</title>
+  <style>
+    :root {
+      font-family: "Geist", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: #f4f2f6;
+      background: #19191c;
+      color-scheme: dark;
+      --text: #f4f2f6;
+      --muted: #aaa7b0;
+      --surface: #202024;
+      --control: #28282d;
+      --line: #343338;
+      --accent: #d0c2ff;
+      --accent-ink: #21143c;
+      --green: #8fd8ad;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; font-size: 14px; }
+    button, input, select { font: inherit; }
+    button, select { cursor: pointer; }
+    button:disabled, select:disabled { cursor: default; opacity: .55; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    h1, h2, h3, p { margin: 0; }
+    .topbar { border-bottom: 1px solid var(--line); }
+    .topbar-inner, main { width: min(1080px, calc(100% - 64px)); margin-inline: auto; }
+    .topbar-inner { min-height: 63px; display: flex; align-items: center; gap: 11px; }
+    .brand { width: 23px; height: 23px; filter: invert(1); }
+    .product { font-weight: 650; }
+    .breadcrumb, .preview { color: var(--muted); font-size: 12px; }
+    .breadcrumb { border-left: 1px solid var(--line); margin-left: 4px; padding-left: 15px; }
+    .preview { margin-left: auto; }
+    main { padding-block: 33px 52px; }
+    h1 { font-size: 31px; font-weight: 680; letter-spacing: -.04em; }
+    h2 { font-size: 17px; font-weight: 650; }
+    h3 { font-size: 17px; font-weight: 650; }
+    .intro p { color: var(--muted); margin-top: 8px; line-height: 1.65; }
+    .defaults { margin-top: 28px; }
+    .defaults h2 { margin-bottom: 13px; }
+    .setting {
+      display: flex; align-items: center; justify-content: space-between; gap: 20px;
+      min-height: 69px; padding-block: 13px; border-top: 1px solid var(--line);
+    }
+    .setting:last-child { border-bottom: 1px solid var(--line); }
+    .setting label, .model-name { display: block; font-weight: 620; }
+    .setting p, .subtext { color: var(--muted); font-size: 12px; margin-top: 4px; line-height: 1.55; }
+    .select-field { position: relative; min-width: 0; max-width: 52%; }
+    .select-field::after {
+      content: ""; position: absolute; right: 15px; top: 14px; width: 7px; height: 7px;
+      border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); pointer-events: none;
+    }
+    select, .button, .field input {
+      min-height: 37px; border-radius: 9px; border: 1px solid #414047; color: var(--text);
+      background: var(--control); transition: background-color 150ms ease, border-color 150ms ease;
+    }
+    select { appearance: none; width: 100%; max-width: 100%; padding: 0 35px 0 12px; }
+    select:hover, .button:hover { background: #303036; }
+    .providers { margin-top: 26px; }
+    .section-head, .dialog-footer { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+    .section-head { margin-bottom: 13px; }
+    .button { padding: 0 13px; white-space: nowrap; font-weight: 580; }
+    .button.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+    .button.primary:hover:not(:disabled) { background: #dfd5ff; }
+    .button.ghost { background: transparent; }
+    .button.ghost:hover { background: #2b2b30; }
+    .button.danger { background: #482a2e; color: #ffc2c2; border-color: #694046; }
+    .button.danger:hover { background: #583138; }
+    .plus { font-size: 17px; vertical-align: -1px; margin-right: 4px; }
+    .provider-list { border-top: 1px solid var(--line); }
+    .provider-row { border-bottom: 1px solid var(--line); scroll-margin-top: 16px; }
+    .provider-head { display: flex; align-items: center; padding-right: 8px; }
+    .provider-summary {
+      flex: 1; min-width: 0; min-height: 70px; display: flex; align-items: center; gap: 12px;
+      padding: 12px 8px; border: 0; border-radius: 9px; background: transparent;
+      color: var(--text); text-align: left; transition: background-color 150ms ease;
+    }
+    .provider-summary:hover { background: var(--surface); }
+    .provider-summary:focus-visible { outline-offset: -2px; }
+    .provider-label { flex: 1; min-width: 0; }
+    .provider-label strong { font-size: 15px; font-weight: 640; }
+    .provider-label .subtext { display: block; margin-top: 2px; }
+    .mark {
+      display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 9px;
+      background: #f5f3f7; border: 1px solid #ffffff18;
+    }
+    .mark img { width: 20px; height: 20px; object-fit: contain; }
+    .mark.openai { background: #111116; }
+    .status { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+    .status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
+    .expand-icon {
+      display: grid; place-items: center; flex: none; width: 33px; height: 33px;
+      border: 1px solid var(--line); border-radius: 8px; color: var(--muted);
+    }
+    .expand-icon::before {
+      content: ""; width: 7px; height: 7px; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+      transform: translateY(-2px) rotate(45deg); transition: transform 150ms ease;
+    }
+    .provider-summary:hover .expand-icon { color: var(--text); background: var(--control); }
+    .provider-summary[aria-expanded="true"] .expand-icon::before { transform: translateY(2px) rotate(225deg); }
+    .provider-menu { position: relative; flex: none; }
+    .provider-menu-button {
+      display: grid; place-items: center; min-height: 33px; width: 33px; padding: 0;
+      border-color: var(--line); color: var(--muted);
+    }
+    .provider-menu-button:hover { color: var(--text); }
+    .provider-menu-button svg { width: 18px; height: 18px; fill: currentColor; }
+    .provider-menu-popover {
+      position: absolute; inset: calc(100% + 6px) 0 auto auto; z-index: 1; min-width: 120px; padding: 4px;
+      border: 1px solid #414047; border-radius: 9px; background: var(--control); box-shadow: 0 8px 20px #0006;
+    }
+    .provider-menu-popover button {
+      display: block; width: 100%; padding: 7px 10px; border: 0; border-radius: 5px;
+      background: transparent; color: var(--text); text-align: left;
+    }
+    .provider-menu-popover button:is(:hover, :focus-visible) { background: #35343a; outline-offset: -2px; }
+    .provider-menu-popover [data-delete] { color: #ffc2c2; }
+    .provider-expanded { margin: 0 8px 12px 54px; padding-inline: 14px; border-radius: 9px; background: var(--surface); }
+    .models { width: 100%; border-collapse: collapse; table-layout: fixed; }
+    .models th, .models td { padding: 0 8px; text-align: left; }
+    .models th:first-child, .models td:first-child { width: 56%; padding-left: 0; }
+    .models tbody tr { border-top: 1px solid var(--line); }
+    .models th { padding-block: 10px; font-size: 12px; color: var(--muted); font-weight: 550; }
+    .models th:last-child, .models td:last-child { width: 52px; padding-right: 0; text-align: center; }
+    .models td { height: 49px; overflow-wrap: anywhere; }
+    .model-name { font-size: 13px; }
+    .tags { display: flex; flex-wrap: wrap; gap: 4px; }
+    .tag { border-radius: 5px; background: #2e2e34; color: #d7d5de; font-size: 11px; white-space: nowrap; padding: 3px 6px; }
+    .tag.video { background: #2c2f3b; color: #cad4f0; }
+    .switch {
+      display: grid; place-items: center; position: relative; width: 44px; height: 44px; margin-inline: auto;
+      border: 0; border-radius: 8px; background: transparent; padding: 0;
+    }
+    .switch::before {
+      content: ""; width: 34px; height: 20px; border: 1px solid #595761; border-radius: 20px; background: #3c3a43;
+      transition: background-color 150ms ease, border-color 150ms ease;
+    }
+    .switch::after {
+      content: ""; position: absolute; top: 15.5px; left: 8px; width: 13px; height: 13px;
+      border-radius: 50%; background: #b0adb9; transition: transform 150ms ease;
+    }
+    .switch:hover::before { border-color: #88838f; }
+    .switch[aria-checked="true"]::before { background: #c6b5f7; border-color: transparent; }
+    .switch[aria-checked="true"]::after { transform: translateX(15px); background: #302046; }
+    dialog {
+      border: 1px solid #4a4852; border-radius: 16px; width: min(522px, calc(100% - 32px)); max-height: calc(100dvh - 32px);
+      background: var(--surface); color: var(--text); box-shadow: 0 24px 76px #0008; padding: 0;
+    }
+    dialog::backdrop { background: #0a0a0cc2; }
+    .dialog-head {
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 14px;
+      padding: 19px 21px; border-bottom: 1px solid var(--line);
+    }
+    .dialog-close { min-height: 32px; width: 32px; padding: 0; font-size: 21px; line-height: 1; }
+    .steps { display: flex; gap: 10px; list-style: none; margin: 13px 0 0; padding: 0; color: var(--muted); font-size: 12px; }
+    .steps li { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+    .steps li + li::before { content: ""; width: 16px; height: 1px; background: var(--line); margin-right: 4px; }
+    .step-number { display: grid; place-items: center; width: 21px; height: 21px; border: 1px solid #4a4850; border-radius: 50%; }
+    .steps [aria-current="step"] { color: var(--text); font-weight: 620; }
+    .steps [aria-current="step"] .step-number { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+    .dialog-body { padding: 15px 21px 19px; }
+    .dialog-footer { justify-content: flex-end; padding: 13px 21px; border-top: 1px solid var(--line); }
+    .dialog-footer .back { margin-right: auto; }
+    .field { display: grid; gap: 7px; margin-top: 13px; font-weight: 560; }
+    .dialog-body > .field:first-child { margin-top: 0; }
+    .field .select-field { max-width: none; }
+    .field input { width: 100%; min-width: 0; padding-inline: 10px; font-weight: 400; }
+    .connection-fields { border: 0; margin: 0; padding: 0; min-width: 0; }
+    .connection-provider { display: flex; align-items: center; gap: 10px; }
+    .choice-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .choice-head .subtext { margin: 0; }
+    .model-hint { margin-block: 10px 6px; }
+    @media (max-width: 720px) {
+      .topbar-inner, main { width: calc(100% - 36px); }
+      main { padding-block: 28px 46px; }
+    }
+    @media (max-width: 460px) {
+      .setting { flex-wrap: wrap; gap: 9px; }
+      .setting .select-field { width: 100%; max-width: none; }
+      .provider-expanded { margin-inline: 0; padding-inline: 12px; }
+      .status-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+      .models th, .models td { padding-inline: 6px; }
+      .dialog-head, .dialog-body, .dialog-footer { padding-inline: 15px; }
+    }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <img class="brand" src="../../apps/web/public/brand/logo.svg" alt="">
+      <span class="product">DreamLoom</span>
+      <span class="breadcrumb">模型设置</span>
+      <span class="preview">交互 Mock</span>
+    </div>
+  </header>
+  <main>
+    <header class="intro">
+      <h1>图像与视频生成</h1>
+      <p>启用的模型可在制片画布中选择。</p>
+    </header>
+    <section class="providers" aria-labelledby="providers-title">
+      <div class="section-head">
+        <h2 id="providers-title">模型供应商</h2>
+        <button class="button primary" id="add-provider" type="button"><span class="plus" aria-hidden="true">+</span> 添加供应商</button>
+      </div>
+      <div class="provider-list" id="providers" role="group" aria-label="已添加的模型供应商"></div>
+    </section>
+    <section class="defaults" aria-labelledby="defaults-title">
+      <h2 id="defaults-title">默认模型</h2>
+      <div id="defaults"></div>
+    </section>
+  </main>
+  <dialog id="provider-dialog" aria-labelledby="dialog-title"></dialog>
+  <script>
+    const iconRoot = '../../apps/web/public/'
+    const catalog = {
+      higgsfield: {
+        label: 'Higgsfield', icon: 'magnific-icons/icons/higgsfield.svg', endpoint: 'https://api.higgsfield.ai',
+        credential: 'API Key ID:Secret',
+        models: [
+          { name: 'Seedream 5.0 Pro', capabilities: ['generation', 'edit'], active: true },
+          { name: 'Seedance 2.5', capabilities: ['video'], active: true },
+          { name: 'Kling 4.0', capabilities: ['video'], active: false },
+        ],
+      },
+      volcengine: {
+        label: '火山引擎', icon: 'provider-icons/volcengine.svg', endpoint: 'https://ark.cn-beijing.volces.com',
+        models: [
+          { name: 'Seedream 4.0', capabilities: ['generation'], active: true },
+          { name: 'Seedance 2.5', capabilities: ['video'], active: true },
+          { name: 'Seedance 2.5 Flash', capabilities: ['video'], active: false },
+        ],
+      },
+      openai: {
+        label: 'OpenAI', icon: 'provider-icons/openai.svg', endpoint: 'https://api.openai.com',
+        models: [{ name: 'GPT Image', capabilities: ['generation', 'edit'], active: true }],
+      },
+      kling: {
+        label: 'Kling', icon: 'provider-icons/kling.svg', endpoint: 'https://api-beijing.klingai.com',
+        credential: 'Access Key:Secret Key',
+        models: [
+          { name: 'Kling Image 3.0 Omni', capabilities: ['generation'], active: true },
+          { name: 'Kling 4.0', capabilities: ['video'], active: true },
+          { name: 'Kling 4.0 Flash', capabilities: ['video'], active: true },
+        ],
+      },
+      google: {
+        label: 'Google', icon: 'provider-icons/gemini.svg', endpoint: 'https://generativelanguage.googleapis.com',
+        models: [
+          { name: 'Gemini 3.1 Flash Image', capabilities: ['generation', 'edit'], active: true },
+          { name: 'Veo 3.1', capabilities: ['video'], active: true },
+        ],
+      },
+      minimax: {
+        label: 'MiniMax', icon: 'provider-icons/minimax.svg', endpoint: 'https://api.minimax.io',
+        models: [
+          { name: 'MiniMax Image-01', capabilities: ['generation'], active: true },
+          { name: 'MiniMax H3', capabilities: ['video'], active: true },
+        ],
+      },
+    }
+    const settings = [
+      { key: 'generation', label: '生图默认模型', hint: '生成角色、布景、道具和其他图片时使用。' },
+      { key: 'edit', label: '图片编辑默认模型', hint: '编辑已有图片时使用。局部重绘还需要模型支持蒙版。' },
+    ]
+    const capabilityLabels = { generation: '生图', edit: '编辑', video: '视频' }
+    const state = {
+      providers: new Map(['higgsfield', 'volcengine', 'openai'].map((id) => [id, {
+        endpoint: catalog[id].endpoint,
+        enabled: catalog[id].models.map(({ active }) => active),
+      }])),
+      defaults: { generation: 'higgsfield:0', edit: 'openai:0' },
+    }
+
+    const defaults = document.querySelector('#defaults')
+    const providers = document.querySelector('#providers')
+    const dialog = document.querySelector('#provider-dialog')
+    const addButton = document.querySelector('#add-provider')
+    let activeMenu = null
+
+    function closeProviderMenu(restoreFocus = false) {
+      if (!activeMenu) return
+      const trigger = activeMenu.previousElementSibling
+      activeMenu.hidden = true
+      activeMenu = null
+      trigger.setAttribute('aria-expanded', 'false')
+      if (restoreFocus) trigger.focus()
+    }
+
+    function mark(id) {
+      return `<span class="mark ${id}">
+        <img src="${iconRoot}${catalog[id].icon}" alt="">
+      </span>`
+    }
+
+    function renderDefaults() {
+      defaults.innerHTML = settings.map(({ key, label, hint }) => `
+        <div class="setting">
+          <div><label for="default-${key}">${label}</label><p id="hint-${key}">${hint}</p></div>
+          <div class="select-field">
+            <select id="default-${key}" data-default="${key}" aria-describedby="hint-${key}">
+              <option value="">${key === 'edit' ? '沿用生图默认模型' : '未选择'}</option>
+              ${[...state.providers].map(([id, connection]) => {
+                const options = catalog[id].models.flatMap((model, index) => {
+                  if (!connection.enabled[index] || !model.capabilities.includes(key)) return []
+                  return `<option value="${id}:${index}">${catalog[id].label} · ${model.name}</option>`
+                })
+                return options.length ? `<optgroup label="${catalog[id].label}">${options.join('')}</optgroup>` : ''
+              }).join('')}
+            </select>
+          </div>
+        </div>
+      `).join('')
+      for (const select of defaults.querySelectorAll('select')) {
+        select.value = state.defaults[select.dataset.default]
+        if (select.selectedIndex < 0) select.selectedIndex = 0
+      }
+    }
+
+    function enabledSummary(enabled) {
+      return `已启用 ${enabled.filter(Boolean).length} / ${enabled.length} 个模型`
+    }
+
+    function modelTable(id, enabled) {
+      const supplier = catalog[id]
+      return `
+        <table class="models" aria-label="${supplier.label} 模型">
+          <thead><tr><th scope="col">模型</th><th scope="col">能力</th><th scope="col">启用</th></tr></thead>
+          <tbody>
+            ${supplier.models.map((model, index) => `
+              <tr>
+                <td><span class="model-name">${model.name}</span></td>
+                <td><div class="tags">${model.capabilities.map((capability) =>
+                  `<span class="tag ${capability}">${capabilityLabels[capability]}</span>`).join('')}</div></td>
+                <td><button class="switch" type="button" role="switch" aria-label="启用 ${model.name}"
+                  aria-checked="${enabled[index]}" data-model="${index}"></button></td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `
+    }
+
+    function providerRow(id, connection, expanded) {
+      return `
+        <div class="provider-row" data-provider="${id}">
+          <div class="provider-head">
+            <button class="provider-summary" type="button" id="provider-summary-${id}" aria-expanded="${expanded}"
+              aria-controls="provider-models-${id}" aria-labelledby="provider-name-${id}"
+              aria-describedby="provider-count-${id} provider-status-${id}">
+              ${mark(id)}
+              <span class="provider-label">
+                <strong id="provider-name-${id}">${catalog[id].label}</strong>
+                <span class="subtext" id="provider-count-${id}">${enabledSummary(connection.enabled)}</span>
+              </span>
+              <span class="status"><span class="status-label" id="provider-status-${id}">已连接</span></span>
+              <span class="expand-icon" aria-hidden="true"></span>
+            </button>
+            <div class="provider-menu">
+              <button class="button ghost provider-menu-button" type="button" aria-label="${catalog[id].label} 操作"
+                aria-haspopup="menu" aria-expanded="false" aria-controls="provider-menu-${id}">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
+              </button>
+              <div class="provider-menu-popover" id="provider-menu-${id}" role="menu" aria-label="${catalog[id].label} 操作" hidden>
+                <button type="button" role="menuitem" tabindex="-1" data-configure>配置</button>
+                <button type="button" role="menuitem" tabindex="-1" data-delete>删除</button>
+              </div>
+            </div>
+          </div>
+          <div class="provider-expanded" id="provider-models-${id}" ${expanded ? '' : 'hidden'}>
+            ${modelTable(id, connection.enabled)}
+          </div>
+        </div>
+      `
+    }
+
+    function toggleModel(button, enabled) {
+      const index = Number(button.dataset.model)
+      enabled[index] = !enabled[index]
+      button.setAttribute('aria-checked', String(enabled[index]))
+      return index
+    }
+
+    function connectionFields(keyLabel, adding) {
+      return `
+        <label class="field">API 地址
+          <input name="endpoint" type="url" required>
+        </label>
+        <label class="field"><span data-key-label>${keyLabel}</span>
+          <input name="credential" type="password" autocomplete="off"
+            placeholder="${adding ? '输入演示 Key' : '已配置演示 Key'}" ${adding ? 'required aria-describedby="key-hint"' : ''}>
+        </label>
+        ${adding ? '<p class="subtext" id="key-hint">填写任意演示 Key 即可继续。</p>' : ''}
+      `
+    }
+
+    function openAddDialog() {
+      dialog.innerHTML = `
+        <div class="dialog-head">
+          <div>
+            <h2 id="dialog-title">添加供应商</h2>
+            <ol class="steps" aria-label="添加进度">
+              <li data-step="connection" aria-current="step"><span class="step-number" aria-hidden="true">1</span>配置连接</li>
+              <li data-step="models"><span class="step-number" aria-hidden="true">2</span>选择模型</li>
+            </ol>
+          </div>
+          <button class="button ghost dialog-close" type="button" aria-label="关闭" data-cancel>×</button>
+        </div>
+        <form id="connection-step" method="dialog">
+          <div class="dialog-body">
+            <label class="field">供应商
+              <span class="select-field">
+                <select name="supplier" required>
+                  <option value="" disabled selected>选择供应商</option>
+                  ${Object.entries(catalog).filter(([id]) => !state.providers.has(id))
+                    .map(([id, supplier]) => `<option value="${id}">${supplier.label}</option>`).join('')}
+                </select>
+              </span>
+            </label>
+            <fieldset class="connection-fields" hidden disabled>${connectionFields('API Key', true)}</fieldset>
+          </div>
+          <div class="dialog-footer">
+            <button class="button primary" type="submit" disabled>下一步</button>
+          </div>
+        </form>
+        <div id="models-step" hidden>
+          <div class="dialog-body">
+            <div class="choice-head">
+              <div class="connection-provider" id="model-provider"></div>
+              <p class="subtext" role="status" id="selected-model-count"></p>
+            </div>
+            <p class="subtext model-hint">至少启用一个模型。添加后可随时调整。</p>
+            <div id="model-choices"></div>
+          </div>
+          <div class="dialog-footer">
+            <button class="button ghost back" type="button" data-back>上一步</button>
+            <button class="button primary" id="confirm-provider" type="button" disabled>添加供应商</button>
+          </div>
+        </div>
+      `
+      const connectionStep = dialog.querySelector('#connection-step')
+      const modelsStep = dialog.querySelector('#models-step')
+      const supplierSelect = connectionStep.elements.namedItem('supplier')
+      const endpoint = connectionStep.elements.namedItem('endpoint')
+      const credential = connectionStep.elements.namedItem('credential')
+      const fields = connectionStep.querySelector('fieldset')
+      const nextButton = connectionStep.querySelector('button[type="submit"]')
+      const modelChoices = modelsStep.querySelector('#model-choices')
+      const modelCount = modelsStep.querySelector('#selected-model-count')
+      const confirmButton = modelsStep.querySelector('#confirm-provider')
+      let enabled = []
+
+      function showStep(step) {
+        connectionStep.hidden = step !== 'connection'
+        modelsStep.hidden = step !== 'models'
+        dialog.querySelector('[aria-current="step"]').removeAttribute('aria-current')
+        dialog.querySelector(`[data-step="${step}"]`).setAttribute('aria-current', 'step')
+      }
+
+      function updateModelCount() {
+        const count = enabled.filter(Boolean).length
+        modelCount.textContent = `已选 ${count} 个模型`
+        confirmButton.disabled = count === 0
+      }
+
+      supplierSelect.addEventListener('change', () => {
+        const supplier = catalog[supplierSelect.value]
+        fields.hidden = false
+        fields.disabled = false
+        fields.querySelector('[data-key-label]').textContent = supplier.credential ?? 'API Key'
+        endpoint.value = supplier.endpoint
+        credential.value = ''
+        nextButton.disabled = true
+        enabled = supplier.models.map(() => false)
+      })
+      credential.addEventListener('input', () => {
+        nextButton.disabled = !credential.value.trim()
+      })
+      connectionStep.addEventListener('submit', (event) => {
+        event.preventDefault()
+        const id = supplierSelect.value
+        if (!id || !credential.value.trim()) return
+        modelsStep.querySelector('#model-provider').innerHTML = `${mark(id)}<strong>${catalog[id].label}</strong>`
+        modelChoices.innerHTML = modelTable(id, enabled)
+        updateModelCount()
+        showStep('models')
+        modelChoices.querySelector('.switch').focus()
+      })
+      modelChoices.addEventListener('click', ({ target }) => {
+        const button = target.closest('[data-model]')
+        if (!button) return
+        toggleModel(button, enabled)
+        updateModelCount()
+      })
+      modelsStep.querySelector('[data-back]').addEventListener('click', () => {
+        showStep('connection')
+        credential.focus()
+      })
+      confirmButton.addEventListener('click', () => {
+        const id = supplierSelect.value
+        const connection = { endpoint: endpoint.value.trim(), enabled }
+        state.providers.set(id, connection)
+        providers.insertAdjacentHTML('beforeend', providerRow(id, connection, true))
+        addButton.disabled = state.providers.size === Object.keys(catalog).length
+        renderDefaults()
+        dialog.close()
+        const summary = document.getElementById(`provider-summary-${id}`)
+        summary.focus({ preventScroll: true })
+        summary.closest('.provider-row').scrollIntoView({ block: 'nearest' })
+      })
+      dialog.showModal()
+      supplierSelect.focus()
+    }
+
+    function openProviderSettings(id) {
+      const supplier = catalog[id]
+      const connection = state.providers.get(id)
+      dialog.innerHTML = `
+        <form method="dialog">
+          <div class="dialog-head">
+            <h2 id="dialog-title">供应商配置</h2>
+          </div>
+          <div class="dialog-body">
+            <div class="connection-provider">${mark(id)}<strong>${supplier.label}</strong></div>
+            ${connectionFields(supplier.credential ?? 'API Key', false)}
+          </div>
+          <div class="dialog-footer">
+            <button class="button ghost" type="button" data-cancel>取消</button>
+            <button class="button primary" type="submit">保存配置</button>
+          </div>
+        </form>
+      `
+      const form = dialog.querySelector('form')
+      const endpoint = form.elements.namedItem('endpoint')
+      endpoint.value = connection.endpoint
+      form.addEventListener('submit', (event) => {
+        event.preventDefault()
+        connection.endpoint = endpoint.value.trim()
+        dialog.close()
+      })
+      dialog.showModal()
+      endpoint.focus()
+    }
+
+    function openDeleteDialog(id, row) {
+      dialog.innerHTML = `
+        <form method="dialog">
+          <div class="dialog-head"><h2 id="dialog-title">删除供应商</h2></div>
+          <div class="dialog-body">
+            <p>删除 ${catalog[id].label} 会移除其配置，并清除使用该供应商模型的默认项。</p>
+          </div>
+          <div class="dialog-footer">
+            <button class="button ghost" type="button" data-cancel autofocus>取消</button>
+            <button class="button danger" type="submit">删除供应商</button>
+          </div>
+        </form>
+      `
+      dialog.querySelector('form').addEventListener('submit', (event) => {
+        event.preventDefault()
+        const adjacentRow = row.nextElementSibling ?? row.previousElementSibling
+        state.providers.delete(id)
+        for (const { key } of settings) {
+          if (state.defaults[key].startsWith(`${id}:`)) state.defaults[key] = ''
+        }
+        row.remove()
+        addButton.disabled = false
+        renderDefaults()
+        dialog.close()
+        const focusTarget = adjacentRow?.querySelector('.provider-summary') ?? addButton
+        focusTarget.focus()
+      })
+      dialog.showModal()
+    }
+
+    defaults.addEventListener('change', ({ target }) => {
+      state.defaults[target.dataset.default] = target.value
+    })
+    providers.addEventListener('click', ({ target }) => {
+      const button = target.closest('button')
+      if (!button) return
+      const row = button.closest('[data-provider]')
+      const id = row.dataset.provider
+      if (button.matches('.provider-menu-button')) {
+        const menu = document.getElementById(button.getAttribute('aria-controls'))
+        const opening = menu !== activeMenu
+        closeProviderMenu(!opening)
+        if (opening) {
+          activeMenu = menu
+          menu.hidden = false
+          button.setAttribute('aria-expanded', 'true')
+          menu.firstElementChild.focus()
+        }
+        return
+      }
+      if (button.matches('[data-configure], [data-delete]')) {
+        closeProviderMenu(true)
+        if (button.hasAttribute('data-configure')) openProviderSettings(id)
+        else openDeleteDialog(id, row)
+        return
+      }
+      if (button.matches('.provider-summary')) {
+        const expanded = button.getAttribute('aria-expanded') !== 'true'
+        button.setAttribute('aria-expanded', String(expanded))
+        document.getElementById(button.getAttribute('aria-controls')).hidden = !expanded
+        return
+      }
+      const connection = state.providers.get(id)
+      const index = toggleModel(button, connection.enabled)
+      for (const { key } of settings) {
+        if (!connection.enabled[index] && state.defaults[key] === `${id}:${index}`) state.defaults[key] = ''
+      }
+      document.getElementById(`provider-count-${id}`).textContent = enabledSummary(connection.enabled)
+      renderDefaults()
+    })
+    document.addEventListener('click', ({ target }) => {
+      if (activeMenu && !activeMenu.parentElement.contains(target)) closeProviderMenu()
+    })
+    document.addEventListener('focusin', ({ target }) => {
+      if (activeMenu && !activeMenu.parentElement.contains(target)) closeProviderMenu()
+    })
+    document.addEventListener('keydown', (event) => {
+      if (!activeMenu) return
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        closeProviderMenu(true)
+      } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault()
+        const next = event.key === 'ArrowDown' ? event.target.nextElementSibling : event.target.previousElementSibling
+        const edge = event.key === 'ArrowDown' ? activeMenu.firstElementChild : activeMenu.lastElementChild
+        const item = next?.matches('[role="menuitem"]') ? next : edge
+        item.focus()
+      }
+    })
+
+    addButton.addEventListener('click', openAddDialog)
+    dialog.addEventListener('click', ({ target }) => {
+      if (target.closest('[data-cancel]')) dialog.close()
+    })
+    dialog.addEventListener('close', () => {
+      if (!dialog.open) dialog.replaceChildren()
+    })
+
+    providers.innerHTML = [...state.providers].map(([id, connection]) => providerRow(id, connection, id === 'higgsfield')).join('')
+    renderDefaults()
+  </script>
+</body>
+</html>

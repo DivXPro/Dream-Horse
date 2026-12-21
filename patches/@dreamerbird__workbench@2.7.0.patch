@@ -1,0 +1,112 @@
+diff --git a/dist/scene/agent/runtime/poseSessionRuntime.js b/dist/scene/agent/runtime/poseSessionRuntime.js
+--- a/dist/scene/agent/runtime/poseSessionRuntime.js
++++ b/dist/scene/agent/runtime/poseSessionRuntime.js
+@@ -18,6 +18,10 @@
+ // 会话生灭看护:等待中的 key 对应的会话消失/被切换时,拒绝其 waiter。
+ // 模块级单次订阅(单页单会话,同 poseSession 的全局唯一语义)。
+ onPoseSessionChange((session) => {
++    for (const key of rigs.keys()) {
++        if (session?.key !== key)
++            rigs.delete(key);
++    }
+     for (const [key, waiter] of waiters) {
+         if (session?.key === key)
+             continue;
+diff --git a/dist/scene/poseMode/PoseModeRig.js b/dist/scene/poseMode/PoseModeRig.js
+--- a/dist/scene/poseMode/PoseModeRig.js
++++ b/dist/scene/poseMode/PoseModeRig.js
+@@ -73,7 +73,7 @@
+         };
+         let applied = live ? poseState() : undefined;
+         const finishEdit = () => {
+-            if (getPoseSession() !== session || userEditing.readOnly)
++            if (getPoseSession() !== session || (userEditing.readOnly && session.target !== undefined))
+                 return;
+             if (!live)
+                 return markPoseDirty();
+diff --git a/dist/scene/modeling/commands.js b/dist/scene/modeling/commands.js
+--- a/dist/scene/modeling/commands.js
++++ b/dist/scene/modeling/commands.js
+@@ -324,9 +324,11 @@
+     }
+     async function change({ shape, size }, exact, expected, agentGuard, retainValidPreview = false, stage) {
++        // Only a guarded, exact Agent command can use its own active host lease.
++        const lease = exact && agentGuard && runtime.config.agentEditLease?.(obj.sheet.project);
+         const studio = getWorkbenchSync();
+         if (closed ||
+             !studio ||
+             !runtime.config.enabled ||
+-            editing.readOnly ||
++            (editing.readOnly && !lease) ||
+             state.status !== 'ready' ||
+             (expected !== undefined && expected !== baseline))
+@@ -357,5 +359,7 @@
+         }
+         const ticket = ++generation;
+-        const allowed = editing.guard();
++        const allowed = lease
++            ? () => runtime.config.agentEditLease?.(obj.sheet.project) === lease
++            : editing.guard();
+         const at = obj.sheet.sequence.position;
+         if (retainValidPreview && committed && !previewSource) {
+@@ -652,6 +656,6 @@
+         syncLinks,
+         editable: !!runtime.config.enabled,
+-        canPaste: () => !!runtime.config.enabled &&
+-            !editing.readOnly &&
++        canPaste: (agentGuard) => !!runtime.config.enabled &&
++            (!editing.readOnly || !!(agentGuard && runtime.config.agentEditLease?.(obj.sheet.project))) &&
+             isExact() &&
+             !isPropSequenced(obj, 'modelingDocument') &&
+diff --git a/dist/scene/modeling/meshObjects.js b/dist/scene/modeling/meshObjects.js
+--- a/dist/scene/modeling/meshObjects.js
++++ b/dist/scene/modeling/meshObjects.js
+@@ -96,5 +96,5 @@
+     let prepared;
+     try {
+-        if (!current() || !members.every((m) => m.controller.canPaste()))
++        if (!current() || !members.every((m) => m.controller.canPaste(options.guard)))
+             return false;
+         const editable = snapshots.some((s) => s.packet.editable || s.packet.wires) ||
+@@ -230,5 +230,5 @@
+                 return false;
+         }
+-        if (!(await controller.change(solids[0], true, controller.revision(), undefined, true, (edit) => {
++        if (!(await controller.change(solids[0], true, controller.revision(), options.guard, true, (edit) => {
+             prepared = edit;
+         })) ||
+@@ -236,5 +236,5 @@
+             !prepared.current() ||
+             !current() ||
+-            !members.slice(1).every((m) => m.controller.canPaste()))
++            !members.slice(1).every((m) => m.controller.canPaste(options.guard)))
+             return false;
+         const edit = prepared;
+diff --git a/dist/scene/modeling/runtime.js b/dist/scene/modeling/runtime.js
+--- a/dist/scene/modeling/runtime.js
++++ b/dist/scene/modeling/runtime.js
+@@ -76,5 +76,6 @@
+         this.active = job;
+         try {
+-            if (!this.worker) {
++            const cold = !this.worker;
++            if (cold) {
+                 const worker = this.config.workerFactory?.() ??
+                     new Worker(new URL('./modeling.worker', import.meta.url), {
+@@ -109,5 +110,5 @@
+             }
+             const url = this.config.wasmUrl ?? new URL('./kernel.wasm', import.meta.url).href;
+-            this.timer = setTimeout(() => this.dispose(new Error('Modeling timed out')), 5000);
++            this.timer = setTimeout(() => this.dispose(new Error('Modeling timed out')), cold ? 30000 : 15000);
+             this.worker.postMessage({
+                 id: job.id,
+diff --git a/dist/scene/modeling/editable.js b/dist/scene/modeling/editable.js
+--- a/dist/scene/modeling/editable.js
++++ b/dist/scene/modeling/editable.js
+@@ -62,5 +62,5 @@
+             abort = () => reject(signal?.reason);
+             signal?.addEventListener('abort', abort, { once: true });
+-            timer = setTimeout(() => reject(new Error('Topology evaluation timed out')), 10000);
++            timer = setTimeout(() => reject(new Error('Topology evaluation timed out')), reused ? 15000 : 30000);
+             worker.onerror = (e) => reject(new Error(e.message));
+             worker.onmessage = ({ data }) => {

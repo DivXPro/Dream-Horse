@@ -1,0 +1,426 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1787586553506,
+      "tag": "0000_nebulous_victor_mancha",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1787721783959,
+      "tag": "0001_character_profile_fields",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1788325172150,
+      "tag": "0002_bumpy_wolverine",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1788613770120,
+      "tag": "0003_narrow_taskmaster",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1788836593272,
+      "tag": "0004_dark_shadow_king",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1789271946066,
+      "tag": "0005_lucky_changeling",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1789308462127,
+      "tag": "0006_oval_cerise",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1789406177823,
+      "tag": "0007_greedy_doomsday",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1789620651376,
+      "tag": "0008_chief_taskmaster",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1789620974774,
+      "tag": "0009_tricky_ted_forrester",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1792743476794,
+      "tag": "0010_breezy_carlie_cooper",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1792748000000,
+      "tag": "0011_workspace_user",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1792909209536,
+      "tag": "0012_loose_slipstream",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1792912893582,
+      "tag": "0013_robust_eternals",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1792913077850,
+      "tag": "0014_large_morlocks",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "6",
+      "when": 1792914035116,
+      "tag": "0015_curly_human_robot",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1792914629436,
+      "tag": "0016_living_shooting_star",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1792915606840,
+      "tag": "0017_big_marvel_zombies",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1792918048487,
+      "tag": "0018_mature_firestar",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1792920267429,
+      "tag": "0019_thin_toro",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1792921126532,
+      "tag": "0020_curly_sheva_callister",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1792984654234,
+      "tag": "0021_black_texas_twister",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "6",
+      "when": 1792986006684,
+      "tag": "0022_mushy_invisible_woman",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "6",
+      "when": 1792998491679,
+      "tag": "0023_organic_franklin_richards",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1793085575097,
+      "tag": "0024_agent_attachments",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1793092878091,
+      "tag": "0025_broken_ikaris",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1793291523329,
+      "tag": "0026_ambiguous_war_machine",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "6",
+      "when": 1793330023335,
+      "tag": "0027_awesome_lionheart",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "6",
+      "when": 1793506795703,
+      "tag": "0028_rename_to_drama",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "6",
+      "when": 1793951741715,
+      "tag": "0029_clammy_queen_noir",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "6",
+      "when": 1793987536093,
+      "tag": "0030_busy_guardian",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1794463945616,
+      "tag": "0031_happy_yellow_claw",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1794464682340,
+      "tag": "0032_odd_marvel_boy",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "6",
+      "when": 1794555110650,
+      "tag": "0033_shallow_annihilus",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "6",
+      "when": 1794744947393,
+      "tag": "0034_familiar_firedrake",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "6",
+      "when": 1794789600000,
+      "tag": "0035_character_voice_presets",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1794931371305,
+      "tag": "0036_cloudy_shadow_king",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "6",
+      "when": 1794987161849,
+      "tag": "0037_nasty_marvel_zombies",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "6",
+      "when": 1794990881114,
+      "tag": "0038_lean_rogue",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "6",
+      "when": 1795071507331,
+      "tag": "0039_romantic_nico_minoru",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "6",
+      "when": 1795075439034,
+      "tag": "0040_worldbuilding_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "6",
+      "when": 1795093200000,
+      "tag": "0041_drama_members",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "6",
+      "when": 1795106963401,
+      "tag": "0042_agent_mcp_credentials",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "6",
+      "when": 1795108319374,
+      "tag": "0043_agent_mcp_oauth",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "6",
+      "when": 1795232568885,
+      "tag": "0044_production_positions",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "6",
+      "when": 1795273471500,
+      "tag": "0045_stage_patch_receipts",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "6",
+      "when": 1795598687231,
+      "tag": "0046_entity_image_versions",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "6",
+      "when": 1795599430526,
+      "tag": "0047_entity_image_version_order",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "6",
+      "when": 1795669533061,
+      "tag": "0048_media_library",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "6",
+      "when": 1795704569251,
+      "tag": "0049_drama_primary_language",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "6",
+      "when": 1795756298377,
+      "tag": "0050_agent_session_model_selection",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "6",
+      "when": 1795881148463,
+      "tag": "0051_art_style_library",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "6",
+      "when": 1795962336963,
+      "tag": "0052_video_preview_frames",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "6",
+      "when": 1796134111690,
+      "tag": "0053_image_edit_reference_owner",
+      "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "6",
+      "when": 1797003448961,
+      "tag": "0054_set_stage_binding",
+      "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "6",
+      "when": 1797047233740,
+      "tag": "0055_stage_scene_cover",
+      "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "6",
+      "when": 1797522974209,
+      "tag": "0056_stage_collaboration",
+      "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "6",
+      "when": 1797658897663,
+      "tag": "0057_stage_authority",
+      "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "6",
+      "when": 1797659018885,
+      "tag": "0058_stage_authority_archive",
+      "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "6",
+      "when": 1797659060871,
+      "tag": "0059_stage_archived_versions",
+      "breakpoints": true
+    }
+  ]
+}

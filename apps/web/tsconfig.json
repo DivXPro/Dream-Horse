@@ -1,0 +1,21 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@workbench-runtime": ["./node_modules/@dreamerbird/workbench/dist/runtime"],
+      "@camera-sdk/*": ["./node_modules/@dreamerbird/workbench/dist/scene/*"],
+      "@/*": ["./src/*"],
+      "@dreamloom/script-core/p3": ["../../packages/script-core/src/p3.ts"],
+      "@dreamloom/script-core/camera-agent": ["../../packages/script-core/src/camera-agent.ts"],
+      "@dreamloom/script-core": ["../../packages/script-core/src/index.ts"],
+      "@dreamloom/script-react": ["../../packages/script-react/src/index.ts"],
+      "@dreamloom/wrangler": ["../../packages/wrangler/src/index.ts"],
+      "@dreamloom/wrangler/web": ["../../packages/wrangler/src/web.ts"],
+      "@dreamloom/wrangler-player": ["../../packages/wrangler-player/src/index.ts"],
+      "@dreamloom/wrangler-plugin-sdk": ["../../packages/wrangler-plugin-sdk/src/index.ts"]
+    },
+    "types": []
+  },
+  "include": ["src", "vite.config.ts", "vitest.config.ts"]
+}

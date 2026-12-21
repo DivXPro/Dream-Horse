@@ -1,0 +1,175 @@
+{
+  "schemaVersion": 1,
+  "entry": { "flowId": "call", "nodeId": "incoming" },
+  "variables": [
+    { "id": "hasKey", "name": "持有钥匙", "type": "boolean", "initial": false }
+  ],
+  "flows": [
+    {
+      "id": "call",
+      "name": "来电",
+      "variables": [],
+      "nodes": [
+        {
+          "id": "incoming",
+          "name": "停车场来电",
+          "media": { "kind": "video", "ref": "call-clip" },
+          "choiceWindow": { "openAtMs": 600, "closeAtMs": 4800 },
+          "interactionPlugin": {
+            "id": "incoming-call",
+            "version": "1.0.0",
+            "config": {
+              "callerName": "林遥",
+              "avatarText": "遥",
+              "leftEdgeId": "decline-call",
+              "rightEdgeId": "answer-call"
+            }
+          }
+        },
+        { "id": "answered", "name": "接听", "ending": "喂，别上楼。" },
+        { "id": "declined", "name": "拒接", "ending": "你挂断了电话。" },
+        { "id": "missed", "name": "未接", "ending": "一通未接来电。" }
+      ],
+      "edges": [
+        {
+          "id": "answer-call",
+          "from": { "flowId": "call", "nodeId": "incoming" },
+          "to": { "flowId": "call", "nodeId": "answered" },
+          "kind": "choice",
+          "label": "接听",
+          "order": 0
+        },
+        {
+          "id": "decline-call",
+          "from": { "flowId": "call", "nodeId": "incoming" },
+          "to": { "flowId": "call", "nodeId": "declined" },
+          "kind": "choice",
+          "label": "拒接",
+          "order": 1
+        },
+        {
+          "id": "miss-call",
+          "from": { "flowId": "call", "nodeId": "incoming" },
+          "to": { "flowId": "call", "nodeId": "missed" },
+          "kind": "continue",
+          "label": "无人接听",
+          "order": 2
+        }
+      ]
+    },
+    {
+      "id": "lobby",
+      "name": "大厅",
+      "variables": [],
+      "nodes": [
+        {
+          "id": "intro",
+          "name": "大厅入口",
+          "media": { "kind": "video", "ref": "lobby-clip" },
+          "choiceWindow": { "openAtMs": 500, "closeAtMs": 3500 }
+        },
+        {
+          "id": "pickup",
+          "name": "拾取钥匙",
+          "media": { "kind": "video", "ref": "call-clip" },
+          "action": {
+            "id": "pickup-key",
+            "label": "捡起钥匙",
+            "openAtMs": 600,
+            "closeAtMs": 4800,
+            "effects": [{ "variableId": "hasKey", "operation": "set", "value": true }]
+          }
+        },
+        { "id": "took-key", "name": "取走钥匙" },
+        { "id": "walked", "name": "路过大厅" }
+      ],
+      "edges": [
+        {
+          "id": "take-key",
+          "from": { "flowId": "lobby", "nodeId": "intro" },
+          "to": { "flowId": "lobby", "nodeId": "took-key" },
+          "kind": "choice",
+          "label": "拿钥匙",
+          "order": 0,
+          "effects": [{ "variableId": "hasKey", "operation": "set", "value": true }]
+        },
+        {
+          "id": "walk-away",
+          "from": { "flowId": "lobby", "nodeId": "intro" },
+          "to": { "flowId": "lobby", "nodeId": "walked" },
+          "kind": "choice",
+          "label": "走开",
+          "order": 1
+        },
+        {
+          "id": "intro-default",
+          "from": { "flowId": "lobby", "nodeId": "intro" },
+          "to": { "flowId": "lobby", "nodeId": "walked" },
+          "kind": "continue",
+          "label": "继续",
+          "order": 2
+        },
+        {
+          "id": "key-to-hall",
+          "from": { "flowId": "lobby", "nodeId": "took-key" },
+          "to": { "flowId": "building", "nodeId": "hall" },
+          "kind": "continue",
+          "label": "前往走廊",
+          "order": 0
+        },
+        {
+          "id": "walk-to-hall",
+          "from": { "flowId": "lobby", "nodeId": "walked" },
+          "to": { "flowId": "building", "nodeId": "hall" },
+          "kind": "continue",
+          "label": "前往走廊",
+          "order": 0
+        },
+        {
+          "id": "pickup-to-hall",
+          "from": { "flowId": "lobby", "nodeId": "pickup" },
+          "to": { "flowId": "building", "nodeId": "hall" },
+          "kind": "continue",
+          "label": "前往走廊",
+          "order": 0
+        }
+      ]
+    },
+    {
+      "id": "building",
+      "name": "楼内",
+      "variables": [],
+      "nodes": [
+        {
+          "id": "hall",
+          "name": "走廊",
+          "media": { "kind": "video", "ref": "hallway-clip" }
+        },
+        { "id": "left", "name": "出口", "ending": "离开" },
+        { "id": "locker-opened", "name": "储物柜", "ending": "打开储物柜" }
+      ],
+      "edges": [
+        {
+          "id": "leave",
+          "from": { "flowId": "building", "nodeId": "hall" },
+          "to": { "flowId": "building", "nodeId": "left" },
+          "kind": "choice",
+          "label": "离开",
+          "order": 0
+        },
+        {
+          "id": "open-locker",
+          "from": { "flowId": "building", "nodeId": "hall" },
+          "to": { "flowId": "building", "nodeId": "locker-opened" },
+          "kind": "choice",
+          "label": "打开储物柜",
+          "order": 1,
+          "rule": {
+            "mode": "all",
+            "checks": [{ "variableId": "hasKey", "operator": "eq", "value": true }]
+          }
+        }
+      ]
+    }
+  ]
+}

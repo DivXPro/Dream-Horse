@@ -1,0 +1,13 @@
+{
+  "name": "@dreamloom/wrangler-plugin-card-box",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsup",
+    "lint": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@dreamloom/wrangler-plugin-sdk": "workspace:*"
+  }
+}

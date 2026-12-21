@@ -1,0 +1,36 @@
+import { once } from 'node:events'
+import { createServer, get, type ServerResponse } from 'node:http'
+import { expect, test } from 'vitest'
+import { deliverAgentSse } from '../src/sse.js'
+
+test('stopping a turn releases a blocked HTTP response even when the reader stays connected', async () => {
+  const stopped = new AbortController()
+  const disconnected = new AbortController()
+  const server = createServer()
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const address = server.address()
+  if (!address || typeof address === 'string') throw new Error('Expected TCP listener')
+  const accepted = once(server, 'request')
+  const request = get('http://127.0.0.1:' + address.port, response => response.pause())
+  try {
+    const reply: ServerResponse = (await accepted)[1]
+    reply.once('close', () => disconnected.abort())
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(16 * 1024 * 1024))
+        controller.close()
+      },
+    })
+    const delivery = deliverAgentSse(reply, stream, disconnected.signal, stopped.signal)
+    await expect.poll(() => reply.writableNeedDrain).toBe(true)
+    expect(disconnected.signal.aborted).toBe(false)
+    stopped.abort()
+    await delivery
+    expect(reply.destroyed).toBe(true)
+  } finally {
+    request.destroy()
+    server.closeAllConnections()
+    server.close()
+  }
+})

@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "runtimes": {},
+  "plugins": [
+    {
+      "id": "registry-demo",
+      "version": "1.0.0",
+      "moduleUrl": "./plugin.mjs",
+      "authoring": {
+        "schemaVersion": 1,
+        "name": "Registry Demo",
+        "templates": ["choice"],
+        "paramsSchema": {
+          "type": "object",
+          "properties": {
+            "buttonLabel": { "type": "string", "minLength": 1, "maxLength": 40, "pattern": "\\S" }
+          },
+          "required": ["buttonLabel"],
+          "additionalProperties": false
+        },
+        "uiSchema": {
+          "fields": {
+            "/buttonLabel": { "label": "Button label", "widget": "text" }
+          }
+        },
+        "defaultConfig": { "buttonLabel": "Confirm demo" },
+        "choiceSlots": [{ "id": "confirm", "label": "Confirm", "followUp": "forbidden" }],
+        "preview": {
+          "manifestUrl": "./samples/demo.json",
+          "startAt": { "flowId": "demo", "nodeId": "start" },
+          "media": { "demo-clip": "./samples/demo.webm" }
+        }
+      }
+    }
+  ]
+}

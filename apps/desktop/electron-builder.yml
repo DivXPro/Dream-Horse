@@ -1,0 +1,94 @@
+appId: com.dreamloom.app
+productName: DreamHorse
+artifactName: ${productName}-${version}-${os}-${arch}.${ext}
+
+# CI 使用此配置为旧客户端生成 latest-mac.yml 和 latest.yml。
+publish:
+  provider: github
+  owner: DivXPro
+  repo: Dream-Horse
+
+directories:
+  output: release
+
+# 工作区包已由 esbuild 内联，在 package.json 中仅作为构建依赖。
+files:
+  - dist/main.cjs
+  - dist/agent-worker.cjs
+  - dist/camera-preload.cjs
+  - dist/pdf-worker.cjs
+  - package.json
+  - native/**
+  - node_modules/**
+
+afterPack: ./scripts/check-package-contents.mjs
+
+# asar 内无法 dlopen / 安全读取 wasm 与 pdfjs 字体:
+# 统一 unpack,运行期 require/读文件经 app.asar.unpacked 透明重定向。
+# dist/main.cjs 必须 unpack:它是 bundle 唯一入口,require('pdfjs-dist/...pdf.mjs')
+# 的 require-ESM interop 以 parent module URL 解析,asar 虚拟路径会让
+# Electron 的 ESM loader 永久阻塞(见 scripts/smoke-packaged.sh)。
+asarUnpack:
+  - dist/main.cjs
+  - dist/agent-worker.cjs
+  - dist/camera-preload.cjs
+  - dist/pdf-worker.cjs
+  - native/**
+  - "**/*.node"
+  - "**/@napi-rs/canvas*/**"
+  - "**/pdfjs-dist/**"
+  - "**/loro-crdt/**"
+  - "**/standard_fonts/**"
+  - "**/wasm/**"
+
+# 打包资源布局(消费方:src/paths.ts):
+#   resources/web                  → webDistDir
+#   resources/server-resources/    → resourcesDir(drizzle/)
+#   resources/agent/skills/        → agentSkillsDir
+#   resources/agent/creative-skill-templates/ → 首次启动及升级时同步到用户目录
+extraResources:
+  - from: ../web/dist
+    to: web
+  - from: ../server/node_modules/@dreamerbird/workbench/dist/scene/modeling/kernel.wasm
+    to: server-resources/stage-kernel.wasm
+  - from: ../server/drizzle
+    to: server-resources/drizzle
+  - from: ../../packages/agent-runtime/agent-skills/system
+    to: agent/skills/system
+  - from: ../../packages/agent-runtime/agent-skills/creative
+    to: agent/creative-skill-templates
+
+# 原生模块由 scripts/ensure-electron-native.mjs 按 Electron ABI 自管,不走 electron-rebuild。
+npmRebuild: false
+nodeGypRebuild: false
+
+mac:
+  icon: build/icon.icns
+  extraResources:
+    - from: dist/hold-to-quit.node
+      to: native/hold-to-quit.node
+    - from: build/zh-Hans.lproj/InfoPlist.strings
+      to: zh-Hans.lproj/InfoPlist.strings
+  category: public.app-category.productivity
+  hardenedRuntime: true
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  # 不在此预置 arch:指定 --arm64/--x64 时 electron-builder 仍会按这里的
+  # 双 arch 列表继续构建另一架构,并把本机 SQLite 绑定带进错误 arch 的包。
+  # 架构由命令行(--arm64 / --x64,或默认 host arch)唯一决定。
+  target:
+    - dmg
+    - zip
+
+win:
+  icon: build/icon.ico
+  extraResources:
+    - from: build/icon.ico
+      to: tray-icon.ico
+  target:
+    - target: nsis
+      arch: [x64]
+
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true

@@ -1,0 +1,58 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build output
+dist/
+*.tsbuildinfo
+
+# Test artifacts
+coverage/
+playwright-report/
+test-results/
+
+# Turbo cache
+.turbo/
+
+# Vite
+.vite/
+
+# Editors and OS
+.DS_Store
+*.log
+
+# Local env
+.env
+.env.local
+
+# Server data (local dev / e2e)
+apps/server/data/
+
+# Superpowers SDD scratch
+.superpowers/
+
+# Isolated feature worktrees
+.worktrees/
+
+# Playwright MCP browser scratch
+.playwright-mcp/
+
+# Playwright CLI traces, screenshots, and snapshots
+.playwright-cli/
+
+# Generated prototypes, screenshots, and visual QA artifacts
+output/
+.tmp/
+
+# Claude Code local scratch: one-off debug probes + local permission settings
+.claude/*.mjs
+.claude/settings.local.json
+.claude/worktrees/
+
+# Superpowers skill-generated design docs (kept local)
+docs/superpowers/
+
+# Electron ABI 预编译产物(scripts/ensure-electron-native.mjs 生成)
+apps/desktop/native/
+apps/desktop/dist/
+apps/desktop/release/

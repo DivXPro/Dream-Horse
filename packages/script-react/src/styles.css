@@ -1,0 +1,2035 @@
+@import 'prosemirror-virtual-cursor/style/virtual-cursor.css';
+
+/* Format-specific presentation. These classes change layout only; they never
+   invent script values or mutate the shared semantic DOM. */
+
+.dl-script-editor {
+  display: flex;
+  gap: 1rem;
+}
+
+.dl-editor-pane {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The paper: the sheet the script text sits on. Unstyled by default —
+   consumers inject background (color/image/pattern) and padding via the
+   `paper` entry of registerScriptComponents. */
+.dl-paper {
+  /* Room for the block drag handle: the grip sits in this left padding (the
+     gutter), INSIDE the pane, so hovering the gutter reveals it. The gutter
+     var is referenced by .dl-page-gap's negative margins so seams span the
+     full sheet width. */
+  padding-left: var(--dl-paper-gutter, 30px);
+}
+
+.dl-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.dl-set-form {
+  display: inline-flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+/* HookSidebar: caller-owned rows with a springing active rail and a dimmer
+   hover/focus rail. The rail lives in the left padding, outside the text. */
+.dl-hook-sidebar {
+  position: relative;
+}
+
+.dl-hook-rail {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+}
+
+.dl-hook-rail-line {
+  position: absolute;
+  left: 2px;
+  width: 1px;
+}
+
+.dl-hook-rail-corner {
+  position: absolute;
+  left: 2px;
+}
+
+.dl-hook-rail-hover {
+  color: var(--muted-foreground, #737873);
+  color: color-mix(in oklab, var(--foreground, #171a19) 30%, transparent);
+}
+
+.dl-outline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  min-width: 12rem;
+}
+
+.dl-outline li + li {
+  margin-top: 0.25rem;
+}
+
+/* 大纲行:整行仍是主点击区,行尾不再挂额外操作。 */
+.dl-outline-row {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.dl-outline-row > .dl-outline-main {
+  display: block;
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+
+/* 大纲行:左侧留出 HookSidebar 导轨位,文字保持常规字重。
+   选中态由拐角导轨表达,不再使用整行底色。 */
+.dl-outline button {
+  display: block;
+  width: 100%;
+  padding: 0.375rem 0.5rem 0.375rem 1.25rem;
+  border-radius: 6px;
+  text-align: left;
+  font-size: 0.875rem;
+  font-weight: 400;
+  color: var(--muted-foreground, #737873);
+  transition: color 150ms ease-in-out;
+}
+
+.dl-outline button:not(.dl-outline-current):hover {
+  color: var(--foreground, #171a19);
+}
+
+.dl-outline button.dl-outline-current {
+  color: var(--foreground, #171a19);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dl-outline button {
+    transition: none;
+  }
+}
+
+/* 大纲行的元信息(日夜、场内外):用透明度做出比行色更浅一层的效果,
+   当前/非当前两态与明暗主题下都成立。 */
+.dl-outline .dl-outline-meta {
+  opacity: 0.6;
+}
+
+.dl-outline-choice-count {
+  display: block;
+  margin-top: 0.125rem;
+  font-size: 0.6875rem;
+  color: var(--muted-foreground, #646c67);
+}
+
+.dl-editor-pane .ProseMirror > .dl-branch-indented {
+  margin-inline-start: min(var(--dl-branch-indent), 33%);
+}
+
+.dl-editor-pane [data-block-type].dl-interaction-row {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 0.6em;
+  align-items: baseline;
+  margin-block: 0.08em;
+}
+
+.dl-editor-pane [data-block-type='choice-group'].dl-interaction-row {
+  margin-block-start: 0.45em;
+}
+
+.dl-editor-pane [data-block-type='choice-join'].dl-interaction-row {
+  margin-block-end: 0.45em;
+}
+
+.dl-interaction-marker,
+.dl-interaction-muted {
+  color: var(--dl-muted-color, #6b7370);
+}
+
+.dl-interaction-marker {
+  user-select: none;
+  white-space: nowrap;
+}
+
+.dl-interaction-warning {
+  color: var(--destructive, #9d3d2a);
+}
+
+.dl-interaction-rule-summary,
+.dl-interaction-note {
+  grid-column: 2;
+  font-size: 0.85em;
+  overflow-wrap: anywhere;
+}
+
+.dl-interaction-label {
+  position: relative;
+  min-height: 1lh;
+  overflow-wrap: anywhere;
+}
+
+.dl-interaction-label[data-placeholder]::before {
+  position: absolute;
+  inset-inline-start: 0;
+  content: attr(data-placeholder);
+  color: var(--dl-placeholder-color, #7c827e);
+  pointer-events: none;
+}
+
+.dl-interaction-label [data-node-view-content-react] {
+  display: block;
+  min-height: 1em;
+}
+
+.dl-interaction-link {
+  justify-self: start;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.dl-interaction-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.17em;
+}
+
+.dl-interaction-positioner {
+  z-index: 45;
+}
+
+.dl-interaction-popup {
+  min-width: 11rem;
+  max-width: min(24rem, calc(100vw - 2rem));
+  border: 1px solid var(--border, #dddfdb);
+  border-radius: 0.5rem;
+  padding: 0.25rem;
+  background: var(--popover, #fcfcfa);
+  color: var(--popover-foreground, #171a19);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 10%);
+  font: 0.8125rem/1.5 var(--font-sans, system-ui, sans-serif);
+}
+
+.dl-interaction-menu-item {
+  border-radius: 0.3125rem;
+  padding: 0.3125rem 0.5rem;
+  outline: none;
+  cursor: pointer;
+}
+
+.dl-interaction-menu-item[data-highlighted],
+.dl-interaction-menu-item[aria-selected='true'],
+.dl-interaction-menu-item:hover,
+.dl-interaction-menu-item:focus-visible {
+  background: var(--accent, #e9eee9);
+}
+
+.dl-interaction-menu-item[data-destructive]:is([data-highlighted], :hover, :focus-visible) {
+  color: var(--destructive, #9d3d2a);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.dl-interaction-command {
+  display: flex;
+  width: 100%;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1.5rem;
+}
+
+.dl-interaction-command kbd {
+  color: var(--muted-foreground, #646c67);
+  font-family: inherit;
+  font-size: 0.75rem;
+}
+
+.dl-interaction-picker,
+.dl-interaction-rules {
+  width: min(19rem, calc(100vw - 2rem));
+  padding: 0.5rem;
+}
+
+.dl-interaction-rules form,
+.dl-interaction-field {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.dl-interaction-rules form {
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.dl-interaction-input {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--border, #dddfdb);
+  border-radius: 0.3125rem;
+  padding: 0.25rem 0.375rem;
+  background: var(--popover, #fcfcfa);
+  color: var(--popover-foreground, #171a19);
+  caret-color: auto;
+}
+
+.dl-interaction-results {
+  max-height: min(15rem, var(--available-height, 15rem));
+  margin-top: 0.25rem;
+  overflow: auto;
+}
+
+.dl-interaction-form-actions {
+  display: flex;
+  justify-content: end;
+  gap: 0.25rem;
+}
+
+.dl-interaction-check {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+/* 场景锚点(大纲/抽屉定位):目标块钉到滚动容器上沿时留一点呼吸位。 */
+.dl-script-editor [data-block-type] {
+  scroll-margin-top: 12px;
+}
+
+/* 定位后的目标场标题闪烁一次(装饰性,class 由 locate-scene.ts 定时移除)。 */
+@keyframes dlLocateFlash {
+  0% {
+    background-color: rgba(59, 130, 246, 0.25);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+.dl-locate-flash {
+  animation: dlLocateFlash 1.2s ease-out;
+}
+
+.dl-editor-pane .ProseMirror {
+  /* Text style is injectable: the ScriptEditor `editorStyle` prop (or any
+     ancestor) sets these CSS variables; the fallbacks keep the default look.
+     默认宋体优先(CJK 与西文同用宋体,不用黑体);好莱坞格式经
+     --dl-font-family 覆盖为 Courier 等宽栈(见本文件下方规则)。 */
+  font-family: var(
+    --dl-font-family,
+    'Songti SC', 'Songti TC', 'Noto Serif SC', SimSun, 'Courier New', Courier, serif
+  );
+  font-size: var(--dl-font-size, 16px);
+  line-height: var(--dl-line-height, 1.8);
+  color: var(--dl-text-color, #171a19);
+  caret-color: transparent;
+}
+
+/* 聚焦编辑区时不显示浏览器默认的 focus-visible 轮廓环。 */
+.dl-editor-pane .ProseMirror:focus,
+.dl-editor-pane .ProseMirror:focus-visible {
+  outline: none;
+}
+
+/* 块间 margin 不折叠:每个顶层块由 display:flow-root 的 wrapper(BFC)隔离,
+   相邻块间距 = 上前块 margin-bottom + 后块 margin-top(累加语义)。
+   普通块(action/dialogue/parenthetical/subtitle/note)的 wrapper 由
+   script-nodes 的 node view 产出(.dl-block-flow);React node view
+   (场标题/角色名/转场)的外层 .react-renderer 由 tiptap 渲染。只限定
+   ProseMirror 亲儿子,避免波及行内 mention 的 node view wrapper。 */
+.dl-block-flow,
+.dl-editor-pane .ProseMirror > .react-renderer {
+  display: flow-root;
+}
+
+.dl-editor-pane .ProseMirror > .dl-branch-hidden {
+  display: none;
+}
+
+/* Normalize tag-dependent browser margins; format rules add their own rhythm.
+   块 margin 只在与 wrapper 的 BFC 内生效,永不与兄弟块折叠。 */
+.dl-editor-pane [data-block-type] {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+/* An empty parenthetical renders as （）on ONE line: the lone <br> that
+   ProseMirror puts in an empty textblock would otherwise push the closing
+   bracket pseudo-element onto a second line. */
+[data-block-type='parenthetical'] > br:only-child {
+  display: none;
+}
+
+/* Hollywood。累加语义:普通块各贡献 1px,相邻两块间距 2px;场标题的
+   22pt/0.67em 是折叠语义下的实测量(laper.ai),按累加口径减去相邻块
+   的 1px 后视觉间距不变。 */
+.dl-format-hollywood [data-block-type] {
+  margin: 1px 0;
+}
+.dl-format-hollywood [data-block-type='scene-heading'] {
+  margin: calc(22pt - 1px) 0 calc(0.67em - 1px);
+  font-weight: 500;
+}
+/* The speech group is narrowed into centered columns (laper.ai measurements
+   on a ~470px content column: character cue ≈174px left / 164px right,
+   parenthetical and dialogue ≈90px on both sides). */
+.dl-format-hollywood [data-block-type='character-cue'] {
+  padding-left: 174px;
+  padding-right: 164px;
+  font-weight: 500;
+  text-align: center;
+}
+.dl-format-hollywood [data-block-type='parenthetical'],
+.dl-format-hollywood [data-block-type='dialogue'] {
+  padding-left: 90px;
+  padding-right: 90px;
+  text-align: center;
+}
+/* Parenthetical brackets are decorative pseudo-elements (the document stores
+   the bare text): half-width in hollywood, full-width in asian. They sit
+   inline at the text edges, so wrapping keeps them hugging the content. */
+.dl-format-hollywood [data-block-type='parenthetical']::before {
+  content: '(';
+}
+.dl-format-hollywood [data-block-type='parenthetical']::after {
+  content: ')';
+}
+.dl-format-hollywood [data-block-type='transition'] {
+  font-weight: 500;
+  text-align: right;
+}
+/* Parenthetical (括注) typography is shared by both formats (laper.ai
+   measurements): italic at 50% alpha. The Asian format previously missed
+   the fade, breaking parity with Hollywood. */
+[data-block-type='parenthetical'] {
+  font-style: italic;
+  opacity: 0.5;
+}
+/* Subtitle and note typography measured on laper.ai: subtitles are bold and
+   centered in both formats; notes render in a 60%-alpha body color. */
+[data-block-type='subtitle'] {
+  font-weight: 700;
+  text-align: center;
+}
+[data-block-type='note'] {
+  color: rgb(23 26 25 / 0.6);
+}
+
+/* Asian */
+.dl-format-asian {
+  /* Shared by the action/dialogue text indent and their empty-block
+     placeholder, which renders on the (unpadded) flow-root wrapper. */
+  --dl-asian-prose-indent: 2em;
+}
+.dl-format-asian [data-block-type='scene-heading'] {
+  margin: 1.5em 0 0.67em;
+  font-weight: 700;
+}
+/* 场次的 1.5em 上间距只为隔开上一场:全文第一个块就是场次标题时,上方
+   没有需要区隔的内容,间距与其他块保持一致(0)。场次标题经 React node
+   view 渲染,外层有 .react-renderer 包装,自身永远是包装里的第一个孩子,
+   所以要选“编辑区根的第一个孩子(或其内的)场次块”。
+
+   ProseMirror 的虚拟光标是一个插在文档位置 0 的零尺寸 widget(空选区时
+   存在,范围选区时消失)。它会成为 .ProseMirror 的 first-child,让场标题
+   不再是第一个孩子;于是空选区和选中文本之间,首场标题的 margin-top 会
+   在 1.5em 和 0 之间跳变,整篇剧本看起来向下/向上移动。匹配“首个真实
+   内容块”时要把这些前置 widget 一并跨过。widget 自身的 class 会被虚拟
+   光标插件改写(ProseMirror-widget / prosemirror-virtual-cursor),所以按
+   “不是内容 wrapper”来识别,而不绑定某个瞬时 class。 */
+.dl-editor-pane .ProseMirror > :first-child[data-block-type='scene-heading'],
+.dl-editor-pane .ProseMirror > :first-child > [data-block-type='scene-heading'] {
+  margin-top: 0;
+}
+.dl-editor-pane .ProseMirror > :first-child:not(.react-renderer):not(.dl-block-flow):not([data-block-type]) + div[data-block-type='scene-heading'],
+.dl-editor-pane .ProseMirror > :first-child:not(.react-renderer):not(.dl-block-flow):not([data-block-type]) + .react-renderer > [data-block-type='scene-heading'] {
+  margin-top: 0;
+}
+.dl-format-asian [data-block-type='action'],
+.dl-format-asian [data-block-type='dialogue'] {
+  position: relative;
+  padding-left: var(--dl-asian-prose-indent);
+}
+/* Asian line-start markers (measured on laper.ai; hollywood has none): action
+   blocks carry a hollow triangle, dialogue blocks an elbow line, both in the
+   2em indent gutter. Purely decorative — they generate no script text. */
+.dl-format-asian [data-block-type='action']::before {
+  content: '';
+  position: absolute;
+  left: 12px;
+  /* Center the 14px-tall marker box on the first line's mid-height (line
+     box is 1.8em); the triangle path pads the box symmetrically, so
+     centering the box centers the glyph on the text line. */
+  top: calc(0.9em - 7px);
+  width: 12px;
+  height: 14px;
+  background: url("data:image/svg+xml,%3Csvg%20width='12'%20height='14'%20viewBox='0%200%2012%2014'%20fill='none'%20xmlns='http://www.w3.org/2000/svg'%3E%3Cpath%20d='M6%202.67%20L11%2011.33%20L1%2011.33%20Z'%20stroke='%236b7370'%20stroke-opacity='0.48'%20stroke-width='1.5'%20stroke-linecap='round'%20stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat;
+  pointer-events: none;
+}
+.dl-format-asian [data-block-type='dialogue']::before {
+  content: '';
+  position: absolute;
+  left: 15.5px;
+  top: calc(50% - 6px);
+  transform: translateY(-50%);
+  width: 10px;
+  height: 12px;
+  background: url("data:image/svg+xml,%3Csvg%20width='10'%20height='12'%20viewBox='0%200%2010%2012'%20fill='none'%20xmlns='http://www.w3.org/2000/svg'%3E%3Cpath%20d='M%200.75%200%20L%200.75%208.75%20Q%200.75%2011.25%203.25%2011.25%20L%2010%2011.25'%20stroke='%236b7370'%20stroke-opacity='0.48'%20stroke-width='1.5'%20stroke-linecap='round'%20stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat;
+  pointer-events: none;
+}
+.dl-format-asian [data-block-type='character-cue'] {
+  font-weight: 700;
+  text-align: left;
+}
+.dl-format-asian [data-block-type='parenthetical'] {
+  text-align: left;
+}
+.dl-format-asian [data-block-type='parenthetical']::before {
+  content: '（';
+}
+.dl-format-asian [data-block-type='parenthetical']::after {
+  content: '）';
+}
+
+/* The React content container inside a character cue is block-level by
+   default, which would push the asian colon onto its own line. Keep it inline
+   so the character name and the trailing "：" sit on the same line. */
+.dl-character-cue-content [data-node-view-content-react] {
+  display: inline;
+}
+/* The cue text stays in the layout but is always transparent (the formatted
+   overlay replaces the display). The focused block's visible-end caret below
+   replaces the raw caret, which is suppressed to avoid duplicate blinkers. */
+.dl-character-cue-content {
+  caret-color: transparent;
+}
+
+/* Character cue, mirroring the scene heading: the raw content stays in the
+   layout; the formatted overlay (segment + asian colon + tail) covers it. */
+.dl-character-cue .dl-cue-area {
+  position: relative;
+  display: block;
+}
+
+.dl-character-cue .dl-cue-formatted {
+  display: inline-block;
+  /* Visible, not hidden: the hollywood CONT'D marker hangs outside the
+     narrow cue column (absolutely positioned off the name segment) and must
+     not be clipped. */
+  overflow: visible;
+  white-space: pre-wrap;
+  /* Empty areas of the overlay place the caret (see CharacterCueView). */
+  cursor: text;
+}
+/* CONT'D / （续） marker after a continued cue's name: quieter than the name
+   itself, never editable and never clickable. In asian (full-width cue) it
+   sits inline between the name and the colon. */
+.dl-cue-contd {
+  color: var(--dl-muted-color, #6b7370);
+  font-size: 0.8em;
+  font-weight: 400;
+  margin-left: 4px;
+  user-select: none;
+  pointer-events: none;
+}
+/* Hollywood cue columns are narrow (~64px in the playground): an inline
+   marker would wrap under the centered name and be clipped. Hang it off the
+   segment's right edge instead, out of flow, so the name stays centered over
+   the raw caret text. */
+.dl-character-cue .dl-heading-segment {
+  position: relative;
+}
+.dl-format-hollywood .dl-cue-contd {
+  position: absolute;
+  left: calc(100% + 4px);
+  top: 50%;
+  transform: translateY(-50%);
+  margin-left: 0;
+  white-space: nowrap;
+}
+.dl-format-asian [data-block-type='transition'] {
+  text-align: right;
+}
+
+/* Transition node view, mirroring the character cue: the raw content stays in
+   the layout (caret home); the formatted overlay (kind label or picker)
+   covers it. */
+.dl-transition .dl-transition-area {
+  position: relative;
+  display: block;
+  /* The empty part of the right-aligned line places the caret at the
+     transition end; the text cursor makes that hit area discoverable.
+     The label button overrides this with `cursor: pointer`. */
+  cursor: text;
+}
+.dl-transition .dl-transition-formatted {
+  position: relative;
+  display: inline-block;
+  overflow: visible;
+  white-space: pre-wrap;
+  cursor: text;
+}
+/* Right-aligned transitions end at the content column's right edge; this
+   invisible strip extends the caret target into the page margin after the
+   visible label without moving the label (see TransitionView). Kept narrower
+   than the scene-heading tail so it stays inside the page gutter instead of
+   covering a scrollbar. */
+.dl-transition-tail {
+  position: absolute;
+  left: 100%;
+  top: 0;
+  width: 1.5rem;
+  height: 100%;
+  cursor: text;
+  user-select: none;
+}
+.dl-transition .dl-transition-content {
+  caret-color: transparent;
+}
+.dl-transition .dl-transition-content [data-node-view-content-react] {
+  display: inline;
+}
+.dl-transition .dl-heading-segment,
+.dl-transition .dl-option-select-trigger {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.dl-transition .dl-heading-segment:hover,
+.dl-transition .dl-option-select-trigger:hover {
+  background: rgba(107, 115, 112, 0.12);
+  border-radius: 2px;
+}
+.dl-transition .dl-heading-segment-placeholder,
+.dl-transition .dl-heading-segment-placeholder:hover {
+  background: rgba(107, 115, 112, 0.12);
+  border-radius: 2px;
+  color: var(--dl-placeholder-color, #9aa29e);
+  padding: 0 2px;
+}
+.dl-transition .dl-option-select-trigger[data-popup-open] {
+  background: rgba(107, 115, 112, 0.12);
+  border-radius: 2px;
+}
+
+/* Scene number NodeView. The number span is code-written DOM, not CSS
+   `content`, so it updates live as the format config changes. */
+
+.dl-scene-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.dl-scene-heading .dl-scene-no {
+  /* 普通行内文本(见 SceneHeadingView 的注释),vertical-align: baseline
+     与字段段天然共基线;右距用固定像素,不受 13px 字号影响。 */
+  vertical-align: baseline;
+  margin-right: 8px;
+  user-select: none;
+  color: var(--dl-muted-color, #6b7370);
+  font-size: 13px;
+}
+/* 可点击场号(场号菜单触发器):行内 span 换底为 Base UI Menu.Trigger,
+   保持行内排版的同时给出可点暗示。 */
+.dl-scene-heading .dl-scene-no[role='button'] {
+  cursor: pointer;
+  border-radius: 3px;
+}
+.dl-scene-heading .dl-scene-no[role='button']:hover {
+  color: var(--dl-primary-color, #2f6f5e);
+  text-decoration: underline dotted;
+}
+
+.dl-scene-heading .dl-scene-heading-area {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  /* Everything after the rendered segments is a caret hit zone (see the node
+     view); the text cursor makes that clickable line end discoverable.
+     Segments override this with `cursor: pointer`. */
+  cursor: text;
+}
+
+.dl-structured-content {
+  position: relative;
+  display: inline-block;
+}
+
+.dl-structured-content [data-node-view-content-react] {
+  display: inline;
+}
+
+/* The visible formatted layer determines the inner wrapper's size. The raw
+   content overlays it so its end selection shares the visible text's right
+   edge, independent of the raw text's length. */
+.dl-structured-content > .dl-scene-heading-content,
+.dl-structured-content > .dl-character-cue-content,
+.dl-structured-content > .dl-transition-content {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  text-align: right;
+  pointer-events: none;
+  caret-color: transparent;
+}
+
+.dl-scene-heading .dl-scene-heading-formatted {
+  display: inline-block;
+  overflow: hidden;
+  white-space: pre-wrap;
+}
+
+/* While the structured editor replaces the overlay, the raw content would
+   otherwise render as a duplicate line beneath it. The inline `color` stays
+   unset so the focus/editing DOM contract keeps holding. */
+.dl-scene-heading .dl-scene-heading-editor ~ .dl-scene-heading-content {
+  color: transparent;
+}
+
+/* Structured-block segments (scene heading fields, character cue name): each
+   field is an independently editable inline segment; clicking one swaps only
+   that segment for its editor control, the others stay as read-only text. */
+.dl-scene-heading .dl-heading-segment,
+.dl-scene-heading .dl-option-select-trigger,
+.dl-character-cue .dl-heading-segment,
+.dl-character-cue .dl-option-select-trigger {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.dl-scene-heading .dl-heading-segment:hover,
+.dl-scene-heading .dl-option-select-trigger:hover,
+.dl-character-cue .dl-heading-segment:hover,
+.dl-character-cue .dl-option-select-trigger:hover {
+  background: rgba(107, 115, 112, 0.12);
+  border-radius: 2px;
+}
+/* Empty prose blocks (action/dialogue/subtitle/note) show a gray hint via a
+   node decoration's data-placeholder; the document itself stays empty. */
+.dl-block-empty {
+  min-height: 1em;
+}
+.dl-block-empty::before {
+  content: attr(data-placeholder);
+  color: var(
+    --dl-placeholder-color,
+    color-mix(in srgb, var(--dl-text-color, #171a19) 30%, var(--dl-paper-bg, #fafaf8))
+  );
+  float: left;
+  height: 0;
+  pointer-events: none;
+}
+.dl-block-empty::after {
+  color: var(
+    --dl-placeholder-color,
+    color-mix(in srgb, var(--dl-text-color, #171a19) 30%, var(--dl-paper-bg, #fafaf8))
+  );
+  float: left;
+  height: 0;
+}
+.ProseMirror:not(:focus) .dl-block-empty::before {
+  visibility: hidden;
+}
+.ProseMirror:not(:focus) .dl-block-empty::after {
+  visibility: hidden;
+}
+.ProseMirror:focus .dl-block-empty::before {
+  visibility: visible;
+}
+.ProseMirror:focus .dl-block-empty::after {
+  visibility: visible;
+}
+/* The empty parenthetical hint draws both brackets on the flow-root wrapper.
+   Hide the paragraph's duplicate pair while the hint is visible. */
+.dl-block-empty[data-empty-block-type='parenthetical']::before {
+  font-style: italic;
+}
+.dl-format-hollywood .dl-block-empty[data-empty-block-type='parenthetical']::before {
+  content: '(' attr(data-placeholder) ')';
+  width: 100%;
+  text-align: center;
+}
+.dl-format-asian .dl-block-empty[data-empty-block-type='parenthetical']::before {
+  content: '（' attr(data-placeholder) '）';
+}
+.ProseMirror:focus .dl-block-empty[data-empty-block-type='parenthetical'] > [data-block-type='parenthetical']::before,
+.ProseMirror:focus .dl-block-empty[data-empty-block-type='parenthetical'] > [data-block-type='parenthetical']::after {
+  visibility: hidden;
+}
+/* The placeholder lives on the flow-root wrapper, outside the action and
+   dialogue blocks' 2em text indent. Match that indent so the hint starts
+   where the real text would and clears the line-start triangle/elbow. */
+.dl-format-asian .dl-block-empty[data-empty-block-type='action']::before,
+.dl-format-asian .dl-block-empty[data-empty-block-type='dialogue']::before {
+  margin-left: var(--dl-asian-prose-indent);
+}
+/* Placeholder segments: fields with no value yet keep the focused-style
+   background always on, so a blank block reads as editable slots. */
+.dl-scene-heading .dl-heading-segment-placeholder,
+.dl-scene-heading .dl-heading-segment-placeholder:hover,
+.dl-character-cue .dl-heading-segment-placeholder,
+.dl-character-cue .dl-heading-segment-placeholder:hover {
+  background: rgba(107, 115, 112, 0.12);
+  border-radius: 2px;
+  color: var(--dl-placeholder-color, #9aa29e);
+  padding: 0 2px;
+}
+/* While a field's option popup is open, its trigger keeps the background. */
+.dl-scene-heading .dl-option-select-trigger[data-popup-open],
+.dl-character-cue .dl-option-select-trigger[data-popup-open] {
+  background: rgba(107, 115, 112, 0.12);
+  border-radius: 2px;
+}
+.dl-scene-heading .dl-heading-sep {
+  /* Separators stay selectable so a drag-selection across a heading copies the
+     text the way it reads ("INT. 仓库 - 夜"); only true presentation artifacts
+     (scene number, CONT'D marker) opt out of selection. */
+}
+/* Overlay text is mouse-selectable: the formatted layer is what the user
+   reads, so a drag starting on it must produce a real DOM selection whose
+   copied text matches the visible layout. Buttons and the option-select
+   triggers need the explicit opt-in — form controls default to
+   non-selectable. Segment clicks still open the field editors (caret
+   placement and click handlers skip non-collapsed selections). */
+.dl-scene-heading-formatted,
+.dl-cue-formatted,
+.dl-scene-heading-formatted .dl-heading-segment,
+.dl-cue-formatted .dl-heading-segment,
+.dl-scene-heading-formatted .dl-option-select-trigger,
+.dl-cue-formatted .dl-option-select-trigger {
+  user-select: text;
+}
+/* …but the artifacts inside them stay excluded. */
+.dl-cue-formatted .dl-cue-contd {
+  user-select: none;
+}
+/* Tail hit zone for placing a caret at the end of the raw block text. */
+.dl-heading-tail {
+  display: inline-block;
+  min-width: 3rem;
+  height: 1em;
+  cursor: text;
+  vertical-align: top;
+}
+
+@keyframes dlEditorCaretBlink {
+  0%, 49.99% {
+    opacity: 1;
+  }
+  50%, 100% {
+    opacity: 0;
+  }
+}
+
+.dl-editor-pane .ProseMirror {
+  --prosemirror-virtual-cursor-color: var(--dl-text-color, #171a19);
+}
+
+.ProseMirror .prosemirror-virtual-cursor {
+  border-left-width: 1px;
+}
+
+.ProseMirror-focused .prosemirror-virtual-cursor-animation {
+  animation: dlEditorCaretBlink 1s step-end infinite;
+  animation-delay: 0s;
+}
+
+.ProseMirror.dl-picker-open .prosemirror-virtual-cursor,
+.ProseMirror:not(:focus) .prosemirror-virtual-cursor {
+  visibility: hidden;
+}
+
+/* Structured blocks (scene heading, character cue, kind-ed transition) draw
+   their own caret inline at the end of the formatted layer. Their raw text is
+   only an invisible editing anchor and can wrap differently from the rendered
+   segments (a heading stores "内景" while the overlay shows "内"), so the
+   package cursor's raw selection geometry can land on a lower wrapped line.
+   The inline caret below sits at the visible end of the last rendered line;
+   the block's node decoration marks when it owns the caret. */
+.ProseMirror.dl-structured-caret-active .prosemirror-virtual-cursor {
+  visibility: hidden;
+}
+
+.dl-structured-caret {
+  display: inline;
+  margin-left: -1px;
+  border-left: 1px solid var(--prosemirror-virtual-cursor-color, var(--dl-text-color, #171a19));
+  pointer-events: none;
+  user-select: none;
+  visibility: hidden;
+}
+
+.dl-structured-block-caret .dl-structured-caret {
+  visibility: visible;
+  /* Only the caret that is actually shown animates: every structured block
+     renders a caret element, and hundreds of invisible infinite animations
+     keep the style engine busy. */
+  animation: dlEditorCaretBlink 1s step-end infinite;
+}
+
+.ProseMirror.dl-picker-open .dl-structured-caret,
+.ProseMirror:not(:focus) .dl-structured-caret {
+  visibility: hidden;
+}
+
+/* A drag selection over the formatted text (see structured-selection.ts) must
+   not draw the block caret on top of the highlighted text. */
+[data-text-selection] .dl-structured-caret {
+  display: none;
+}
+
+/* A cross-block selection cannot include the contenteditable=false formatted
+   runs in the DOM Selection; mark them so the whole visible selection reads as
+   highlighted. The custom copy handler supplies the matching text. */
+[data-text-selected] {
+  background: Highlight;
+  color: HighlightText;
+  border-radius: 2px;
+}
+
+/* A selection stays legible while the user types into the selection bar or the
+   agent composer: the browser's inactive DOM selection drops its background,
+   so the extension decorates the same range with this quieter fill. The inset
+   border keeps the range visible on low-contrast paper themes without making
+   it look like an active editing selection. */
+.dl-selection-persisted {
+  background: color-mix(in srgb, Highlight 38%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, Highlight 18%, transparent);
+  border-radius: 2px;
+}
+
+/* Inactive native selections and the structured-block DOM range use the same
+   faded treatment; active selections keep the browser's regular Highlight. */
+.ProseMirror:not(:focus) ::selection {
+  background: color-mix(in srgb, Highlight 38%, transparent);
+}
+
+.ProseMirror:not(:focus) [data-text-selected] {
+  background: color-mix(in srgb, Highlight 38%, transparent);
+  color: inherit;
+}
+
+::highlight(dl-text-selection) {
+  background-color: color-mix(in srgb, Highlight 38%, transparent);
+}
+
+/* Option popups (Base UI Select/Combobox): a floating panel below the edited
+   segment; trigger/input keep the segment's plain-text look. Theme tokens keep
+   the portaled popup consistent with the host in light and dark modes. */
+.dl-option-positioner {
+  z-index: 20;
+}
+.dl-option-popup {
+  min-width: max(var(--anchor-width, 0px), 8rem);
+  max-height: min(18rem, var(--available-height, 18rem));
+  overflow-y: auto;
+  background: var(--popover, #fff);
+  border: 1px solid var(--border, #d8dcd9);
+  border-radius: var(--radius-lg, 6px);
+  box-shadow: var(--shadow-md, 0 4px 16px rgba(0, 0, 0, 0.12));
+  padding: var(--spacing, 0.25rem);
+  font-size: 0.875rem;
+  font-weight: normal;
+  text-transform: none;
+  letter-spacing: normal;
+  color: var(--popover-foreground, #2a2f2c);
+  outline: none;
+}
+.dl-option-list {
+  outline: none;
+}
+.dl-option-item {
+  padding: calc(var(--spacing, 0.25rem) * 1.5) calc(var(--spacing, 0.25rem) * 2);
+  border-radius: var(--radius-md, 4px);
+  cursor: default;
+  user-select: none;
+  white-space: nowrap;
+  outline: none;
+}
+.dl-option-item[data-highlighted],
+.dl-option-item:focus {
+  background: var(--accent, rgba(107, 115, 112, 0.14));
+  color: var(--accent-foreground, inherit);
+}
+.dl-option-item[data-selected] {
+  font-weight: 600;
+}
+/* Second-line explanation inside an option (transition kinds): gray, one
+   size smaller, on its own line. */
+.dl-option-item-desc {
+  display: block;
+  font-size: 0.8em;
+  font-weight: 400;
+  color: var(--muted-foreground, var(--dl-muted-color, #6b7370));
+}
+.dl-option-empty {
+  padding: calc(var(--spacing, 0.25rem) * 1.5) calc(var(--spacing, 0.25rem) * 2);
+  color: var(--muted-foreground, var(--dl-muted-color, #6b7370));
+}
+/* The entity picker's search input lives inside the popup, never inline in
+   the rendered content. */
+.dl-option-search {
+  position: relative;
+  padding: calc(var(--spacing, 0.25rem) * 0.5);
+  border-bottom: 1px solid var(--border, #e4e8e5);
+  margin-bottom: calc(var(--spacing, 0.25rem) * 0.5);
+}
+.dl-option-search-icon {
+  position: absolute;
+  top: 50%;
+  inset-inline-start: calc(var(--spacing, 0.25rem) * 2);
+  width: 0.875rem;
+  height: 0.875rem;
+  color: var(--muted-foreground, var(--dl-placeholder-color, #9aa29e));
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.dl-entity-combobox-input {
+  font: inherit;
+  font-size: 0.875rem;
+  border: none;
+  background: none;
+  padding-block: calc(var(--spacing, 0.25rem) * 1.5);
+  padding-inline: calc(var(--spacing, 0.25rem) * 7) calc(var(--spacing, 0.25rem) * 2);
+  color: inherit;
+  outline: none;
+  width: 100%;
+  box-sizing: border-box;
+  min-width: 10rem;
+}
+.dl-entity-combobox-input::placeholder {
+  color: var(--muted-foreground, var(--dl-placeholder-color, #9aa29e));
+}
+
+/* Block drag handle (laper-style): a six-dot grip in the left gutter of the
+   hovered block; the dragged block dims in place while a 2px insertion line
+   marks the drop target. All handle DOM lives outside the ProseMirror
+   content. */
+.dl-block-drag-handle,
+.dl-block-type-handle {
+  position: absolute;
+  z-index: 30;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: none;
+  padding: 0;
+  cursor: grab;
+  color: #3d8b68;
+  opacity: 0;
+  /* Hidden handles must not be hit-testable: a transparent but clickable
+     grip would show a grab cursor over empty space and swallow drags. */
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+.dl-block-drag-handle[data-visible],
+.dl-block-type-handle[data-visible] {
+  opacity: 0.4;
+  pointer-events: auto;
+}
+.dl-block-drag-handle[data-visible]:hover,
+.dl-block-type-handle[data-visible]:hover {
+  opacity: 0.9;
+}
+.dl-block-drag-handle[data-menu-open] {
+  opacity: 1;
+  border-radius: 6px;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+.dl-block-menu-active {
+  background: color-mix(in srgb, currentColor 11%, transparent);
+  border-radius: 6px;
+}
+.dl-block-type-handle {
+  cursor: pointer;
+  color: var(--muted-foreground, #6b7370);
+}
+.dl-block-drag-handle[data-visible]:hover,
+.dl-block-type-handle[data-visible]:hover {
+  /* The tooltips are children of the buttons, so the button's hover opacity
+     cannot leave the bubbles translucent. */
+  opacity: 1;
+}
+.dl-block-drag-icon,
+.dl-block-type-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+/* Hover labels for the gutter chrome sit above their respective controls. */
+.dl-block-type-tooltip,
+.dl-block-drag-tooltip {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  z-index: 1;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--foreground, #171a19);
+  color: var(--background, #fafaf8);
+  font-family: var(--font-sans, system-ui, sans-serif);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.3;
+  letter-spacing: normal;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.18);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 150ms ease,
+    transform 150ms ease,
+    visibility 0s linear 150ms;
+}
+.dl-block-type-tooltip {
+  transform: translate(-50%, 2px) scale(0.98);
+  transform-origin: center bottom;
+}
+.dl-block-drag-tooltip {
+  transform: translate(-50%, 2px) scale(0.98);
+  transform-origin: center bottom;
+}
+.dl-block-type-tooltip::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  border: 5px solid transparent;
+  border-top-color: var(--foreground, #171a19);
+}
+.dl-block-drag-tooltip::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  border: 5px solid transparent;
+  border-top-color: var(--foreground, #171a19);
+}
+.dl-block-type-handle[data-visible]:hover .dl-block-type-tooltip,
+.dl-block-type-handle[data-visible]:focus-visible .dl-block-type-tooltip,
+.dl-block-drag-handle[data-visible]:not([data-menu-open]):hover .dl-block-drag-tooltip {
+  transform: translate(-50%, 0) scale(1);
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 0s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dl-block-type-tooltip,
+  .dl-block-drag-tooltip {
+    transition: none;
+  }
+}
+.dl-block-drag-handle:active {
+  cursor: grabbing;
+}
+.dl-block-drop-line {
+  position: absolute;
+  z-index: 30;
+  height: 2px;
+  border-radius: 1px;
+  background: #3d8b68;
+  pointer-events: none;
+}
+/* The block being dragged is marked in place by a tinted overlay (laper's
+   block-selection look). We must NOT set attributes on the block DOM itself:
+   ProseMirror's mutation observer treats foreign attribute changes on plain
+   (non-node-view) blocks as external edits and re-renders, wiping them. */
+.dl-block-drag-shade {
+  position: absolute;
+  z-index: 25;
+  box-sizing: border-box;
+  /* White veil: the block underneath reads as faded gray text instead of
+     disappearing outright. */
+  background: rgba(255, 255, 255, 0.6);
+  border-radius: 8px;
+  pointer-events: none;
+}
+/* Ghost image: cloned block DOM on a blurred white card (laper preview). It
+   is parked offscreen; the browser snapshots it as the drag image. */
+.dl-block-drag-ghost {
+  position: absolute;
+  top: -10000px;
+  left: -10000px;
+  padding: 8px 14px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.95);
+  -webkit-backdrop-filter: blur(40px);
+  backdrop-filter: blur(40px);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.12);
+  pointer-events: none;
+}
+/* Ghost preview text is faded gray so it reads as a dragged copy, not live
+   content. Cloned blocks do not carry their editing borders into the preview. */
+.dl-block-drag-ghost > * {
+  border: none;
+  outline: none;
+  opacity: 0.55;
+}
+
+/* Character mention: an inline atom rendered as a background-only tag. The
+   document stores only the character id; the name is dictionary-resolved at
+   render time. The tag's main color follows the character's palette pick —
+   the node view sets --dl-mention-color per mention; the green fallback
+   covers unknown/legacy colors and the 未知角色 case. Text is darkened via
+   color-mix so bright presets (amber etc.) stay readable on paper. */
+.dl-character-mention {
+  --dl-mention-color: #3d8b68;
+  border: none;
+  border-radius: 4px;
+  padding: 0 2px;
+  color: color-mix(in srgb, var(--dl-mention-color) 68%, #1c1c1a);
+  background: color-mix(in srgb, var(--dl-mention-color) 9%, transparent);
+  white-space: nowrap;
+  /* 与道具 tag 同一交互语义(hover 出卡片/点击固定):手型光标。 */
+  cursor: pointer;
+}
+
+/* 暗色纸面:文字向白色混,保持可读。 */
+.dark .dl-character-mention {
+  color: color-mix(in srgb, var(--dl-mention-color) 62%, #f2f2ef);
+  background: color-mix(in srgb, var(--dl-mention-color) 16%, transparent);
+}
+
+/* Prop mention: an inline atom rendered as a warm-tinted tag, distinguished
+   from the character tag by color (no per-entity palette). The document
+   stores propId + a name snapshot; the name is dictionary-resolved at render
+   time (see prop-name.ts). 与角色 tag 同口径:纯名字文本,无 @ 前缀、无
+   icon;nowrap 保证不撑高行。 */
+.dl-prop-mention {
+  --dl-prop-mention-color: #b45309;
+  border: none;
+  border-radius: 6px;
+  padding: 0 6px;
+  color: color-mix(in srgb, var(--dl-prop-mention-color) 78%, #1c1c1a);
+  background: color-mix(in srgb, var(--dl-prop-mention-color) 10%, transparent);
+  white-space: nowrap;
+  line-height: inherit;
+  vertical-align: baseline;
+  cursor: pointer;
+}
+
+/* 暗色纸面:文字向白色混,保持可读。 */
+.dark .dl-prop-mention {
+  color: color-mix(in srgb, var(--dl-prop-mention-color) 72%, #f2f2ef);
+  background: color-mix(in srgb, var(--dl-prop-mention-color) 18%, transparent);
+}
+
+/* NodeSelection 选中态:焦点环,读作一个整体。 */
+.dl-prop-mention.ProseMirror-selectednode {
+  outline: 2px solid color-mix(in srgb, var(--dl-prop-mention-color) 65%, transparent);
+  outline-offset: 1px;
+}
+
+/* 失效引用(道具已删除):警告色背景,节点与原名称保留在正文中。 */
+.dl-prop-mention[data-invalid='true'] {
+  --dl-prop-mention-color: #c2410c;
+}
+
+/* Prop hover card popover: positioning shell only — the card content and
+   its look are injected by the consumer (`propCard` registry slot) or the
+   built-in default. Same body-portal shell family as the character popover. */
+.dl-prop-card-popover {
+  position: fixed;
+  z-index: 30;
+}
+
+/* The @-mention suggestion popup is positioned manually (fixed at the caret
+   rect), unlike the Base UI popups; it reuses the option-popup look. The
+   unified entity popup adds a query mirror, category tabs, grouped results,
+   an explicit create row and a fixed shortcut footer. */
+.dl-mention-popup {
+  position: fixed;
+  z-index: 20;
+}
+.dl-entity-popup {
+  width: 336px;
+  max-height: 360px;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 12px;
+}
+/* Open is slow, close is fast (motion-token scale): opacity 0 → 1 with a
+   0.98 → 1 scale and at most 4px travel; close is mostly a fade. */
+.dl-entity-popup[data-open] {
+  animation: dl-entity-popup-in 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.dl-entity-popup[data-closed] {
+  animation: dl-entity-popup-out 110ms ease-in forwards;
+  pointer-events: none;
+}
+@keyframes dl-entity-popup-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes dl-entity-popup-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(2px) scale(0.99);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dl-entity-popup[data-open],
+  .dl-entity-popup[data-closed] {
+    animation: none;
+  }
+}
+
+/* Query mirror (~40px): the keyword stays visible while focus remains in
+   the editor. */
+.dl-entity-query {
+  height: 40px;
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  font-size: 13px;
+  color: var(--muted-foreground, var(--dl-muted-color, #6b7370));
+  border-bottom: 1px solid var(--border, #e4e8e5);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: none;
+}
+
+/* Category tabs (~32px). */
+.dl-entity-tabs {
+  height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--border, #e4e8e5);
+  flex: none;
+}
+.dl-entity-tab {
+  border: none;
+  background: none;
+  padding: 2px 10px;
+  font: inherit;
+  font-size: 12px;
+  border-radius: 999px;
+  color: var(--muted-foreground, var(--dl-muted-color, #6b7370));
+  cursor: pointer;
+}
+.dl-entity-tab[aria-selected='true'] {
+  background: var(--accent, rgba(107, 115, 112, 0.14));
+  color: var(--accent-foreground, var(--popover-foreground, #2a2f2c));
+  font-weight: 500;
+}
+
+/* Result list: internal scroll only, so opening/updates never shift the
+   script text or line heights. */
+.dl-entity-results {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px;
+  outline: none;
+}
+.dl-entity-group-label {
+  padding: 6px 8px 2px;
+  font-size: 11px;
+  color: var(--muted-foreground, var(--dl-muted-color, #6b7370));
+}
+/* Result rows are 44px tall; the keyboard highlight is a full bg-accent
+   fill (never just an outline), transitioning in ~90ms. */
+.dl-entity-row {
+  height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  font-size: 13.5px;
+  transition: background-color 90ms ease;
+}
+.dl-entity-row[data-highlighted] {
+  background: var(--accent, rgba(107, 115, 112, 0.14));
+  color: var(--accent-foreground, inherit);
+}
+.dl-entity-row:hover {
+  background: var(--accent, rgba(107, 115, 112, 0.14));
+}
+.dl-entity-row-icon {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted-foreground, var(--dl-muted-color, #6b7370));
+}
+.dl-entity-row-icon[data-kind='character']::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--dl-entity-row-color, var(--dl-mention-color, #6b7370));
+}
+.dl-entity-row-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Explicit create row (新建道具「query」): same row height, only enters the
+   flow on an explicit selection. */
+.dl-entity-create {
+  height: 44px;
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  font-size: 13px;
+  color: var(--popover-foreground, #2a2f2c);
+  cursor: default;
+  user-select: none;
+  border-radius: var(--radius-md, 4px);
+  transition: background-color 90ms ease;
+}
+.dl-entity-create[data-highlighted] {
+  background: var(--accent, rgba(107, 115, 112, 0.14));
+  color: var(--accent-foreground, inherit);
+}
+.dl-entity-create:hover {
+  background: var(--accent, rgba(107, 115, 112, 0.14));
+}
+/* Fixed shortcut footer: never scrolls with the results. */
+.dl-entity-footer {
+  border-top: 1px solid var(--border, #e4e8e5);
+  padding: 6px 12px;
+  font-size: 12px;
+  color: var(--muted-foreground, var(--dl-muted-color, #6b7370));
+  flex: none;
+}
+
+/* Character hover card popover: positioning shell only — the card content
+   and its look are injected by the consumer (`characterCard` prop). Rendered
+   as a body portal so it never touches the ProseMirror content. */
+.dl-character-card-popover {
+  position: fixed;
+  z-index: 30;
+}
+
+/* Format menu: the injected content owns the menu look and stays fully outside
+   the ProseMirror content. */
+.dl-format-panel {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--popover, #fff);
+  border: 1px solid var(--border, #d8dcd9);
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  padding: 3px 6px;
+  font-size: 13px;
+  color: var(--popover-foreground, #2a2f2c);
+}
+.dl-format-panel-option {
+  border: none;
+  background: none;
+  padding: 2px 6px;
+  font: inherit;
+  cursor: pointer;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+.dl-format-panel-option:hover {
+  background: var(--accent, rgba(107, 115, 112, 0.12));
+}
+.dl-format-panel-option[data-selected] {
+  background: var(--accent, rgba(107, 115, 112, 0.16));
+  color: var(--accent-foreground, inherit);
+  font-weight: 600;
+}
+/* Selection action bar above the selected text, outside the ProseMirror content. */
+.dl-selection-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 36px;
+  max-width: calc(100vw - 16px);
+  padding: 4px;
+  background: var(--popover, #fff);
+  border: 1px solid color-mix(in oklab, var(--popover-foreground, #2a2f2c) 18%, transparent);
+  border-radius: 999px;
+  box-shadow:
+    0 1px 0 color-mix(in oklab, var(--popover-foreground, #2a2f2c) 10%, transparent),
+    0 16px 40px -22px rgba(0, 0, 0, 0.48);
+  color: var(--popover-foreground, #2a2f2c);
+  font-family: var(
+    --font-sans,
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    Roboto,
+    'Helvetica Neue',
+    Arial,
+    'Noto Sans',
+    sans-serif
+  );
+  font-size: 12.5px;
+  line-height: 1.25;
+  z-index: 40;
+  animation: dl-selection-bar-in 220ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+@keyframes dl-selection-bar-in {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(4px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1);
+  }
+}
+.dl-selection-custom {
+  display: flex;
+  width: 252px;
+  height: 28px;
+  flex: none;
+  align-items: center;
+  padding-inline-start: 10px;
+}
+.dl-selection-custom input {
+  min-width: 0;
+  height: 100%;
+  flex: 1;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+}
+.dl-selection-custom input::placeholder {
+  color: var(--muted-foreground, #6b7370);
+  opacity: 0.78;
+}
+.dl-selection-send {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  place-items: center;
+  border: 0;
+  border-radius: 999px;
+  background: var(--popover-foreground, #2a2f2c);
+  color: var(--popover, #fff);
+  cursor: pointer;
+  transition:
+    opacity 120ms ease,
+    transform 120ms ease;
+}
+.dl-selection-send:hover {
+  opacity: 0.9;
+}
+.dl-selection-send:active {
+  transform: scale(0.94);
+}
+.dl-selection-send:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.dl-selection-send .dl-selection-icon {
+  color: inherit;
+}
+.dl-selection-send .dl-selection-icon > svg {
+  width: 14px;
+  height: 14px;
+}
+.dl-selection-divider {
+  width: 1px;
+  height: 16px;
+  flex: none;
+  margin: 0 2px;
+  background: var(--border, #d8dcd9);
+}
+.dl-selection-action {
+  display: inline-flex;
+  height: 28px;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  background: none;
+  padding: 0 8px;
+  font: inherit;
+  font-size: inherit;
+  font-weight: 400;
+  line-height: inherit;
+  color: inherit;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease,
+    transform 80ms ease;
+}
+.dl-selection-action:hover {
+  background: var(--accent, rgba(107, 115, 112, 0.12));
+  color: var(--accent-foreground, inherit);
+}
+.dl-selection-action:active {
+  background: var(--popover-foreground, #2a2f2c);
+  color: var(--popover, #fff);
+  transform: scale(0.96);
+}
+.dl-selection-action:active .dl-selection-icon {
+  color: inherit;
+}
+.dl-selection-action:focus-visible {
+  outline: 2px solid var(--ring, var(--popover-foreground, #2a2f2c));
+  outline-offset: -2px;
+}
+/* Trigger icon: the glyph is decorative, the label carries the name. */
+.dl-selection-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: var(--muted-foreground, #6b7370);
+}
+.dl-selection-icon > svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+.dl-selection-more-icon {
+  display: inline-flex;
+  color: var(--muted-foreground, #6b7370);
+  transition: transform 200ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.dl-selection-action[aria-expanded='true'] .dl-selection-more-icon {
+  transform: rotate(180deg);
+}
+/* Rewrite menu: a dropdown hanging under the trigger (the bar's own transform
+   makes it the positioning context). Same shell look as the format menu; open
+   animation is the popover motion token. */
+.dl-selection-rewrite-anchor {
+  position: relative;
+}
+.dl-selection-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 176px;
+  padding: 4px;
+  background: var(--popover, #fff);
+  border: 1px solid color-mix(in oklab, var(--popover-foreground, #2a2f2c) 18%, transparent);
+  border-radius: 12px;
+  box-shadow:
+    0 1px 0 color-mix(in oklab, var(--popover-foreground, #2a2f2c) 10%, transparent),
+    0 16px 38px -20px rgba(0, 0, 0, 0.46);
+  font: inherit;
+  animation: dl-selection-drop-in 180ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+@keyframes dl-selection-drop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.dl-selection-menu-item {
+  justify-content: flex-start;
+  width: 100%;
+  height: 30px;
+  border-radius: 8px;
+  text-align: left;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dl-selection-bar,
+  .dl-selection-menu {
+    animation: none;
+  }
+  .dl-selection-custom,
+  .dl-selection-action,
+  .dl-selection-more-icon {
+    transition: none;
+  }
+}
+/* Built-in character hover card (DefaultCharacterCard). Rendered inside the
+   popover shell (a body portal), never in the ProseMirror content. */
+.dl-character-card {
+  background: #fff;
+  border: 1px solid #d8dcd9;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  padding: 10px 12px;
+  min-width: 12rem;
+  max-width: 16rem;
+  font-size: 13px;
+  color: #2a2f2c;
+}
+.dl-character-card-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  font-size: 14px;
+  color: #2d6b4f;
+}
+.dl-character-card-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  flex: none;
+}
+.dl-character-card-bio {
+  margin: 6px 0 0;
+  line-height: 1.5;
+}
+.dl-character-card-attrs {
+  margin: 8px 0 0;
+  display: flex;
+  gap: 12px;
+}
+.dl-character-card-attr {
+  display: flex;
+  gap: 4px;
+}
+.dl-character-card-attr dt {
+  color: var(--dl-muted-color, #6b7370);
+}
+.dl-character-card-attr dd {
+  margin: 0;
+}
+
+/* Built-in prop hover card (DefaultPropCard). Rendered inside the popover
+   shell (a body portal), never in the ProseMirror content. */
+.dl-prop-card {
+  background: #fff;
+  border: 1px solid #d8dcd9;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  padding: 10px 12px;
+  min-width: 12rem;
+  max-width: 16rem;
+  font-size: 13px;
+  color: #2a2f2c;
+}
+.dl-prop-card-name {
+  font-weight: 600;
+  font-size: 14px;
+}
+.dl-prop-card-meta {
+  margin-top: 2px;
+  color: var(--dl-muted-color, #6b7370);
+  font-size: 12px;
+}
+.dl-prop-card-desc {
+  margin: 6px 0 0;
+  line-height: 1.5;
+}
+
+/* ─── 纸张容器(普通/分页共用) ─────────────────────────────────────────
+   纸张:页宽居中、微暖白(亮)/深灰(暗)、双层阴影;纸纹为内联 SVG 噪声,
+   不用外部图片。普通模式是一张连续的长纸;分页模式由页缝 widget
+   (.dl-page-gap)把纸裁开:页底空白 → 页缝(分割线+居中页码)→
+   下一页页顶空白。 */
+
+.dl-script-editor {
+  /* 浅色主题:工作台透明,露出宿主页面背景,仅由暖白纸面的边界与阴影
+     形成层次;深色主题的对比在 .dark 块单独保留。 */
+  --dl-paper-bg: #fafaf8;
+  --dl-desk-bg: transparent;
+  /* 纸纹统一收口:纸面、页缝色带、页码衬底共享同一份噪声纹理——
+     纯色块贴在纹理纸面上会显得更亮更白。 */
+  --dl-paper-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.03 0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)'/%3E%3C/svg%3E");
+  --dl-page-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.08),
+    0 8px 24px rgba(0, 0, 0, 0.10);
+  /* 页宽格式共享,上下页边距与 pagination-config.ts 一致。 */
+  --dl-page-width: 816px;
+  --dl-page-margin-top: 32px;
+  --dl-page-margin-bottom: 32px;
+  background-color: var(--dl-desk-bg);
+}
+
+.dl-script-editor .dl-paper {
+  position: relative;
+  width: var(--dl-page-width, 816px);
+  /* 纸面至少一页高:文字少时也是完整一页而不是短短一截。页高与
+     pagination-config.ts 的 pageHeight 一致。 */
+  min-height: var(--dl-page-height, 1056px);
+  margin: 0 auto;
+  background-color: var(--dl-paper-bg);
+  background-image: var(--dl-paper-noise);
+  box-shadow: var(--dl-page-shadow);
+}
+
+/* 页高按格式设定(与 pagination-config.ts 常量一致)。 */
+.dl-script-editor.dl-format-hollywood {
+  --dl-page-height: 1056px;
+}
+.dl-script-editor.dl-format-asian {
+  --dl-page-height: 1123px;
+}
+
+/* 好莱坞两种视图(普通/分页)统一使用 Courier 西文与明确的中文衬线回退,
+   切换视图时字体不跳变;亚洲格式保持默认宋体栈。 */
+.dl-format-hollywood {
+  --dl-font-family: 'Courier New', Courier, 'Noto Serif SC', 'Songti SC', 'Songti TC', SimSun, serif;
+}
+
+.dl-script-editor .dl-paper .ProseMirror {
+  padding-left: var(--dl-page-margin-left, 96px);
+  padding-right: var(--dl-page-margin-right, 96px);
+  /* 纸面头尾的页边距;分页模式下中间各页的页眉/页脚由页缝 widget 提供。 */
+  padding-top: var(--dl-page-margin-top);
+  padding-bottom: var(--dl-page-margin-bottom);
+}
+.dl-script-editor.dl-format-hollywood .dl-paper .ProseMirror {
+  --dl-page-margin-left: 144px;
+}
+
+.dl-script-single-scene:not(.dl-script-paged) .dl-paper {
+  width: 100%;
+  max-width: var(--dl-page-width, 816px);
+  min-height: 0;
+}
+
+.dl-script-editor.dl-script-single-scene:not(.dl-script-paged) .dl-paper .ProseMirror {
+  --dl-page-margin-left: clamp(0.75rem, 5%, 2.5rem);
+  --dl-page-margin-right: clamp(0.75rem, 5%, 2.5rem);
+}
+
+.dl-script-single-scene.dl-format-hollywood:not(.dl-script-paged) [data-block-type='character-cue'] {
+  padding-inline: min(22%, 174px);
+}
+
+.dl-script-single-scene.dl-format-hollywood:not(.dl-script-paged) [data-block-type='dialogue'],
+.dl-script-single-scene.dl-format-hollywood:not(.dl-script-paged) [data-block-type='parenthetical'] {
+  padding-inline: min(14%, 90px);
+}
+
+.dl-script-scene-preview {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+[data-base-ui-portal]:has(> [role='dialog'] .dl-script-single-scene) :is(.dl-option-positioner, .dl-mention-popup) {
+  z-index: var(--dl-scene-dialog-popup-z-index, 60);
+}
+
+/* 页缝:不可编辑 widget,高度 = 下边距 + 间隙 + 上边距。负 margin 抵消
+   ProseMirror 左右 padding 和纸面 gutter,让缝横贯整张纸;纸色带上叠与
+   纸面相同的噪声纹理,避免纯色带比纸面"更白"。 */
+.dl-page-gap {
+  height: calc(
+    var(--dl-page-margin-bottom) + var(--dl-page-gap) + var(--dl-page-margin-top)
+  );
+  margin-left: calc(
+    -1 * (var(--dl-page-margin-left, 96px) + var(--dl-paper-gutter, 30px))
+  );
+  margin-right: calc(-1 * var(--dl-page-margin-right, 96px));
+  position: relative;
+  background-image:
+    var(--dl-paper-noise),
+    linear-gradient(
+      to bottom,
+      var(--dl-paper-bg) 0,
+      var(--dl-paper-bg) var(--dl-page-margin-bottom),
+      var(--dl-desk-bg) var(--dl-page-margin-bottom),
+      var(--dl-desk-bg) calc(var(--dl-page-margin-bottom) + var(--dl-page-gap)),
+      var(--dl-paper-bg) calc(var(--dl-page-margin-bottom) + var(--dl-page-gap))
+    );
+}
+
+/* 分割线:工作台间隙正中央的一条细线,横贯纸面标记"裁开处"。
+   页码两侧各留一段空隙,让线在数字处真正断开;浅色主题的工作台是
+   透明的,页码衬底挡不住线,不能让线从数字下面穿过去。 */
+.dl-page-gap::before,
+.dl-page-gap::after {
+  content: '';
+  position: absolute;
+  top: calc(var(--dl-page-margin-bottom) + var(--dl-page-gap) / 2);
+  border-top: 1px solid var(--border, #d6d6d2);
+}
+.dl-page-gap::before {
+  left: 0;
+  right: calc(50% + 1.5rem);
+}
+.dl-page-gap::after {
+  left: calc(50% + 1.5rem);
+  right: 0;
+}
+
+/* 页码骑在分割线中央(水平垂直居中),落在线段空隙里;自身不铺背景,
+   完全透出页缝背景,避免与横线下方/旁边出现色差。 */
+.dl-page-number {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--dl-page-margin-bottom) + var(--dl-page-gap) / 2);
+  transform: translate(-50%, -50%);
+  padding: 0 0.5em;
+  font-size: 0.75rem;
+  color: var(--muted-foreground, #6b7370);
+}
+
+/* 暗色主题(宿主 .dark)下:工作台融进系统背景,纸面比背景浅一档浮起;
+   文字色跟随宿主前景令牌(默认 near-black 在深色纸面上不可读)。 */
+.dark .dl-script-editor {
+  --dl-paper-bg: var(--card, #232323);
+  --dl-desk-bg: var(--background, #161616);
+  --dl-text-color: var(--foreground, #ededeb);
+  --dl-page-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.4),
+    0 8px 24px rgba(0, 0, 0, 0.5);
+}
+
+/* 悬停滚动文本:外层裁剪单行溢出内容(以 inline-size 容器查询感知
+   实际可视宽度),悬停时内层文本以容器宽度为参照向左滑出,露出被裁掉的
+   部分。 */
+.dl-hover-scroll {
+  display: block;
+  overflow: hidden;
+  container-type: inline-size;
+}
+
+.dl-hover-scroll-text {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.dl-hover-scroll:hover .dl-hover-scroll-text {
+  animation: dl-hover-scroll 2.4s ease-in-out 300ms both;
+}
+
+@keyframes dl-hover-scroll {
+  from { transform: translateX(0); }
+  to { transform: translateX(min(0px, calc(100cqw - 100%))); }
+}
+
+/* 待确认的 agent 改动(ChangeDiffExtension 的 DOM 契约):
+   新增/修改段 = .dl-diff-insert 的行内文本;删除段 = [data-dl-diff="delete"]
+   的 widget(划线文本);整块增删 = 块元素上的 data-dl-diff-block 标记。
+   采用 Notion 式审阅观感:浅色底标记整段文字,不再用满屏下划线;块级只留
+   一条低对比度侧边带,避免正文被切成一块块高饱和色条。 */
+.dl-script-editor {
+  /* Notion review palette: additions are ink-blue on a very light blue wash;
+     deletions are neutral gray with a hairline strikethrough. */
+  --dl-diff-add: #4481d7;
+  --dl-diff-add-bg: #ecf2fb;
+  --dl-diff-del: #ababaa;
+  --dl-diff-del-bg: transparent;
+}
+
+.dark .dl-script-editor {
+  --dl-diff-add: #8ab4f8;
+  --dl-diff-add-bg: color-mix(in oklch, #8ab4f8 16%, transparent);
+  --dl-diff-del: #8b8b88;
+  --dl-diff-del-bg: transparent;
+}
+
+.dl-diff-insert {
+  color: var(--dl-diff-add);
+  background: var(--dl-diff-add-bg);
+  border-radius: 2px;
+  padding: 0.02em 0.12em;
+  margin-inline: -0.04em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.dl-diff-delete {
+  color: var(--dl-diff-del);
+  background: var(--dl-diff-del-bg);
+  text-decoration-line: line-through;
+  text-decoration-color: currentColor;
+  text-decoration-thickness: 1px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.dl-diff-block-insert {
+  background: linear-gradient(90deg, var(--dl-diff-add-bg), transparent 86px);
+  border-radius: 3px;
+  box-shadow: inset 2px 0 0 color-mix(in oklch, var(--dl-diff-add) 45%, transparent);
+}
+
+.dl-diff-block-delete {
+  background: linear-gradient(90deg, color-mix(in oklch, var(--dl-diff-del) 16%, transparent), transparent 86px);
+  border-radius: 3px;
+  box-shadow: inset 2px 0 0 color-mix(in oklch, var(--dl-diff-del) 55%, transparent);
+  opacity: 0.8;
+}
+
+/**
+ * Structured blocks compose their readable text in a formatted overlay
+ * (scene heading fields, cue name, transition label), so character-level diff
+ * decorations would sit in the transparent raw layer, invisible. While such a
+ * block carries an update change, hide the overlay and let the raw text — the
+ * one the decorations mark — show through.
+ */
+.dl-diff-block-update .dl-scene-heading-formatted,
+.dl-diff-block-update .dl-cue-formatted,
+.dl-diff-block-update .dl-transition-formatted {
+  display: none;
+}
+
+.dl-diff-block-update [data-node-view-content-react],
+.dl-diff-block-update [data-node-view-content-react] * {
+  color: var(--dl-text-color, inherit);
+}
+
+.dl-diff-block-update [data-node-view-content-react] .dl-diff-insert {
+  color: var(--dl-diff-add);
+}
+
+.dl-diff-block-update [data-node-view-content-react] .dl-diff-delete {
+  color: var(--dl-diff-del);
+}
+
+.dl-diff-block-update {
+  background: none;
+}
+
+/* AI 改写流式预览(PreviewTextExtension 的 DOM 契约):.dl-preview-text 是
+   挂在文档里的装饰 widget,不是内容——用户看到替换将落在哪里,而正文与撤销
+   历史在提交前一个字都不动。颜色因此比正文淡一档、底色比 diff 的"已插入"
+   弱一档:它是还没发生的改写,不是已经落地的改动。 */
+.dl-preview-text {
+  color: color-mix(in oklch, var(--dl-text-color, #171a19) 55%, transparent);
+  background: color-mix(in oklch, oklch(0.75 0.12 250) 18%, transparent);
+  border-radius: 2px;
+}

@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>末班渡轮 · 剧情流程</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./canvas-preview.css">
+  <script type="module" src="./canvas-preview.mjs"></script>
+</head>
+<body>
+  <header class="appbar">
+    <div class="project-switcher">
+      <a class="back-link" href="./writer-preview.html" aria-label="打开编剧读稿预览">←</a>
+      <span class="project-title">末班渡轮</span>
+      <span class="project-type">互动影游</span>
+    </div>
+    <nav class="module-nav" aria-label="项目模块导航">
+      <a class="module-tab" href="#writing" aria-current="page">编剧</a>
+      <span class="module-tab" aria-disabled="true">角色</span>
+      <span class="module-tab" aria-disabled="true">布景</span>
+      <span class="module-tab" aria-disabled="true">道具</span>
+      <span class="module-tab" aria-disabled="true">世界观</span>
+      <span class="module-tab" aria-disabled="true">制片</span>
+      <span class="module-tab" aria-disabled="true">虚拟摄影棚</span>
+    </nav>
+  </header>
+  <main class="workspace" id="writing">
+    <aside class="outline" aria-label="流程目录">
+      <div class="outline-header">
+        <span>剧情流程</span>
+        <button class="canvas-item" aria-current="page" id="canvas-button"><span class="canvas-icon" aria-hidden="true">▦</span> 旧仓库</button>
+      </div>
+      <h2>场次节点</h2>
+      <nav id="outline-nodes" aria-label="场次节点"></nav>
+      <a class="text-preview" href="./writer-preview.html">编剧读稿预览 <span aria-hidden="true">↗</span></a>
+    </aside>
+    <section class="board" aria-label="剧情流程">
+      <div class="board-float-toolbar" role="toolbar" aria-label="剧情流程工具栏">
+        <span id="graph-count" class="sr-only"></span>
+        <div class="toolbar-group">
+          <button id="add-node-button" class="toolbar-button" aria-label="新增节点" title="新增节点">
+            <span class="toolbar-icon" aria-hidden="true">＋</span>
+            <span class="toolbar-label">新增节点</span>
+          </button>
+        </div>
+        <span class="toolbar-separator" role="separator" aria-orientation="vertical"></span>
+        <div class="toolbar-group">
+          <button id="variables-button" class="toolbar-button" aria-controls="inspector" aria-pressed="false" title="变量设置">
+            <span class="toolbar-icon toolbar-icon-code" aria-hidden="true">{ }</span>
+            <span class="toolbar-label">变量设置</span>
+          </button>
+          <button id="play-button" class="toolbar-play" aria-controls="inspector" aria-pressed="false" title="Play">
+            <span class="toolbar-icon" aria-hidden="true">▶</span>
+            <span>Play</span>
+          </button>
+        </div>
+      </div>
+      <div class="board-graph" id="board-graph">
+        <div class="viewport" id="viewport" tabindex="0" aria-label="剧情流程图">
+          <div class="graph-space" id="graph-space">
+            <div class="graph" id="graph">
+              <svg class="connections" id="connections" viewBox="0 0 940 530" aria-hidden="true">
+                <defs>
+                  <marker id="arrow-choice" markerWidth="9" markerHeight="9" refX="7" refY="4" orient="auto"><path d="M1 1 L7 4 L1 7" fill="none" stroke="#8c77bd" stroke-width="1.35"/></marker>
+                  <marker id="arrow-continue" markerWidth="9" markerHeight="9" refX="7" refY="4" orient="auto"><path d="M1 1 L7 4 L1 7" fill="none" stroke="#9a959e" stroke-width="1.35"/></marker>
+                  <marker id="arrow-active" markerWidth="9" markerHeight="9" refX="7" refY="4" orient="auto"><path d="M1 1 L7 4 L1 7" fill="none" stroke="#704ac1" stroke-width="1.65"/></marker>
+                </defs>
+                <g id="connection-paths"></g>
+              </svg>
+              <div id="edge-labels"></div>
+              <div id="graph-nodes"></div>
+            </div>
+          </div>
+        </div>
+        <div id="zoom-controls" class="board-zoom"></div>
+      </div>
+      <section id="play-media" class="play-media" aria-label="节点视频" hidden></section>
+    </section>
+    <aside class="inspector" id="inspector" aria-label="详情">
+      <header id="inspector-header"></header>
+      <div id="inspector-body"></div>
+    </aside>
+  </main>
+  <dialog id="script-dialog" class="script-dialog" aria-labelledby="script-dialog-title">
+    <header class="script-dialog-header">
+      <div class="script-dialog-heading">
+        <span id="script-dialog-number"></span>
+        <h2 id="script-dialog-title"></h2>
+      </div>
+      <form method="dialog">
+        <button class="plain-button">完成</button>
+      </form>
+    </header>
+    <div id="script-dialog-body" class="script-dialog-body"></div>
+  </dialog>
+</body>
+</html>

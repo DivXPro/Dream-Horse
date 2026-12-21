@@ -1,0 +1,2266 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+.stage-card-studio {
+    --studio-glow: #f6f8fa;
+    --studio-grid: #697d9226;
+    background-color: #e3e9ed;
+    background-image:
+        radial-gradient(ellipse at center, var(--studio-glow), transparent 80%),
+        linear-gradient(30deg, transparent 49%, var(--studio-grid) 50%, transparent 51%),
+        linear-gradient(-30deg, transparent 49%, var(--studio-grid) 50%, transparent 51%);
+    background-size: cover, 48px 28px, 48px 28px;
+    background-position: center;
+}
+
+.dark .stage-card-studio {
+    --studio-glow: #576574;
+    --studio-grid: #b3c5db26;
+    background-color: #222a32;
+}
+
+@utility catalog-card-grid {
+    --catalog-card-gap: 1rem;
+    display: grid;
+    gap: var(--catalog-card-gap);
+    min-width: calc(40rem + 3 * var(--catalog-card-gap));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(14rem, calc((100% - 3 * var(--catalog-card-gap)) / 4)), 1fr));
+}
+
+@utility image-hover-action {
+    @apply pointer-events-none opacity-0 transition-opacity;
+    @variant group-hover/image-actions {
+        @apply pointer-events-auto opacity-100;
+    }
+    @variant group-has-focus-visible/image-actions {
+        @apply pointer-events-auto opacity-100;
+    }
+    @media (hover: none) {
+        @variant group-focus-within/image-actions {
+            @apply pointer-events-auto opacity-100;
+        }
+    }
+}
+
+@utility entity-image-edge-shade {
+    &:has(> img)::before {
+        @apply pointer-events-none absolute inset-0 opacity-0 motion-safe:transition-opacity motion-safe:duration-150 motion-safe:ease-out;
+        content: "";
+        background-image: linear-gradient(
+            rgb(0 0 0 / 27%),
+            transparent min(28%, 68px),
+            transparent max(72%, calc(100% - 68px)),
+            rgb(0 0 0 / 16%)
+        );
+    }
+    @variant group-hover/image-actions {
+        &::before { opacity: 1; }
+    }
+    @variant group-has-focus-visible/image-actions {
+        &::before { opacity: 1; }
+    }
+    @media (hover: none) {
+        @variant group-focus-within/image-actions {
+            &::before { opacity: 1; }
+        }
+    }
+}
+
+@theme inline {
+    --font-heading: var(--font-sans);
+    --font-sans: var(--font-sans);
+    --font-serif: var(--font-serif);
+    --font-mono: var(--font-mono);
+    --color-background: var(--background);
+    --color-foreground: var(--foreground);
+    --color-card: var(--card);
+    --color-card-foreground: var(--card-foreground);
+    --color-popover: var(--popover);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-primary: var(--primary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-secondary: var(--secondary);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-muted: var(--muted);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-accent: var(--accent);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-accent-action: var(--accent-action, var(--primary));
+    --color-accent-on-action: var(--accent-on-action, var(--primary-foreground));
+    --color-accent-tint: var(--accent-tint, color-mix(in oklab, var(--muted) 55%, transparent));
+    --color-destructive: var(--destructive);
+    --color-destructive-foreground: var(--destructive-foreground);
+    --color-border: var(--border);
+    --color-input: var(--input);
+    --color-ring: var(--ring);
+    --color-chart-1: var(--chart-1);
+    --color-chart-2: var(--chart-2);
+    --color-chart-3: var(--chart-3);
+    --color-chart-4: var(--chart-4);
+    --color-chart-5: var(--chart-5);
+    --color-sidebar: var(--sidebar);
+    --color-sidebar-foreground: var(--sidebar-foreground);
+    --color-sidebar-primary: var(--sidebar-primary);
+    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --color-sidebar-accent: var(--sidebar-accent);
+    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+    --color-sidebar-border: var(--sidebar-border);
+    --color-sidebar-ring: var(--sidebar-ring);
+    --color-fill-hover: var(--fill-hover);
+    --color-fill-selected: var(--fill-selected);
+    --color-fill-subtle: var(--fill-subtle);
+    --color-outline-active: var(--outline-active);
+    --color-canvas-grid-dot: var(--canvas-grid-dot);
+    --color-canvas-edge: var(--canvas-edge);
+    --radius-sm: calc(var(--radius) - 4px);
+    --radius-md: calc(var(--radius) - 2px);
+    --radius-lg: var(--radius);
+    --radius-xl: calc(var(--radius) + 4px);
+    --radius-agent-panel: 22px;
+    --shadow-2xs: var(--shadow-2xs);
+    --shadow-xs: var(--shadow-xs);
+    --shadow-sm: var(--shadow-sm);
+    --shadow: var(--shadow);
+    --shadow-md: var(--shadow-md);
+    --shadow-lg: var(--shadow-lg);
+    --shadow-xl: var(--shadow-xl);
+    --shadow-2xl: var(--shadow-2xl);
+}
+
+/*
+ * 暖中性色骨架(app.flora.ai 参考):
+ * Light 页面底 #F0F0F0 + 白卡片;Dark 暖黑 #090908 + #191918 卡片。
+ * 选中/聚焦默认用 --outline-active 中性色;侧栏是半透明填充
+ * (--sidebar),与内容同一背景体系,靠透明度分层。
+ */
+:root {
+    --background: #f0f0f0;
+    --foreground: #21201c;
+    --card: #ffffff;
+    --card-foreground: #21201c;
+    --popover: #ffffff;
+    --popover-foreground: #21201c;
+    --primary: #21201c;
+    --primary-foreground: #fdfdfc;
+    --secondary: #e9e8e6;
+    --secondary-foreground: #63635e;
+    --muted: #e9e8e6;
+    --muted-foreground: #63635e;
+    --accent: #20100010;
+    --accent-foreground: #21201c;
+    --destructive: oklch(0.577 0.245 27.325);
+    --destructive-foreground: oklch(1 0 0);
+    --border: #00000026;
+    --input: #00000026;
+    --ring: #63635e;
+    --chart-1: oklch(0.81 0.1 252);
+    --chart-2: oklch(0.62 0.19 260);
+    --chart-3: oklch(0.55 0.22 263);
+    --chart-4: oklch(0.49 0.22 264);
+    --chart-5: oklch(0.42 0.18 266);
+    --app-sidebar-width: --spacing(14);
+    --workspace-sidebar-width: --spacing(64);
+    --sidebar: #ffffff99;
+    --sidebar-foreground: #21201c;
+    --sidebar-primary: #21201c;
+    --sidebar-primary-foreground: #fdfdfc;
+    --sidebar-accent: #20100010;
+    --sidebar-accent-foreground: #21201c;
+    --sidebar-border: #00000026;
+    --sidebar-ring: #63635e;
+    --fill-hover: #20100010;
+    --fill-selected: #19130029;
+    --fill-subtle: #25250007;
+    --outline-active: #63635e;
+    --canvas-grid-dot: #0000007c;
+    --canvas-edge: #21201c8c;
+    --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+    --font-serif: ui-serif, Georgia, Cambria, 'Times New Roman', Times, serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+    --radius: 0.625rem;
+    --shadow-x: 0;
+    --shadow-y: 1px;
+    --shadow-blur: 3px;
+    --shadow-spread: 0px;
+    --shadow-opacity: 0.1;
+    --shadow-color: oklch(0 0 0);
+    --shadow-2xs: 0 1px 3px 0px hsl(0 0% 0% / 0.05);
+    --shadow-xs: 0 1px 3px 0px hsl(0 0% 0% / 0.05);
+    --shadow-sm: 0 1px 3px 0px hsl(0 0% 0% / 0.10), 0 1px 2px -1px hsl(0 0% 0% / 0.10);
+    --shadow: 0 1px 3px 0px hsl(0 0% 0% / 0.10), 0 1px 2px -1px hsl(0 0% 0% / 0.10);
+    --shadow-md: 0 1px 3px 0px hsl(0 0% 0% / 0.10), 0 2px 4px -1px hsl(0 0% 0% / 0.10);
+    --shadow-lg: 0 1px 3px 0px hsl(0 0% 0% / 0.10), 0 4px 6px -1px hsl(0 0% 0% / 0.10);
+    --shadow-xl: 0 1px 3px 0px hsl(0 0% 0% / 0.10), 0 8px 10px -1px hsl(0 0% 0% / 0.10);
+    --shadow-2xl: 0 1px 3px 0px hsl(0 0% 0% / 0.25);
+    --tracking-normal: 0em;
+    --spacing: 0.25rem;
+    /* 制片画布卡片阴影:Light 柔和双层,Dark 用全透明占位便于选中环复合。 */
+    --shadow-flow-card: 0 2px 8px -2px rgb(0 0 0 / 0.06), 0 10px 28px -6px rgb(0 0 0 / 0.1);
+    /* Icon swap 动效令牌(transitions.dev icon-swap 默认值,motion-token 规范对齐)。 */
+    --icon-swap-dur: 250ms;
+    --icon-swap-blur: 2px;
+    --icon-swap-start-scale: 0.25;
+    --icon-swap-ease: ease-in-out;
+    /* Toggle 动效令牌(transitions.dev toggle 默认值;--toggle-track 取 150ms,
+     * 对齐 Switch 既有轨道交叉淡化的 Tailwind 默认时长)。 */
+    --toggle-dur: 350ms;
+    --toggle-travel: 14.66px;
+    --toggle-ov1: 1px;
+    --toggle-ov2: 0px;
+    --toggle-track: 150ms;
+    --toggle-ease: cubic-bezier(0.34, 1.35, 0.64, 1);
+    /* Card resize 动效令牌(transitions.dev card-resize 默认值)。 */
+    --resize-dur: 300ms;
+    --resize-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    /* Toast open/close 动效令牌(transitions.dev toast 默认值,open/close 非对称)。 */
+    --toast-open: 350ms;
+    --toast-close: 250ms;
+    --toast-distance: 16px;
+    --toast-blur: 2px;
+    --toast-scale: 0.97;
+    --toast-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    /* Input clear 动效令牌(transitions.dev input-clear-dissolve 默认值;
+     * 逐帧动画由 JS 读取,--clear-* 控制文字飞出/占位落回,--glow-* 控制词下光痕)。 */
+    --clear-dur: 1000ms;
+    --clear-out-dur: 400ms;
+    --clear-in-dur: 400ms;
+    --clear-out-fly: 12px;
+    --clear-in-fly: 12px;
+    --clear-out-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --clear-in-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --clear-blur: 2px;
+    --glow-delay: 50ms;
+    --glow-peak-at: 0.15;
+    --glow-opacity: 0.42;
+    --glow-spread: 1.5;
+    /* Menu dropdown 动效令牌(transitions.dev menu-dropdown 默认值,
+     * open/close 非对称:close 更快)。 */
+    --dropdown-open-dur: 250ms;
+    --dropdown-close-dur: 150ms;
+    --dropdown-pre-scale: 0.97;
+    --dropdown-closing-scale: 0.99;
+    --dropdown-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dark {
+    --background: #090908;
+    --foreground: #eeeeec;
+    --card: #191918;
+    --card-foreground: #eeeeec;
+    --popover: #1f1f1e;
+    --popover-foreground: #eeeeec;
+    --primary: #eeeeec;
+    --primary-foreground: #111110;
+    --secondary: #2a2a28;
+    --secondary-foreground: #b5b3ad;
+    --muted: #2a2a28;
+    --muted-foreground: #b5b3ad;
+    --accent: #fafaf223;
+    --accent-foreground: #eeeeec;
+    --destructive: oklch(0.704 0.191 22.216);
+    --destructive-foreground: oklch(0.985 0 0);
+    --border: #fafaf223;
+    --input: #fafaf22e;
+    --ring: #b5b3ad;
+    --chart-1: oklch(0.81 0.1 252);
+    --chart-2: oklch(0.62 0.19 260);
+    --chart-3: oklch(0.55 0.22 263);
+    --chart-4: oklch(0.49 0.22 264);
+    --chart-5: oklch(0.42 0.18 266);
+    /* Dark 面板不能再用半透明黑(Light 是白叠灰,黑叠黑不可见):
+     * 面板 = 比页底亮一档的卡片表面,等价 Light 的白面板浮在灰底上。 */
+    --sidebar: #191918b3;
+    --sidebar-foreground: #eeeeec;
+    --sidebar-primary: #eeeeec;
+    --sidebar-primary-foreground: #111110;
+    --sidebar-accent: #fafaf223;
+    --sidebar-accent-foreground: #eeeeec;
+    --sidebar-border: #fafaf22e;
+    --sidebar-ring: #7c7b74;
+    --fill-hover: #fafaf223;
+    --fill-selected: #fbfbef2a;
+    --fill-subtle: #fafaf214;
+    --outline-active: #b5b3ad;
+    --canvas-grid-dot: #fdf8ec5d;
+    --canvas-edge: #eeeeec73;
+    --shadow-flow-card: 0 0 0 0 rgb(0 0 0 / 0);
+    /* Dark 下光痕用 screen 混合(见 .t-clear-glow),需要更高的峰值不透明度。 */
+    --glow-opacity: 0.85;
+}
+
+/* 重点色用于关键操作和提醒图标。Shadcn 的 --accent 用于中性高亮。 */
+html[data-accent-color] {
+    --accent-on-action: #fff;
+    --accent-tint: color-mix(in srgb, var(--accent-action) 14%, transparent);
+}
+
+html[data-accent-color='blue'] { --accent-action: #1e40af; }
+html[data-accent-color='purple'] { --accent-action: #5b21b6; }
+html.dark[data-accent-color='blue'] { --accent-action: #93b5ff; }
+html.dark[data-accent-color='purple'] { --accent-action: #c4a5ff; }
+
+html.dark[data-accent-color] {
+    --accent-on-action: #111110;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+    }
+  body {
+    @apply bg-background text-foreground;
+    }
+  html {
+    @apply font-sans;
+    }
+}
+
+#root {
+  --app-viewport-height: calc(100dvh - var(--window-titlebar-height, 0px));
+  /* Paint the titlebar inset with the same overlay as the navigation rail. */
+  border-top: var(--window-titlebar-height, 0px) solid var(--sidebar);
+}
+
+html[data-window-controls='custom'] {
+  --app-sidebar-width: 4rem;
+  --window-titlebar-height: 0px;
+  --window-drag-strip-height: 1.25rem;
+}
+
+html[data-window-controls='custom'] #root {
+  --app-viewport-height: 100dvh;
+  border-top-width: 0;
+}
+
+html[data-window-controls='custom'] [data-app-sidebar] {
+  padding-top: 2.25rem;
+}
+
+html[data-window-controls='custom'] :is([data-app-sidebar], [data-window-drag-header], [data-window-drag-strip]) {
+  app-region: drag;
+  user-select: none;
+}
+
+html[data-window-controls='custom'] [data-window-drag-strip] {
+  display: block;
+  height: var(--window-drag-strip-height);
+}
+
+html[data-window-controls='custom'] [data-window-drag-strip='overlay'] {
+  /* 拖拽区域止于 Camera Studio 工具栏上缘。 */
+  height: 12px;
+}
+
+html[data-window-controls='custom'] [data-app-content]:has(> [data-window-drag-strip='inset']) {
+  padding-top: var(--window-drag-strip-height);
+}
+
+html[data-window-controls='custom'] :is([data-app-sidebar], [data-window-drag-header])
+  :is(a, button, input, select, textarea, [role='button'], [role='switch'], [contenteditable]),
+html[data-window-controls='custom']
+  :is([role='dialog'], [role='alertdialog'], [role='menu'], [data-slot='dialog-overlay'], [data-slot='alert-dialog-overlay']) {
+  app-region: no-drag;
+}
+
+html[data-window-controls='custom'] body::before {
+  display: none;
+}
+
+.desktop-window-controls {
+  width: var(--app-sidebar-width);
+  app-region: drag;
+  user-select: none;
+}
+
+.desktop-window-controls button,
+.desktop-window-menu {
+  app-region: no-drag;
+}
+
+.desktop-window-controls:has(.desktop-window-control:hover) .desktop-window-control:not(:active) {
+  filter: brightness(1.04);
+}
+
+.desktop-window-controls:has(.desktop-window-control:hover) .desktop-window-control-icon,
+.desktop-window-control:focus-visible .desktop-window-control-icon,
+.desktop-window-control[data-menu-open='true'] .desktop-window-control-icon {
+  opacity: 1;
+}
+
+.desktop-window-menu {
+  left: -19.5px;
+  transform-origin: 27px 0;
+}
+
+.desktop-window-menu::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--popover) 76%, transparent);
+  border-radius: 14px;
+  -webkit-backdrop-filter: blur(34px) saturate(180%);
+  backdrop-filter: blur(34px) saturate(180%);
+  border: 1px solid var(--border);
+}
+
+@supports (clip-path: shape(from 0 0, line to 100% 0, close)) {
+  .desktop-window-menu::before {
+    border: 0;
+    border-radius: 0;
+    clip-path: shape(
+      from 0 23px,
+      curve to 14px 9px with 0 15px / 5px 9px,
+      curve to 24px 2px with 19px 9px / 21px 5px,
+      curve to 30px 2px with 26px 0 / 28px 0,
+      curve to 41px 9px with 34px 6px / 36px 9px,
+      hline to calc(100% - 14px),
+      curve to 100% 23px with calc(100% - 6px) 9px / 100% 15px,
+      vline to calc(100% - 14px),
+      curve to calc(100% - 14px) 100% with 100% calc(100% - 6px) / calc(100% - 6px) 100%,
+      hline to 14px,
+      curve to 0 calc(100% - 14px) with 6px 100% / 0 calc(100% - 6px),
+      close
+    );
+    background: linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--popover) 88%, var(--foreground) 7%),
+      color-mix(in srgb, var(--popover) 76%, transparent) 24px
+    );
+  }
+}
+
+.desktop-window-menu[data-open] {
+  animation: desktop-window-menu-in 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.desktop-window-submenu {
+  background: color-mix(in srgb, var(--popover) 76%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  -webkit-backdrop-filter: blur(34px) saturate(180%);
+  backdrop-filter: blur(34px) saturate(180%);
+  box-shadow:
+    0 18px 46px color-mix(in srgb, black 20%, transparent),
+    0 1px 2px color-mix(in srgb, black 10%, transparent);
+}
+
+.desktop-window-submenu[data-open] {
+  animation: desktop-window-submenu-in 120ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes desktop-window-menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(-2px);
+  }
+}
+
+@keyframes desktop-window-submenu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.98) translateX(-3px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .desktop-window-menu[data-open],
+  .desktop-window-submenu[data-open] {
+    animation: none;
+  }
+}
+
+.desktop-menu-bar {
+  position: fixed;
+  z-index: 102;
+  top: 0;
+  left: env(titlebar-area-x, 0px);
+  width: env(titlebar-area-width, 0px);
+  height: var(--window-titlebar-height);
+  display: flex;
+  overflow: hidden;
+  app-region: drag;
+  user-select: none;
+}
+
+.desktop-menu-bar button {
+  app-region: no-drag;
+}
+
+.shot-description-editor {
+  outline: none;
+  min-height: 5rem;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  --dl-dialogue-color: #376fbf;
+}
+
+[data-shot-description-scroll] {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--muted-foreground) 35%, transparent) transparent;
+}
+
+[data-shot-description-scroll]:is(:hover, :focus-within) {
+  scrollbar-color: color-mix(in oklab, var(--muted-foreground) 65%, transparent) transparent;
+}
+
+[data-shot-description-scroll] .shot-description-editor {
+  @apply px-2.5 py-2;
+  min-height: 100%;
+  overflow-wrap: anywhere;
+}
+
+.dark .shot-description-editor {
+  --dl-dialogue-color: #8fb8ff;
+}
+
+/* 制片分镜文本中的 `“对白”`:颜色只作用于展示装饰,不改写存储文本。 */
+.shot-description-editor .dl-dialogue-highlight {
+  color: var(--dl-dialogue-color);
+}
+
+.shot-description-editor p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  color: color-mix(in oklab, var(--muted-foreground) 50%, transparent);
+  float: left;
+  height: 0;
+  pointer-events: none;
+}
+
+/* 胶片卡的镜头行是紧凑列表,编辑器压到两行高即可。 */
+.roll-shot-editor .shot-description-editor {
+  min-height: 2rem;
+}
+
+/* 制片 flow 分镜节点:对齐原 textarea 的 min-h-14。 */
+.flow-shot-editor .shot-description-editor {
+  min-height: 3.5rem;
+}
+
+/* React Flow 的节点默认 user-select:none;分镜正文(含人物标签)必须能划选复制。 */
+.flow-shot-editor,
+.flow-shot-editor .shot-description-editor,
+.flow-shot-editor .shot-description-editor * {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.flow-shot-editor .shot-description-editor {
+  cursor: text;
+}
+
+.scene-script-reader,
+.dl-node-script-surface {
+  --dl-paper-bg: #fafaf8;
+  background-color: var(--dl-paper-bg);
+}
+
+.dark :is(.scene-script-reader, .dl-node-script-surface) {
+  --dl-paper-bg: var(--card);
+}
+
+.scene-script-reader {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--muted-foreground) 45%, transparent) transparent;
+}
+
+.dl-node-script-preview .dl-script-editor {
+  --dl-paper-bg: transparent;
+  --dl-paper-noise: none;
+  --dl-page-shadow: none;
+  --dl-desk-bg: transparent;
+  --dl-paper-gutter: 0px;
+  --dl-font-size: 0.75rem;
+  --dl-line-height: 1.5;
+}
+
+.dl-node-script-preview .dl-script-editor .dl-paper .ProseMirror {
+  padding: 0.5rem 0.625rem;
+  overflow-wrap: anywhere;
+}
+
+/* 节点剧本弹窗:普通模式也让纸面撑满弹窗内容区,而不是只剩一小截。
+   分页模式继续按整页高度和页缝渲染,超出一屏时由外层滚动。 */
+.dl-node-script-dialog .dl-script-editor {
+  --dl-desk-bg: transparent;
+  height: 100%;
+  min-height: 100%;
+}
+
+.dl-node-script-dialog .dl-script-paged {
+  --dl-desk-bg: var(--muted);
+}
+
+.dl-node-script-dialog .dl-editor-pane {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.dl-node-script-dialog .dl-script-single-scene:not(.dl-script-paged) .dl-paper {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+@media (width >= 80rem) {
+  .dl-node-script-dialog {
+    --dl-agent-pane-width: 25rem;
+    transition: max-width 350ms var(--resize-ease);
+  }
+
+  .dl-node-script-dialog[data-agent-open='true'] {
+    max-width: calc(55rem + var(--dl-agent-pane-width));
+  }
+
+  .dl-node-agent-drawer {
+    position: relative;
+    isolation: isolate;
+    overflow: clip;
+    visibility: hidden;
+    width: 0;
+  }
+
+  .dl-node-script-dialog[data-agent-open='true'] .dl-node-agent-drawer {
+    visibility: visible;
+    width: var(--dl-agent-pane-width);
+  }
+
+  .dl-node-agent-pane {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 0;
+    width: var(--dl-agent-pane-width);
+    transform: translateX(100%);
+    transition: transform 400ms var(--resize-ease);
+  }
+
+  .dl-node-script-dialog[data-agent-open='true'] .dl-node-agent-pane {
+    transform: translateX(0);
+  }
+
+  .dl-node-agent-drawer::after {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    z-index: 20;
+    border-inline-start: 1px solid var(--border);
+    pointer-events: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .dl-node-script-dialog,
+    .dl-node-agent-drawer {
+      transition: none;
+    }
+  }
+}
+
+.scene-script-reader .dl-script-editor {
+  --dl-paper-bg: inherit;
+  --dl-desk-bg: transparent;
+  --dl-page-shadow: none;
+}
+
+.scene-script-reader .dl-outline {
+  display: none;
+}
+
+.scene-script-reader .dl-script-editor .dl-paper {
+  --dl-paper-gutter: 0px;
+  width: 100%;
+  min-height: 0;
+}
+
+.scene-script-reader .dl-script-editor .dl-paper .ProseMirror {
+  padding-inline: clamp(1rem, 8vw, 6rem);
+  overflow-wrap: anywhere;
+}
+
+.scene-script-reader .dl-script-editor.dl-format-hollywood .dl-paper .ProseMirror {
+  padding-inline-start: clamp(1rem, 11vw, 9rem);
+}
+
+.scene-script-reader .dl-format-hollywood [data-block-type='character-cue'] {
+  padding-inline: min(174px, 28%) min(164px, 27%);
+}
+
+.scene-script-reader .dl-format-hollywood :is([data-block-type='dialogue'], [data-block-type='parenthetical']) {
+  padding-inline: min(90px, 16%);
+}
+
+.scene-script-reader .ProseMirror .dl-heading-segment {
+  cursor: text;
+}
+
+.scene-script-reader .ProseMirror .dl-heading-segment:not(.dl-heading-segment-placeholder):hover {
+  background: none;
+}
+
+/* The transition caret target can extend past the paper on narrow screens. */
+.scene-script-reader .dl-transition-tail {
+  display: none;
+}
+
+.scene-script-reader :is(.dl-character-mention, .dl-prop-mention) {
+  pointer-events: none;
+}
+
+/* The writing view renders the scene outline in its own sidebar column, so
+   the outline embedded inside ScriptEditor is hidden in this layout. */
+.dl-script-view .dl-script-editor .dl-outline {
+  display: none;
+}
+
+.dl-script-view[data-playtest-open] .dl-script-editor:not(.dl-script-paged) .dl-paper {
+  width: min(100%, var(--dl-page-width, 816px));
+}
+
+.dl-script-view[data-playtest-open] .dl-script-editor:not(.dl-script-paged) .dl-paper .ProseMirror {
+  padding-left: min(var(--dl-page-margin-left, 96px), 13%);
+  padding-right: min(var(--dl-page-margin-right, 96px), 13%);
+  overflow-wrap: anywhere;
+}
+
+.dl-script-view[data-playtest-open] .dl-format-hollywood:not(.dl-script-paged) .dl-paper .ProseMirror {
+  padding-left: min(var(--dl-page-margin-left, 144px), 19%);
+}
+
+.dl-script-view[data-playtest-open] .dl-format-hollywood:not(.dl-script-paged) [data-block-type='character-cue'] {
+  padding-left: min(174px, 32%);
+  padding-right: min(164px, 31%);
+}
+
+.dl-script-view[data-playtest-open] .dl-format-hollywood:not(.dl-script-paged)
+  :is([data-block-type='dialogue'], [data-block-type='parenthetical']) {
+  padding-inline: min(90px, 17%);
+}
+
+/* Canvas order connectors: the dash pattern (2 10, set on the path) marches
+   along the stroke so the line reads as flowing in the shot order. */
+.canvas-connector-flow {
+  animation: canvas-connector-flow 0.9s linear infinite;
+}
+
+@keyframes canvas-connector-flow {
+  to {
+    stroke-dashoffset: -12;
+  }
+}
+
+.dl-gen-dots {
+  --dot-rest: #87958f;
+  --dot-peak: #355872;
+  display: inline-flex;
+  gap: 2px;
+}
+
+.dark .dl-gen-dots {
+  --dot-rest: #77827f;
+  --dot-peak: #adc7de;
+}
+
+.dl-gen-dots > span {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background-color: var(--dot-rest);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dl-gen-dots > span {
+    animation: dl-gen-dot-breathe 1.9s ease-in-out infinite;
+  }
+  .dl-gen-dots > :nth-child(2) { animation-delay: 180ms; }
+  .dl-gen-dots > :nth-child(3) { animation-delay: 360ms; }
+}
+
+@keyframes dl-gen-dot-breathe {
+  50% { background-color: var(--dot-peak); }
+}
+
+/* 先合成旧图、模糊层和点阵，再由它们共用的容器裁剪圆角。
+   如果遮罩单独绘制圆角，边缘的半透明像素会透出旧图的亮线。 */
+:has(> .dl-media-busy):not(.dl-entity-card-media > *),
+.dl-entity-card-media {
+  clip-path: border-box;
+}
+
+.dl-entity-card-media {
+  mask-image: linear-gradient(black, black);
+}
+
+.dl-media-busy-surface {
+  backdrop-filter: blur(3px) saturate(0.85);
+}
+
+/* 制片画布卡片(Flora 参考的中性卡片):统一底色/边框/圆角,Light 带柔和
+ * 阴影,Dark 无阴影;hover 只提高边框对比。选中时叠加 2px 边线,
+ * 默认取 --outline-active。 */
+.dl-flow-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 1.5rem;
+  box-shadow: var(--shadow-flow-card);
+  transition:
+    border-color 150ms ease-out,
+    box-shadow 150ms ease-out;
+}
+
+.dl-flow-card:hover {
+  border-color: color-mix(in oklab, var(--foreground) 30%, transparent);
+}
+
+/* 选中聚焦边线:box-shadow 画在盒外 2px,与卡片阴影复合;Dark 的阴影占位
+ * 是全透明层,复合后只剩聚焦环。 */
+.react-flow__node.selected .dl-flow-card {
+  box-shadow:
+    0 0 0 2px var(--outline-active),
+    var(--shadow-flow-card);
+}
+
+/* Field 分组容器:细描边 + 极淡填充,颜色由 Field 节点的 data-field-color 驱动。 */
+.dl-flow-field {
+  --field-color: #78716c;
+}
+
+.dark .dl-flow-field {
+  --field-color: #d6d3d1;
+}
+
+.dl-flow-field[data-field-color='cyan'] {
+  --field-color: #0891b2;
+}
+
+.dark .dl-flow-field[data-field-color='cyan'] {
+  --field-color: #67e8f9;
+}
+
+.dl-flow-field[data-field-color='lime'] {
+  --field-color: #65a30d;
+}
+
+.dark .dl-flow-field[data-field-color='lime'] {
+  --field-color: #bef264;
+}
+
+.dl-flow-field[data-field-color='purple'] {
+  --field-color: #7c3aed;
+}
+
+.dark .dl-flow-field[data-field-color='purple'] {
+  --field-color: #c4b5fd;
+}
+
+.dl-flow-field[data-field-color='orange'] {
+  --field-color: #ea580c;
+}
+
+.dark .dl-flow-field[data-field-color='orange'] {
+  --field-color: #fdba74;
+}
+
+.dl-flow-field[data-field-color='red'] {
+  --field-color: #dc2626;
+}
+
+.dark .dl-flow-field[data-field-color='red'] {
+  --field-color: #fca5a5;
+}
+
+.dl-flow-field[data-field-color='green'] {
+  --field-color: #16a34a;
+}
+
+.dark .dl-flow-field[data-field-color='green'] {
+  --field-color: #86efac;
+}
+
+.dl-flow-field[data-field-color='pink'] {
+  --field-color: #db2777;
+}
+
+.dark .dl-flow-field[data-field-color='pink'] {
+  --field-color: #f9a8d4;
+}
+
+.dl-flow-field[data-field-color='teal'] {
+  --field-color: #0d9488;
+}
+
+.dark .dl-flow-field[data-field-color='teal'] {
+  --field-color: #5eead4;
+}
+
+.dl-flow-field-surface {
+  border: 1.5px solid color-mix(in srgb, var(--field-color) 55%, transparent);
+  background: color-mix(in srgb, var(--field-color) 4%, transparent);
+  transition:
+    border-color 150ms ease-out,
+    background-color 150ms ease-out,
+    box-shadow 150ms ease-out;
+}
+
+.dl-flow-field:hover .dl-flow-field-surface,
+.react-flow__node.selected .dl-flow-field-surface {
+  border-color: color-mix(in srgb, var(--field-color) 82%, transparent);
+  background: color-mix(in srgb, var(--field-color) 6%, transparent);
+}
+
+.react-flow__node.selected .dl-flow-field-surface {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--field-color) 45%, transparent);
+}
+
+.dl-flow-field-title {
+  border: 1px solid color-mix(in srgb, var(--field-color) 38%, var(--border));
+  background: color-mix(in srgb, var(--field-color) 8%, var(--card));
+  box-shadow: 0 2px 8px -4px rgb(0 0 0 / 0.22);
+  transition:
+    border-color 150ms ease-out,
+    background-color 150ms ease-out;
+}
+
+.dl-flow-field:hover .dl-flow-field-title,
+.react-flow__node.selected .dl-flow-field-title {
+  border-color: color-mix(in srgb, var(--field-color) 65%, var(--border));
+}
+
+.dl-flow-field .react-flow__resize-control.handle {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  border: 1.5px solid var(--background);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.28);
+}
+
+.dl-interactive-canvas.react-flow {
+  --interactive-play-route: #287a24;
+  background-color: #f0f1ee;
+}
+.dark .dl-interactive-canvas.react-flow {
+  --interactive-play-route: #86e86a;
+  background-color: #121414;
+}
+.dl-interactive-flow-card {
+  --interactive-node-face: #fffefa;
+  --interactive-node-ink: #565e5d;
+  --interactive-sheet: #e2e2d8;
+  --interactive-node-custom-border: color-mix(in oklab, var(--interactive-node-color) 50%, #737373);
+  --interactive-node-border: color-mix(in srgb, var(--interactive-node-ink) 30%, var(--interactive-node-face));
+  --interactive-node-focus: var(--interactive-node-color, var(--outline-active));
+  --interactive-node-shadow: 0 4px 9px -6px #15191255;
+  width: 228px;
+  min-height: 156px;
+  isolation: isolate;
+  border-color: var(--interactive-node-custom-border, var(--interactive-node-border));
+  border-radius: 10px;
+  background: var(--interactive-node-face);
+  box-shadow: var(--interactive-node-shadow);
+}
+.dark .dl-interactive-flow-card {
+  --interactive-node-face: #252829;
+  --interactive-node-ink: #b4bab6;
+  --interactive-sheet: #393d37;
+  --interactive-node-shadow: 0 4px 10px -5px #0009;
+}
+.dl-interactive-flow-card[data-kind='text-image'] {
+  --interactive-node-face: #fffdf5;
+  --interactive-sheet: #dedccf;
+}
+.dark .dl-interactive-flow-card[data-kind='text-image'] {
+  --interactive-node-face: #30322e;
+  --interactive-sheet: #5a6055;
+}
+.dl-interactive-flow-card[data-kind='text-image']::before {
+  content: '';
+  position: absolute;
+  inset: -6px 6px 6px 5px;
+  z-index: -1;
+  border: 1px solid var(--interactive-node-border);
+  border-radius: 8px 10px 0 0;
+  background: var(--interactive-sheet);
+  clip-path: inset(0 0 calc(100% - 5px) 0);
+  pointer-events: none;
+}
+.dl-interactive-flow-card:is([data-kind='jump'], [data-kind='external']) {
+  width: 192px;
+  min-height: 136px;
+  border-radius: 6px 18px 6px 6px;
+  background: linear-gradient(110deg, color-mix(in srgb, #438a81 10%, var(--interactive-node-face)), var(--interactive-node-face));
+}
+.dl-interactive-flow-card:is(:hover, [data-relation]) {
+  border-color: var(--interactive-node-custom-border, var(--interactive-node-ink));
+}
+.dl-interactive-flow-card[data-current] { --interactive-node-focus: var(--interactive-play-route); }
+.react-flow__node:is(.selected, :focus-visible) .dl-interactive-flow-card,
+.dl-interactive-flow-card[data-current] {
+  border-color: var(--interactive-node-focus);
+  box-shadow: 0 0 0 1px var(--interactive-node-focus), var(--interactive-node-shadow);
+}
+.dl-interactive-node-header {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 2px;
+  flex: none;
+  height: 66px;
+  padding: 8px 10px;
+  overflow: hidden;
+  border-radius: 9px 9px 0 0;
+  border-bottom: 1px solid #0003;
+  background: #262624 url('./interactive/covers/screenplay.webp') center / cover no-repeat;
+  color: white;
+}
+[data-kind='realtime'] > .dl-interactive-node-header {
+  background-image: url('./interactive/covers/realtime.webp');
+}
+[data-kind='video'] > .dl-interactive-node-header {
+  background-image: url('./interactive/covers/video.webp');
+}
+:is([data-kind='jump'], [data-kind='external']) > .dl-interactive-node-header {
+  height: 55px;
+  border-radius: 5px 17px 0 0;
+  background-image: url('./interactive/covers/destination.webp');
+}
+.dl-interactive-node-film {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: transparent;
+}
+.dl-interactive-node-film > svg { display: none; }
+.dl-interactive-node-type, .dl-interactive-node-role, .dl-interactive-node-playback {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 14px;
+}
+.dl-interactive-node-type svg { width: 13px; height: 13px; }
+.dl-interactive-node-type,
+.dl-interactive-node-role {
+  background: #141c20cf;
+  color: #fff;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+.dl-interactive-node-flags { display: flex; align-items: center; gap: 3px; }
+.dl-interactive-node-role svg, .dl-interactive-node-playback svg { width: 10px; height: 10px; }
+.dl-interactive-node-playback {
+  border-radius: 50%;
+  padding: 2px;
+  background: var(--interactive-play-route);
+  color: var(--interactive-node-face);
+}
+.dl-interactive-node-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: stretch;
+  min-height: 0;
+  padding: 10px 14px 12px;
+}
+.dl-interactive-node-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 20px;
+}
+.dl-interactive-node-excerpt {
+  margin-top: 4px;
+  color: var(--interactive-node-ink);
+  font-size: 12px;
+  line-height: 16px;
+}
+.dl-interactive-node-title, .dl-interactive-node-badges, .dl-interactive-node-destination { flex-shrink: 0; }
+.dl-interactive-node-badges, .dl-interactive-node-destination {
+  margin-top: auto;
+  padding-top: 9px;
+}
+.dl-interactive-node-badges { flex-wrap: wrap; gap: 5px; }
+.dl-interactive-node-destination { color: var(--interactive-node-ink); }
+.dl-interactive-overview :is(.dl-interactive-node-excerpt, .dl-interactive-node-badges) { visibility: hidden; }
+.dl-interactive-overview .dl-interactive-node-title { font-size: 16px; }
+.dl-interactive-node-interaction {
+  --interaction-tone: #3c6e9b;
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid color-mix(in oklab, var(--interaction-tone) 20%, transparent);
+  border-radius: 5px;
+  background: color-mix(in oklab, var(--interaction-tone) 8%, var(--card));
+  padding: 2px 6px;
+  color: color-mix(in oklab, var(--interaction-tone) 72%, var(--foreground));
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 14px;
+}
+
+.dark .dl-interactive-node-interaction {
+  color: color-mix(in oklab, var(--interaction-tone) 43%, var(--foreground));
+}
+
+.dl-interactive-node-interaction[data-interaction='path-choice'] { --interaction-tone: #6654a1; }
+.dl-interactive-node-interaction[data-interaction='action'] { --interaction-tone: #a05843; }
+.dl-interactive-node-interaction[data-interaction='unlock'] { --interaction-tone: #936522; }
+.dl-interactive-node-interaction[data-interaction='draw'] { --interaction-tone: #2b7d63; }
+
+/* The port follows the actual silhouette, including compact cross-canvas nodes. */
+.dl-interactive-flow-card .dl-interactive-node-port {
+  top: 50%;
+  z-index: 1;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid var(--interactive-node-ink);
+  background: var(--card);
+  box-shadow: 0 0 0 1px var(--card);
+}
+
+.dl-interactive-node-port.source,
+.dl-interactive-node-port.connectionindicator:hover {
+  background: var(--interactive-node-ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dl-interactive-flow-card { transition: none; }
+}
+
+/* Flora 光标语义:空白画布保持普通箭头,按下拖动时切换为抓取;卡片本身
+ * 可拖动,因此显示抓手;按钮和连线端点统一使用手型。 */
+.production-flow .react-flow__pane,
+.production-flow .react-flow__pane.draggable,
+.production-flow .react-flow__pane.selection {
+  cursor: default;
+}
+
+.production-flow .react-flow__pane.dragging {
+  cursor: grabbing;
+}
+
+.production-flow [data-canvas-mode='pan'] .react-flow__pane:not(.dragging) {
+  cursor: grab;
+}
+
+.production-flow [data-canvas-mode='pan'] :is(.react-flow__viewport, .react-flow__node-toolbar, .react-flow__nodesselection),
+.production-flow [data-canvas-mode='pan'] :is(.react-flow__viewport, .react-flow__node-toolbar, .react-flow__nodesselection) * {
+  pointer-events: none !important;
+}
+
+.production-flow .react-flow__node.draggable {
+  cursor: grab;
+}
+
+.production-flow .react-flow__node.draggable.dragging {
+  cursor: grabbing;
+}
+
+.production-flow .react-flow__handle.connectionindicator {
+  cursor: pointer;
+}
+
+.production-flow button:not(:disabled):not([class*='cursor-']),
+.production-flow [role='button']:not([aria-disabled='true']):not([class*='cursor-']),
+.production-flow [role='checkbox']:not([aria-disabled='true']):not([class*='cursor-']),
+.production-flow [role='switch']:not([aria-disabled='true']):not([class*='cursor-']) {
+  cursor: pointer;
+}
+
+/* 框选使用主题前景色的黑白灰色阶,不用 React Flow 默认的蓝色虚线。 */
+.production-flow .react-flow {
+  --xy-selection-background-color: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --xy-selection-border: 1px solid color-mix(in oklab, var(--foreground) 52%, transparent);
+}
+
+/* 图片编辑器始终使用深色底,框选沿用制片画布 Dark 主题的前景色阶。 */
+.image-editor-marquee {
+  background: color-mix(in oklab, #eeeeec 7%, transparent);
+  border: 1px solid color-mix(in oklab, #eeeeec 52%, transparent);
+}
+
+/* React Flow 自带缩放控件:改半透明浮动面板(Flora 式),细边框 + 轻背景 +
+ * backdrop blur;仅制片画布使用 Controls,不影响自绘分镜画布。 */
+.react-flow__controls {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  box-shadow: var(--shadow-flow-card);
+}
+
+.react-flow__controls-button {
+  background: color-mix(in oklab, var(--card) 80%, transparent);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--border);
+}
+
+.react-flow__controls-button:last-child {
+  border-bottom: 0;
+}
+
+.react-flow__controls-button:hover {
+  background: var(--fill-hover);
+}
+
+.react-flow__controls-button svg {
+  fill: var(--foreground);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .canvas-connector-flow {
+    animation: none;
+  }
+}
+
+.outline-page {
+  --dl-paper-bg: #fafaf8;
+  --dl-desk-bg: transparent;
+  --dl-page-width: min(816px, calc(100% - 48px));
+  --dl-page-height: 1056px;
+  --dl-page-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.08),
+    0 8px 24px rgba(0, 0, 0, 0.10);
+}
+
+.dark .outline-page {
+  --dl-paper-bg: var(--card, #232323);
+  --dl-desk-bg: var(--background, #161616);
+  --dl-page-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.4),
+    0 8px 24px rgba(0, 0, 0, 0.5);
+}
+
+.outline-paper {
+  --dl-font-family:
+    'Courier New',
+    Courier,
+    'Noto Serif SC',
+    'Songti SC',
+    'Songti TC',
+    SimSun,
+    serif;
+  padding: 16px 0 64px;
+}
+
+.outline-paper .dl-paper {
+  --dl-paper-gutter: 0px;
+}
+
+.outline-document-title {
+  margin:
+    var(--dl-page-margin-top, 32px)
+    var(--dl-page-margin-right, 96px)
+    1.5rem
+    var(--dl-page-margin-left, 96px);
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 0.75rem;
+  color: var(--muted-foreground);
+  font-family: var(--dl-font-family);
+  font-size: 1.5rem;
+  font-weight: 500;
+  line-height: 1.5;
+  user-select: none;
+}
+
+.text-node-markdown {
+    @apply flex-1 text-sm leading-6 wrap-anywhere outline-none;
+}
+
+.text-node-markdown > * + * {
+    @apply mt-2;
+}
+
+.text-node-markdown .is-editor-empty:first-child::before {
+    @apply pointer-events-none float-left h-0 text-muted-foreground/50;
+    content: attr(data-placeholder);
+}
+
+.text-node-markdown :is(h1, h2, h3, h4, h5, h6) {
+    @apply leading-snug font-semibold;
+}
+
+.text-node-markdown h1 {
+    @apply text-xl;
+}
+
+.text-node-markdown h2 {
+    @apply text-lg;
+}
+
+.text-node-markdown h3 {
+    @apply text-base;
+}
+
+.text-node-markdown ul {
+    @apply list-disc pl-5;
+}
+
+.text-node-markdown ol {
+    @apply list-decimal pl-5;
+}
+
+.text-node-markdown ul[data-type="taskList"] {
+    @apply list-none pl-0;
+}
+
+.text-node-markdown ul[data-type="taskList"] > li {
+    @apply flex items-baseline gap-2;
+}
+
+.text-node-markdown ul[data-type="taskList"] > li > div {
+    @apply min-w-0 flex-1;
+}
+
+.text-node-markdown blockquote {
+    @apply border-l-2 border-border pl-3 text-muted-foreground;
+}
+
+.text-node-markdown pre {
+    @apply overflow-x-auto rounded-md bg-muted p-2 text-xs;
+}
+
+.text-node-markdown :not(pre) > code {
+    @apply rounded bg-muted px-1 text-xs;
+}
+
+.text-node-markdown a {
+    @apply text-accent-action underline underline-offset-2;
+}
+
+.text-node-markdown hr {
+    @apply border-border;
+}
+
+.text-node-markdown img {
+    @apply max-w-full rounded-md;
+}
+
+.text-node-markdown table {
+    @apply w-full border-collapse text-left text-xs;
+}
+
+.text-node-markdown :is(th, td) {
+    @apply min-w-16 border border-border px-2 py-1 align-top;
+}
+
+.text-node-markdown th {
+    @apply bg-muted;
+}
+
+.outline-markdown-editor,
+.outline-markdown-source {
+  min-height: var(--dl-page-height);
+  color: var(--foreground);
+  font-size: 1rem;
+  line-height: 1.9;
+  outline: none;
+}
+
+.outline-markdown-editor {
+  cursor: text;
+  font-family: var(--dl-font-family);
+}
+
+.outline-markdown-editor p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: var(--muted-foreground);
+  pointer-events: none;
+  white-space: pre-wrap;
+}
+
+.outline-markdown-source {
+  display: block;
+  width: 100%;
+  resize: none;
+  border: 0;
+  background: transparent;
+  padding: 32px 96px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.875rem;
+  line-height: 1.9;
+}
+
+.outline-selection-toolbar {
+  position: fixed;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--popover);
+  padding: 4px;
+  color: var(--popover-foreground);
+  box-shadow:
+    0 4px 12px rgba(0, 0, 0, 0.08),
+    0 12px 32px rgba(0, 0, 0, 0.10);
+  visibility: hidden;
+  animation: outline-toolbar-in 150ms ease-out;
+}
+
+.outline-selection-toolbar[data-positioned='true'] {
+  visibility: visible;
+}
+
+.outline-toolbar-divider {
+  width: 1px;
+  height: 18px;
+  margin: 0 3px;
+  background: var(--border);
+}
+
+.outline-selection-toolbar button[data-active],
+.outline-selection-toolbar button[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+@keyframes outline-toolbar-in {
+  from { opacity: 0; transform: translateY(3px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.outline-markdown-editor > :first-child {
+  margin-top: 0;
+}
+
+.outline-markdown-editor h1 {
+  margin: 0 0 1rem;
+  font-size: 1.875rem;
+  font-weight: 600;
+  line-height: 1.45;
+  letter-spacing: -0.025em;
+}
+
+.outline-markdown-editor p {
+  margin: 0 0 1rem;
+}
+
+.outline-markdown-editor h2 {
+  margin: 1.75rem 0 0.75rem;
+  color: var(--foreground);
+  font-size: 1.375rem;
+  font-weight: 600;
+  line-height: 1.45;
+  letter-spacing: -0.02em;
+}
+
+.outline-markdown-editor h3 {
+  margin: 1.5rem 0 0.5rem;
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.55;
+}
+
+.outline-markdown-editor blockquote {
+  margin: 1rem 0;
+  border-left: 3px solid var(--foreground);
+  padding-left: 1rem;
+}
+
+.outline-markdown-editor blockquote p {
+  margin: 0.25rem 0;
+}
+
+.outline-markdown-editor hr {
+  margin: 2rem 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.outline-markdown-editor ul {
+  margin: 0.75rem 0 1rem;
+  padding-left: 1.5rem;
+  list-style: disc;
+}
+
+.outline-markdown-editor ol {
+  margin: 0.75rem 0 1rem;
+  padding-left: 1.5rem;
+  list-style: decimal;
+}
+
+.outline-markdown-editor li {
+  margin: 0.25rem 0;
+}
+
+.outline-markdown-editor li > p {
+  margin: 0;
+}
+
+.outline-markdown-editor strong {
+  font-weight: 600;
+}
+
+@media (max-width: 720px) {
+  .outline-page {
+    --dl-page-width: calc(100% - 24px);
+  }
+
+  .outline-document-title {
+    margin-right: 48px;
+    margin-left: 48px;
+  }
+
+  .outline-paper .dl-paper .outline-markdown-editor,
+  .outline-markdown-source {
+    padding-right: 48px;
+    padding-left: 48px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .outline-selection-toolbar {
+    animation: none;
+  }
+}
+
+
+/* PI Agent 思考指示器——matrix-dot-loader(transitions.dev P33)同款配方:
+   4×4 的 2px 点阵共享一个 1200ms 颜色脉冲,逐点 animation-delay 错相。
+   采用 centre-pulse 变体:内圈 4 点先亮,外圈 12 点滞后 192ms 跟进。
+   颜色用 muted-foreground 混合,light/dark 主题自动适配。 */
+.pi-thinking-dot {
+  background-color: color-mix(in oklab, var(--muted-foreground) 30%, transparent);
+  animation: pi-thinking-pulse 1.2s ease-in-out infinite;
+  animation-delay: calc(var(--d, 0) * 1ms);
+}
+
+@keyframes pi-thinking-pulse {
+  0%, 45%, 100% {
+    background-color: color-mix(in oklab, var(--muted-foreground) 30%, transparent);
+  }
+  15% {
+    background-color: color-mix(in oklab, var(--muted-foreground) 85%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pi-thinking-dot {
+    animation: none;
+  }
+}
+
+/* Agent 活动流单行思考标题:低对比文字上扫过一道 muted 高光。 */
+.pi-thinking-shimmer {
+  color: color-mix(in oklab, var(--muted-foreground) 70%, transparent);
+  background: linear-gradient(
+    90deg,
+    color-mix(in oklab, var(--muted-foreground) 70%, transparent) 0%,
+    var(--foreground) 50%,
+    color-mix(in oklab, var(--muted-foreground) 70%, transparent) 100%
+  );
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: pi-thinking-shimmer 1.8s linear infinite;
+}
+
+@keyframes pi-thinking-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pi-thinking-shimmer {
+    color: var(--muted-foreground);
+    background: none;
+    -webkit-text-fill-color: currentColor;
+    animation: none;
+  }
+}
+
+.dl-generation-queue {
+  --queue-bubble: 1.625rem;
+  --queue-width: var(--queue-bubble);
+  --queue-gutter: 2rem;
+  --queue-list-height: min(40dvh, 16rem);
+  --queue-title-opacity: 0;
+  --queue-duration: 150ms;
+  --queue-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  inline-size: var(--queue-width);
+  max-inline-size: calc(100vw - var(--queue-gutter));
+  border-radius: 999px;
+  transition: inline-size var(--queue-duration) var(--queue-ease), border-radius var(--queue-duration) var(--queue-ease);
+}
+
+.dl-generation-queue[data-chat-open='true'] {
+  --queue-list-height: min(16rem, max(2rem, calc(40vh - 4.75rem)));
+}
+
+.dl-generation-queue[data-open='false']:has(.dl-generation-queue-toggle:focus-visible) {
+  --queue-width: 5.5rem;
+  --queue-title-opacity: 1;
+}
+
+@media (hover: hover) {
+  .dl-generation-queue[data-open='false']:hover {
+    --queue-width: 5.5rem;
+    --queue-title-opacity: 1;
+  }
+}
+
+.dl-generation-queue[data-open='true'] {
+  --queue-width: 18rem;
+  --queue-title-opacity: 1;
+  --queue-duration: 250ms;
+  border-radius: 0.75rem;
+}
+
+.dl-generation-queue-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  block-size: calc(var(--queue-bubble) - 2px);
+  transition: block-size var(--queue-duration) var(--queue-ease);
+}
+
+.dl-generation-queue[data-open='true'] .dl-generation-queue-header {
+  block-size: 2.5rem;
+}
+
+.dl-generation-queue-toggle {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  block-size: 100%;
+}
+
+.dl-generation-queue-title {
+  opacity: var(--queue-title-opacity);
+  transition: opacity 150ms ease;
+}
+
+.dl-generation-queue-count {
+  min-inline-size: calc(var(--queue-bubble) - 2px);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.dl-generation-queue-caret {
+  display: grid;
+  place-items: center;
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  margin-inline-end: 0.375rem;
+  border-radius: 999px;
+  transition: background-color 150ms ease;
+}
+
+@media (hover: hover) {
+  .dl-generation-queue-caret:hover {
+    background-color: var(--fill-hover);
+  }
+}
+
+.dl-generation-queue-caret:focus-visible {
+  box-shadow: 0 0 0 2px var(--ring);
+}
+
+.dl-generation-queue-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows var(--queue-duration) var(--queue-ease), opacity 150ms ease;
+}
+
+.dl-generation-queue[data-open='true'] .dl-generation-queue-body {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.dl-generation-queue-items {
+  max-block-size: var(--queue-list-height);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dl-generation-queue,
+  .dl-generation-queue-header,
+  .dl-generation-queue-title,
+  .dl-generation-queue-body,
+  .dl-generation-queue-caret {
+    transition: none;
+  }
+}
+
+:root:has([data-stage-agent-launcher]) .stage-editor {
+  --stage-launcher-clearance: 5.25rem;
+}
+
+.stage-editor-canvas {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.stage-editor-canvas .cs-toolbar-tray:has([data-stage-cover]) > .cs-toolbar-group:has([data-stage-cover]) {
+  order: 1;
+}
+
+.stage-editor-canvas .cs-toolbar-tray:has([data-stage-cover]) > .cs-toolbar-group:nth-child(2) {
+  order: 2;
+}
+
+.stage-editor-canvas [data-stage-cover] {
+  order: 1;
+}
+
+.stage-editor-status {
+  @apply pointer-events-none absolute top-16 left-1/2 z-30 flex w-max max-w-[90%] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-md bg-background/90 px-3 py-1.5 text-center text-xs shadow-sm;
+}
+
+.stage-editor-status button {
+  @apply pointer-events-auto;
+}
+
+/* @mention tag hover/click card: the injected full EntityCard needs an
+   explicit width — the popover shell (script-react) is positioning-only. */
+.dl-entity-mention-card {
+  /* 四边各留 2px 跑道:卡片本体用 Tailwind ring-1 描边(ring 画在盒外 1px),
+     本层 overflow-y:auto 会按规范把 overflow-x 强制为 auto,溢出内容在
+     padding 盒边缘被裁剪——不留跑道时 ring 的直边被裁掉,视觉上只剩四
+     个角有边线。 */
+  width: 324px;
+  padding: 2px;
+  /* 超高的卡片在屏内滚动,定位侧按可视高度居中/夹取。 */
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+}
+.dl-entity-mention-card-missing {
+  padding: 12px 14px;
+  background: var(--popover, #fff);
+  border: 1px solid var(--border, #d8dcd9);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+}
+
+/* Icon swap(transitions.dev icon-swap 同款配方):两个图标叠在同一 grid 单元,
+ * 由外层 data-state="a"/"b" 切换——匹配的图标淡入,另一枚以 blur+scale 淡出。
+ * 动效令牌与 motion-token 规范一致:250ms ease-in-out 对称。
+ * 不要加 will-change:它会把每枚图标的光栅冻结在 0.25 起始缩放,
+ * 大图标放大时会模糊像素化。 */
+.t-icon-swap {
+  position: relative;
+  display: inline-grid;
+}
+
+.t-icon-swap .t-icon {
+  grid-area: 1 / 1;
+  transition:
+    opacity   var(--icon-swap-dur) var(--icon-swap-ease),
+    filter    var(--icon-swap-dur) var(--icon-swap-ease),
+    transform var(--icon-swap-dur) var(--icon-swap-ease);
+}
+
+.t-icon-swap[data-state='a'] .t-icon[data-icon='a'],
+.t-icon-swap[data-state='b'] .t-icon[data-icon='b'] {
+  opacity: 1;
+  filter: blur(0);
+  transform: scale(1);
+}
+
+.t-icon-swap[data-state='a'] .t-icon[data-icon='b'],
+.t-icon-swap[data-state='b'] .t-icon[data-icon='a'] {
+  opacity: 0;
+  filter: blur(var(--icon-swap-blur));
+  transform: scale(var(--icon-swap-start-scale));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .t-icon-swap .t-icon {
+    transition: none !important;
+  }
+}
+
+/* Toggle(transitions.dev toggle 同款配方):开关拇指两段过冲
+ * (冲过终点 → 回摆 → 落定),轨道底色在独立的 --toggle-track 时钟上交叉淡化。
+ * 需 JS 配合:根节点挂 data-on="true"/"false",首次交互后加 .is-init,
+ * 否则挂载时每个选中的开关都会播一次回程弹跳。
+ * --toggle-travel 按 data-size 覆盖:default 14px / sm 10px
+ * (32px 轨 - 16px 拇指 - 2px 边距;24px 轨 - 12px 拇指 - 2px 边距)。
+ * 配方在根上声明 transition,替代 Switch 原先的 Tailwind transition-all,
+ * 保留 ring(box-shadow)与 border-color 的淡化。 */
+.t-toggle {
+  transition:
+    background-color var(--toggle-track) var(--toggle-ease),
+    border-color     var(--toggle-track) var(--toggle-ease),
+    box-shadow       var(--toggle-track) var(--toggle-ease);
+}
+
+.t-toggle[data-size='default'] { --toggle-travel: 14px; }
+.t-toggle[data-size='sm'] { --toggle-travel: 10px; }
+
+.t-toggle-thumb { translate: 0 0; will-change: translate; }
+.t-toggle[data-on='true'] .t-toggle-thumb { translate: var(--toggle-travel) 0; }
+.t-toggle.is-init[data-on='true'] .t-toggle-thumb { animation: t-toggle-on var(--toggle-dur) var(--toggle-ease) both; }
+.t-toggle.is-init[data-on='false'] .t-toggle-thumb { animation: t-toggle-off var(--toggle-dur) var(--toggle-ease) both; }
+
+@keyframes t-toggle-on {
+  0%   { translate: 0 0; }
+  55%  { translate: calc(var(--toggle-travel) + var(--toggle-ov1)) 0; }
+  80%  { translate: calc(var(--toggle-travel) - var(--toggle-ov2)) 0; }
+  100% { translate: var(--toggle-travel) 0; }
+}
+
+@keyframes t-toggle-off {
+  0%   { translate: var(--toggle-travel) 0; }
+  55%  { translate: calc(0px - var(--toggle-ov1)) 0; }
+  80%  { translate: var(--toggle-ov2) 0; }
+  100% { translate: 0 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .t-toggle-thumb { animation: none !important; }
+}
+
+/* Input clear with dissolve(transitions.dev input-clear-dissolve 同款配方):
+ * 带清空按钮的输入框(搜索框/筛选框)。点击清空后,已输入文字向下飞出 +
+ * 模糊 + 淡出,每个词下方点起一道柔和光痕,占位文字从上方落回。
+ * 逐帧动画(位移/透明度/光痕渐变栈)只能由 JS 表达,见 ui/input-clear.tsx;
+ * 本块只负责静止状态与令牌。结构:.t-clear 包裹层(外观/尺寸/边框归调用方,
+ * 共享 ui/input-clear 组件已带 Input 同款造型),内叠真实 input、镜像层、
+ * 假占位层、光痕层与清空按钮。镜像层与假占位层的 padding 继承包裹层,
+ * 保证与 input 文字逐像素对齐;input 自身的 placeholder 不要再设。 */
+.t-clear {
+  position: relative;
+  overflow: hidden;
+}
+
+.t-clear-search {
+  position: absolute;
+  inset-inline-start: 0.625rem;
+  top: 50%;
+  z-index: 4;
+  color: var(--muted-foreground);
+  opacity: 0.65;
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.t-clear:focus-within .t-clear-search {
+  color: var(--foreground);
+  opacity: 0.75;
+}
+
+/* 真实 input 铺满包裹层,内边距继承包裹层(含为清空按钮预留的 pe)。 */
+.t-clear > input {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+  padding: inherit;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  outline: none;
+}
+
+.t-clear-mirror,
+.t-clear-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  padding: inherit;
+  pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+  z-index: 2;
+}
+
+.t-clear-placeholder { color: var(--muted-foreground); opacity: 0.5; }
+.t-clear-mirror { opacity: 0; }
+.t-clear.has-value .t-clear-mirror,
+.t-clear.is-clearing .t-clear-mirror { opacity: 1; }
+/* 有值/清空过程中由镜像层代为渲染文字,隐藏 input 字形避免双影。 */
+.t-clear.has-value > input,
+.t-clear.is-clearing > input {
+  -webkit-text-fill-color: transparent;
+}
+.t-clear.has-value .t-clear-placeholder { opacity: 0; }
+
+/* 光痕层:默认空背景;清空时 JS 写入逐词 radial-gradient 栈并逐帧调不透明度。
+ * multiply 压暗底层输入框与描边;Dark 下翻成 screen 并配白色渐变
+ * (JS 按 <html class="dark"> 判定),同样的 alpha 值由压暗改为提亮。
+ * --glow-opacity 在 .dark 下覆盖为 0.85。 */
+.t-clear-glow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 3;
+  mix-blend-mode: multiply;
+}
+
+.dark .t-clear-glow { mix-blend-mode: screen; }
+
+/* 清空按钮:无值时隐藏(input-clear 组件渲染在包裹层内、absolute 定位)。 */
+.t-clear-btn {
+  transition: opacity 150ms ease;
+}
+
+.t-clear:not(.has-value) .t-clear-btn {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .t-clear-glow { opacity: 0 !important; }
+  .t-clear-btn { transition: none !important; }
+}
+
+/* Menu dropdown(transitions.dev menu-dropdown 同款配方):从触发器位置
+ * 生长出来的上下文菜单/下拉/气泡。打开 0.97 → 1 缩放 + 淡入,关闭缩到
+ * 0.99 + 淡出,open/close 非对称。原生用法挂 .t-dropdown + data-origin,
+ * JS 在 .is-open/.is-closing 间切换(close 后延时 --dropdown-close-dur
+ * 移除 .is-closing 再回静止态)。 */
+.t-dropdown {
+  transform-origin: top left;
+  transform: scale(var(--dropdown-pre-scale));
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform var(--dropdown-open-dur) var(--dropdown-ease),
+    opacity   var(--dropdown-open-dur) var(--dropdown-ease);
+  will-change: transform, opacity;
+}
+.t-dropdown[data-origin="top-right"]     { transform-origin: top right; }
+.t-dropdown[data-origin="top-center"]    { transform-origin: top center; }
+.t-dropdown[data-origin="bottom-left"]   { transform-origin: bottom left; }
+.t-dropdown[data-origin="bottom-center"] { transform-origin: bottom center; }
+.t-dropdown[data-origin="bottom-right"]  { transform-origin: bottom right; }
+
+.t-dropdown.is-open {
+  transform: scale(1);
+  opacity: 1;
+  pointer-events: auto;
+}
+.t-dropdown.is-closing {
+  transform: scale(var(--dropdown-closing-scale));
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform var(--dropdown-close-dur) var(--dropdown-ease),
+    opacity   var(--dropdown-close-dur) var(--dropdown-ease);
+}
+
+/* Base UI Popup 适配(Popover/Menu 内容节点挂在共享 ui 组件上):
+ * Base UI 用 data-open/data-closed 属性表达生命周期,关闭时节点保活到
+ * 退场动画结束(与注册表 animate-out 同一机制),因此不需要配方 JS 部分的
+ * .is-open/.is-closing + setTimeout,属性选择器直接对齐。
+ * transform-origin 用定位器注入的 --transform-origin(锚点精确值,含碰撞
+ * 翻转与 alignOffset),比 data-side/data-align 映射更准。 */
+.t-dropdown[data-open] {
+  transform: scale(1);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.t-dropdown[data-closed] {
+  transform: scale(var(--dropdown-closing-scale));
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform var(--dropdown-close-dur) var(--dropdown-ease),
+    opacity   var(--dropdown-close-dur) var(--dropdown-ease);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .t-dropdown { transition: none !important; }
+}
+
+/* Card resize(transitions.dev card-resize 同款配方):容器尺寸状态切换时
+ * 补间 width/height。只在 width/height 有显式值时生效;条件挂载内容
+ * 的展开收起请用 grid-template-rows 0fr↔1fr 技巧,本类不适用。
+ * 配方自带 will-change,仅用于频繁尺寸切换的卡片,静态卡片别挂。 */
+.t-resize {
+  transition:
+    width  var(--resize-dur) var(--resize-ease),
+    height var(--resize-dur) var(--resize-ease);
+  will-change: width, height;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .t-resize {
+    transition: none !important;
+  }
+}
+
+/* Card resize 的 grid 变体:条件挂载内容的展开收起(手风琴)。
+ * 外层 .t-resize-rows 过渡 grid-template-rows,内层固定 .t-resize-rows-content
+ * (min-height:0 + overflow:hidden)收进 0fr 轨道;与 .t-resize 共享 --resize-*
+ * 令牌。折叠时调用方自行补 inert/aria-hidden,内容仍在 DOM 内。
+ * 注意:只收高度;若内容横向占宽(如 nowrap 文本),0fr 行不会压缩宽度,
+ * 需要同时过渡 grid-template-columns 或改用条件挂载。 */
+.t-resize-rows {
+  display: grid;
+  transition: grid-template-rows var(--resize-dur) var(--resize-ease);
+}
+
+.t-resize-rows > .t-resize-rows-content {
+  min-height: 0;
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .t-resize-rows {
+    transition: none !important;
+  }
+}
+
+/* Toast open/close(transitions.dev toast 同款配方):淡入 + 交叉模糊 +
+ * 微缩放,open 慢(350ms)close 快(250ms),单一 class 靠 transition
+ * 取值切换制造非对称。 */
+.t-toast {
+  opacity: 0;
+  transform: translateY(var(--toast-distance)) scale(var(--toast-scale));
+  filter: blur(var(--toast-blur));
+  will-change: transform, opacity, filter;
+  transition:
+    opacity var(--toast-close) var(--toast-ease),
+    transform var(--toast-close) var(--toast-ease),
+    filter var(--toast-close) var(--toast-ease);
+}
+
+.t-toast.is-open {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  filter: blur(0);
+  transition:
+    opacity var(--toast-open) var(--toast-ease),
+    transform var(--toast-open) var(--toast-ease),
+    filter var(--toast-open) var(--toast-ease);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .t-toast {
+    transition: none !important;
+  }
+}
+
+/* 把 toast 配方接到 sonner 上:sonner 用 data-mounted/data-removed 驱动,
+ * 位移沿用它的 var(--y)(多条堆叠的位置偏移由 JS 内联,不能覆盖),
+ * 时长/缓动/模糊/缩放换成本项目令牌。选择器特异性高于 sonner 注入的
+ * 规则;swipe-out 走它自己的 keyframe 动画,不受影响。 */
+[data-sonner-toaster] [data-sonner-toast] {
+  opacity: 0;
+  filter: blur(var(--toast-blur));
+  transform: var(--y) scale(var(--toast-scale));
+  transition:
+    opacity var(--toast-close) var(--toast-ease),
+    transform var(--toast-close) var(--toast-ease),
+    filter var(--toast-close) var(--toast-ease),
+    height 400ms,
+    box-shadow 200ms;
+}
+
+[data-sonner-toaster] [data-sonner-toast][data-mounted='true']:not([data-removed='true']) {
+  opacity: 1;
+  filter: blur(0);
+  transform: var(--y) scale(1);
+  transition:
+    opacity var(--toast-open) var(--toast-ease),
+    transform var(--toast-open) var(--toast-ease),
+    filter var(--toast-open) var(--toast-ease),
+    height 400ms,
+    box-shadow 200ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-sonner-toaster] [data-sonner-toast] {
+    transition: none !important;
+  }
+}
+
+/*
+ * Notion-style change confirmation and applied-diff bar. The surface stays
+ * quiet: one hairline card, a circular state glyph, one message and compact
+ * icon-only actions. Blue is reserved for additions and confirmation; removals
+ * are neutral gray in the inline diff.
+ */
+.dl-change-bar {
+  --dl-notion-blue: #4481d7;
+  --dl-notion-blue-soft: #ecf2fb;
+  --dl-notion-blue-tint: #e7f2fb;
+  --dl-notion-line: #e7e5e4;
+  display: flex;
+  min-height: 64px;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 14px;
+  border: 1px solid var(--dl-notion-line);
+  border-radius: 18px;
+  background: color-mix(in oklab, var(--background) 96%, transparent);
+  box-shadow:
+    0 1px 2px oklch(0 0 0 / 0.035),
+    0 12px 32px -28px oklch(0 0 0 / 0.45);
+  backdrop-filter: blur(16px) saturate(1.04);
+}
+
+.dl-rewrite-gate-anchor {
+  position: fixed;
+  z-index: 45;
+  box-sizing: border-box;
+  transition:
+    top 120ms ease-out,
+    left 120ms ease-out,
+    width 120ms ease-out;
+}
+
+.dl-rewrite-gate {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.dark .dl-change-bar {
+  --dl-notion-blue: #8ab4f8;
+  --dl-notion-blue-soft: color-mix(in oklab, #8ab4f8 14%, transparent);
+  --dl-notion-blue-tint: color-mix(in oklab, #8ab4f8 20%, transparent);
+  --dl-notion-line: oklch(0.34 0.006 80);
+}
+
+.dl-change-icon {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  place-items: center;
+  border: 1px solid color-mix(in oklab, var(--foreground) 7%, transparent);
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--muted) 72%, var(--background));
+  color: var(--foreground);
+}
+
+.dl-rewrite-gate[data-phase='streaming'] .dl-change-icon {
+  border-color: color-mix(in oklab, var(--dl-notion-blue) 20%, transparent);
+  background: var(--dl-notion-blue-soft);
+  color: var(--dl-notion-blue);
+}
+
+.dl-rewrite-gate[data-phase='streaming'] .dl-change-icon svg {
+  animation: dl-change-spin 900ms linear infinite;
+}
+
+.dl-change-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.dl-change-title {
+  margin: 0;
+  color: var(--foreground);
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.dl-change-hint {
+  margin: 2px 0 0;
+  color: var(--muted-foreground);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.dl-change-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+
+.dl-change-action {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--muted) 78%, var(--background));
+  color: var(--muted-foreground);
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease,
+    transform 80ms ease;
+}
+
+.dl-change-action > svg {
+  width: 17px;
+  height: 17px;
+}
+
+.dl-change-action:hover {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.dl-change-action:active {
+  transform: scale(0.96);
+}
+
+.dl-change-action:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.dl-change-action-apply {
+  --rewrite-apply-color: var(--accent-action, var(--dl-notion-blue));
+  border-color: color-mix(in oklab, var(--rewrite-apply-color) 16%, transparent);
+  background: var(--accent-tint, var(--dl-notion-blue-tint));
+  color: var(--rewrite-apply-color);
+}
+
+.dl-change-action-apply:hover {
+  background: color-mix(in oklab, var(--rewrite-apply-color) 18%, var(--background));
+  color: var(--rewrite-apply-color);
+}
+
+.dl-change-action-exit {
+  width: 34px;
+  height: 34px;
+}
+
+@keyframes dl-change-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dl-rewrite-gate-anchor {
+    transition: none;
+  }
+
+  .dl-rewrite-gate[data-phase='streaming'] .dl-change-icon svg {
+    animation: none;
+  }
+
+  .dl-change-action {
+    transition: none;
+  }
+}

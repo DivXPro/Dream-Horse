@@ -1,0 +1,46 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "tasks": {
+    "build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**"]
+    },
+    // script-core dev-depends on @dreamloom/server (contract tests import its
+    // SOURCE — vitest compiles the TS; server#build is a no-op tsc --noEmit),
+    // so the default ^build would cycle server#build ↔ script-core#build.
+    // script-core's own build (tsup) needs no workspace outputs.
+    "@dreamloom/script-core#build": {
+      "dependsOn": [],
+      "outputs": ["dist/**"]
+    },
+    "dev": {
+      "cache": false,
+      "persistent": true
+    },
+    "lint": {
+      "outputs": []
+    },
+    "test": {
+      "dependsOn": ["^build"],
+      "passThroughEnv": ["DREAMLOOM_TEMP_ROOT", "TMPDIR", "TMP", "TEMP"],
+      "outputs": []
+    },
+    // script-core's and script-react's test scripts both drive vitest against
+    // the SAME root workspace (vitest.workspace.ts, --root ../..). Run
+    // concurrently they share the root's transform cache and race (jsdom
+    // assertions flake under the parallel load) — serialize them.
+    "@dreamloom/script-react#test": {
+      "dependsOn": ["^build", "@dreamloom/script-core#test"],
+      "outputs": []
+    },
+    // Desktop runtime tests spin up a real server on a random loopback port
+    // and are fully self-contained (own vitest root under apps/desktop, no
+    // dependency on workspace build outputs — server build is a no-op tsc).
+    // Keep them free of ^build so they never race script-react's shared root
+    // vitest cache.
+    "@dreamloom/desktop#test": {
+      "dependsOn": [],
+      "outputs": []
+    }
+  }
+}

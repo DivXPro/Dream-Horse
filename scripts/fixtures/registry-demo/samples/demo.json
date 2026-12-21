@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 2,
+  "entry": { "flowId": "demo", "nodeId": "start" },
+  "variables": [],
+  "flows": [
+    {
+      "id": "demo",
+      "name": "Registry Demo",
+      "variables": [],
+      "nodes": [
+        {
+          "id": "start",
+          "name": "Registry Demo",
+          "media": { "kind": "video", "ref": "demo-clip" },
+          "choiceWindow": { "openAtMs": 1200, "closeAtMs": 9500 },
+          "interactionTemplate": "choice",
+          "interactionPlugin": {
+            "id": "registry-demo",
+            "version": "1.0.0",
+            "config": { "buttonLabel": "Confirm demo" },
+            "slotBindings": { "confirm": "confirm-demo" }
+          }
+        },
+        { "id": "complete", "name": "Complete", "ending": "Registry demo complete." },
+        { "id": "skip", "name": "Skipped", "ending": "Registry demo skipped." }
+      ],
+      "edges": [
+        {
+          "id": "confirm-demo",
+          "from": { "flowId": "demo", "nodeId": "start" },
+          "to": { "flowId": "demo", "nodeId": "complete" },
+          "kind": "choice",
+          "label": "Continue demo",
+          "order": 0
+        },
+        {
+          "id": "continue",
+          "from": { "flowId": "demo", "nodeId": "start" },
+          "to": { "flowId": "demo", "nodeId": "skip" },
+          "kind": "continue",
+          "label": "Continue",
+          "order": 1
+        }
+      ]
+    }
+  ]
+}

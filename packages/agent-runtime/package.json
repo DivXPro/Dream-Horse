@@ -1,0 +1,30 @@
+{
+  "name": "@dreamloom/agent-runtime",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "build": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@ai-sdk/anthropic": "^4.0.53",
+    "@ai-sdk/google": "^4.0.70",
+    "@ai-sdk/openai-compatible": "^3.0.48",
+    "@dreamloom/script-core": "workspace:*",
+    "@napi-rs/canvas": "^1.0.13",
+    "ai": "^7.0.99",
+    "image-size": "^2.0.0",
+    "pdfjs-dist": "^6.4.299",
+    "yaml": "^2.4.2",
+    "zod": "^3.24.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.0",
+    "vitest": "^3.0.0"
+  }
+}

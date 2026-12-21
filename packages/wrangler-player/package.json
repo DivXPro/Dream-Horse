@@ -1,0 +1,25 @@
+{
+  "name": "@dreamloom/wrangler-player",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Embeddable browser player for Wrangler interactive films",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./style.css": "./src/style.css"
+  },
+  "files": ["dist/*.js", "dist/*.d.ts", "src/style.css"],
+  "sideEffects": ["./src/style.css"],
+  "scripts": {
+    "build": "tsup src/index.ts --format esm --dts --clean --metafile",
+    "test": "vitest run --config vitest.config.ts",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@dreamloom/wrangler": "workspace:*",
+    "@dreamloom/wrangler-plugin-sdk": "workspace:*",
+    "json-schema-library": "^11.6.16"
+  }
+}

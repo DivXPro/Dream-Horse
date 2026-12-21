@@ -1,0 +1,15 @@
+{
+  "name": "wrangler-consumer-fixture",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && vite build",
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.55.0",
+    "@types/node": "^22.0.0",
+    "typescript": "^5.8.0",
+    "vite": "^7.0.0"
+  }
+}

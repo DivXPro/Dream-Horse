@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <title>Higgsfield Upload Tester</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="hero">
+        <div class="eyebrow">LOCAL TEST TOOL</div>
+        <h1>Higgsfield 上传与 public_url 验证</h1>
+        <p>
+          上传图片或视频到 Higgsfield，拿到 <code>public_url</code>，再由本机服务端发起一次
+          <strong>不带 Authorization</strong> 的 GET 请求，校验状态、类型和 SHA-256。
+        </p>
+      </header>
+
+      <section class="warning">
+        <strong>仅用于本地测试。</strong>
+        上传的文件会进入 Higgsfield 临时存储并生成公网链接；不要使用敏感素材。API Key
+        只发送到本机服务，不写入磁盘。
+      </section>
+
+      <form id="test-form" class="card">
+        <div class="card-head">
+          <div>
+            <h2>测试配置</h2>
+            <p class="muted">API Key ID 和 Secret 需要同时填写；若服务端已配置，可都留空。</p>
+          </div>
+          <span class="badge">127.0.0.1</span>
+        </div>
+
+        <div class="grid two">
+          <label class="field">
+            <span>API Key ID</span>
+            <input
+              id="key-id"
+              name="keyId"
+              type="text"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="填写你的 HF_API_KEY_ID"
+            />
+          </label>
+
+          <label class="field">
+            <span>API Key Secret</span>
+            <span class="secret-wrap">
+              <input
+                id="key-secret"
+                name="keySecret"
+                type="password"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="填写你的 HF_API_KEY_SECRET"
+              />
+              <button id="toggle-secret" type="button" class="secret-toggle">
+                显示
+              </button>
+            </span>
+          </label>
+        </div>
+
+        <p id="server-key-hint" class="hint" hidden>
+          服务端已配置 Higgsfield Key，可以留空直接测试。
+        </p>
+
+        <label class="dropzone" id="dropzone" for="file">
+          <input
+            id="file"
+            name="file"
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,audio/wav,audio/x-wav"
+            hidden
+          />
+          <span class="drop-icon">↑</span>
+          <span class="drop-copy">
+            <strong>选择文件，或拖到这里</strong>
+            <span>JPG / PNG / WebP / GIF / MP4 / WAV</span>
+          </span>
+          <span class="button-like">选择文件</span>
+        </label>
+
+        <div id="file-info" class="file-info" hidden>
+          <span class="file-dot"></span>
+          <span id="file-name" class="file-name"></span>
+          <span id="file-size" class="file-size"></span>
+        </div>
+
+        <p id="form-error" class="form-error" role="alert" hidden></p>
+
+        <div class="actions">
+          <button id="submit" type="submit">上传并验证 public_url</button>
+          <button id="reset" type="button" class="ghost">全部清空</button>
+          <span id="max-size" class="muted"></span>
+        </div>
+      </form>
+
+      <section id="progress-card" class="card" hidden>
+        <div class="card-head">
+          <div>
+            <h2>测试进度</h2>
+            <p class="muted">服务端按阶段返回结果，最后一步会比对源文件与下载文件。</p>
+          </div>
+          <span id="progress-badge" class="badge progress-badge">运行中</span>
+        </div>
+        <ol id="steps" class="steps"></ol>
+      </section>
+
+      <section id="result-card" class="card" hidden>
+        <div class="card-head">
+          <div>
+            <h2>验证结果</h2>
+            <p id="result-summary" class="muted"></p>
+          </div>
+          <span id="result-badge" class="badge">—</span>
+        </div>
+
+        <div class="metrics">
+          <div class="metric">
+            <span>HTTP Status</span>
+            <strong id="metric-status">—</strong>
+          </div>
+          <div class="metric">
+            <span>Content-Type</span>
+            <strong id="metric-type">—</strong>
+          </div>
+          <div class="metric">
+            <span>下载字节</span>
+            <strong id="metric-bytes">—</strong>
+          </div>
+          <div class="metric">
+            <span>SHA-256</span>
+            <strong id="metric-hash">—</strong>
+          </div>
+          <div class="metric">
+            <span>总耗时</span>
+            <strong id="metric-time">—</strong>
+          </div>
+        </div>
+
+        <div class="url-block">
+          <label for="public-url">public_url</label>
+          <div class="url-row">
+            <input id="public-url" type="text" readonly />
+            <button id="copy-url" type="button" class="ghost">复制</button>
+            <a id="open-url" class="button-like" href="#" target="_blank" rel="noopener noreferrer">
+              打开
+            </a>
+          </div>
+        </div>
+
+        <p class="note">
+          这个结果只代表本机服务端可以无鉴权读取。若需确认外部网络也能访问，请把
+          <code>public_url</code> 放到手机热点或另一台机器上打开。
+        </p>
+
+        <details>
+          <summary>查看原始返回</summary>
+          <pre id="raw-result"></pre>
+        </details>
+      </section>
+
+      <footer class="footer">
+        <span>Higgsfield Upload Tester</span>
+        <span>文件不落地，Key 不持久化</span>
+      </footer>
+    </main>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

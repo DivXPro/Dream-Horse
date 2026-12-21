@@ -1,0 +1,14 @@
+{
+  "name": "@dreamloom/wrangler-plugin-incoming-call-3d",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsup",
+    "lint": "tsc --noEmit",
+    "test": "vitest run --environment jsdom"
+  },
+  "devDependencies": {
+    "@dreamloom/wrangler-plugin-sdk": "workspace:*"
+  }
+}

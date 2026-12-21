@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "include": [
+    "e2e/*stage*.spec.ts",
+    "e2e/stage-*.mts",
+    "e2e/p41-*.mts",
+    "../server/src/**/*.d.ts"
+  ]
+}

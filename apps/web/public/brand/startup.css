@@ -1,0 +1,72 @@
+/* Available before the application bundle, including Electron's local launch document. */
+:root {
+  --window-titlebar-height: env(titlebar-area-height, 0px);
+}
+
+/* Electron reports the draggable space beside the native window buttons. */
+body::before {
+  content: '';
+  position: fixed;
+  top: 0;
+  left: env(titlebar-area-x, 0px);
+  width: env(titlebar-area-width, 0px);
+  height: var(--window-titlebar-height);
+  z-index: 101;
+  app-region: drag;
+  user-select: none;
+}
+
+.brand-startup {
+  --paper: #f8f7f3;
+  --ink: #201f1d;
+  --logo-filter: none;
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--paper);
+  color: var(--ink);
+  text-align: center;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(.light) .brand-startup {
+    --paper: #181817;
+    --ink: #f4f2ec;
+    --logo-filter: invert(1);
+  }
+}
+
+:root.dark .brand-startup {
+  --paper: #181817;
+  --ink: #f4f2ec;
+  --logo-filter: invert(1);
+}
+
+.brand-startup__lockup {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transform: translateY(-2vh);
+}
+
+.brand-startup__mark {
+  display: block;
+  width: min(52vw, 39vh, 300px);
+  height: auto;
+  filter: var(--logo-filter);
+}
+
+.brand-startup__name {
+  margin: clamp(16px, 3.2vh, 32px) 0 0;
+  line-height: 1;
+}
+
+.brand-startup__wordmark {
+  display: block;
+  width: min(49vw, 36vh, 280px);
+  height: auto;
+  filter: var(--logo-filter);
+}

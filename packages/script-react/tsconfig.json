@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@dreamloom/script-core": ["../script-core/src/index.ts"]
+    },
+    "types": []
+  },
+  "include": ["src"]
+}

@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Wrangler 播放试验台 · 来电</title>
+    <link rel="stylesheet" href="./playground.css">
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Wrangler 播放试验台</h1>
+        <nav class="film-tabs" aria-label="样片">
+          <a href="?station=call" aria-current="page">来电 · JS 文件</a>
+          <a href="?station=call-blob">来电 · Blob</a>
+          <a href="?station=call-3d">来电 · 3D 手机</a>
+          <a href="?station=call-paths">来电 · 组件路径</a>
+          <a href="?station=corridor">走廊</a>
+          <a href="?station=challenges">密码与抽卡</a>
+        </nav>
+        <nav class="renderer-switch" id="renderer-switch" aria-label="来电卡渲染方式">
+          <a href="?station=call" data-renderer="canvas">Canvas</a>
+          <a href="?station=call&amp;callRenderer=html" data-renderer="html">HTML</a>
+          <a href="?station=call-3d" data-renderer="3d" hidden>3D 手机</a>
+          <a href="?station=call-3d&amp;callRenderer=default" data-renderer="default" hidden>默认控件</a>
+        </nav>
+        <p id="film-caption">深夜停车场，一通来电。</p>
+      </header>
+      <div class="layout">
+        <section class="player" aria-label="样片播放" tabindex="0">
+          <div id="player"></div>
+        </section>
+        <aside class="panel">
+          <section class="controls" aria-label="起播设置">
+            <label for="start-node">起播节点</label>
+            <div class="start-at">
+              <select id="start-node"></select>
+              <button id="start-at-node" type="button">从此处试播</button>
+            </div>
+            <label class="failure-control">
+              <input id="simulate-media-failure" type="checkbox">
+              模拟一次视频加载失败
+            </label>
+            <div class="start-at" id="checkpoint-controls" hidden>
+              <button id="save-checkpoint" type="button" disabled>保存进度</button>
+              <button id="restore-checkpoint" type="button" disabled>恢复进度</button>
+              <output id="checkpoint-status" role="status"></output>
+            </div>
+          </section>
+          <section class="state" aria-labelledby="playback-state">
+            <h2 id="playback-state">播放状态</h2>
+            <dl>
+              <div><dt>当前节点</dt><dd><code id="current-node" data-testid="current-node">—</code></dd></div>
+              <div><dt>来电状态</dt><dd><code id="call-status" data-testid="call-status">—</code></dd></div>
+              <div hidden><dt>通话回应</dt><dd><code id="call-reply" data-testid="call-reply">—</code></dd></div>
+              <div hidden><dt>接听过</dt><dd><code id="answered-call" data-testid="answered-call">—</code></dd></div>
+              <div hidden><dt>答应赴约</dt><dd><code id="agrees" data-testid="agrees">—</code></dd></div>
+              <div hidden><dt>信任值</dt><dd><code id="trust" data-testid="trust">—</code></dd></div>
+              <div><dt>持有钥匙</dt><dd><code id="has-key" data-testid="has-key">—</code></dd></div>
+            </dl>
+            <h3>播放路径</h3>
+            <ol id="trail" aria-label="播放路径"></ol>
+          </section>
+        </aside>
+      </div>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

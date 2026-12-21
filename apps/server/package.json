@@ -1,0 +1,47 @@
+{
+  "name": "@dreamloom/server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./runtime": "./src/runtime.ts",
+    "./src/*": "./src/*"
+  },
+  "scripts": {
+    "dev": "tsx watch --conditions=development --env-file-if-exists=.env src/index.ts",
+    "start": "tsx --env-file-if-exists=.env src/index.ts",
+    "agent:mcp-token": "node --import tsx --env-file-if-exists=.env src/agent/mcp-token.ts",
+    "build": "tsc --noEmit",
+    "lint": "tsc --noEmit",
+    "test": "vitest run",
+    "db:generate": "drizzle-kit generate"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1127.0",
+    "@aws-sdk/s3-request-presigner": "^3.1127.0",
+    "@dreamloom/agent-runtime": "workspace:*",
+    "@dreamloom/script-core": "workspace:*",
+    "@fastify/multipart": "^9.0.0",
+    "@fastify/websocket": "11.3.7",
+    "@napi-rs/canvas": "^1.0.13",
+    "ai": "^7.0.99",
+    "better-sqlite3": "^12.0.0",
+    "drizzle-orm": "^0.44.0",
+    "fast-json-patch": "3.1.1",
+    "fastify": "^5.0.0",
+    "image-size": "^2.0.0",
+    "zod": "^3.24.0",
+    "@dreamerbird/workbench": "2.13.1",
+    "@dreamerbird/core": "2.13.1",
+    "@dreamerbird/threeik": "0.4.0",
+    "@dreamloom/stage-runtime": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.0",
+    "@types/three": "0.187.0",
+    "drizzle-kit": "^0.31.0",
+    "tsx": "^4.0.0",
+    "typescript": "^5.8.0",
+    "vitest": "^3.0.0"
+  }
+}

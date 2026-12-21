@@ -1,0 +1,309 @@
+name: Desktop Release
+
+# 三目标原生构建:macOS arm64 / macOS x64 / Windows x64。
+#
+# 触发:
+# - push tag `v*`        : 正式构建;全部成功后使用仓库自带的 GITHUB_TOKEN
+#                          在当前仓库创建/更新 GitHub Release。
+# - workflow_dispatch    : 手动构建;`signed=true` 且 secrets 存在时签名。
+# - pull_request         : 仅未签名构建 + 全量测试 + packaged E2E,不读取签名 secrets。
+#
+# 每个平台只在自己的 runner 上构建原生产物: better-sqlite3 按 Electron ABI
+# 由 scripts/ensure-electron-native.mjs 编译当前 arch 的影子副本
+# (apps/desktop/native/),跨平台/跨 arch 构建会破坏该布局。
+# 详见 docs/desktop-packaging.md。
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      signed:
+        description: 'Sign and notarize the builds (requires signing secrets)'
+        type: boolean
+        default: false
+  pull_request:
+
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # 未签名默认值;签名步骤按需经 GITHUB_ENV 覆盖 CSC_LINK/CSC_KEY_PASSWORD。
+  # 只关闭 keychain 身份自动发现,不影响 electron-builder 使用显式 CSC_LINK。
+  CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+jobs:
+  build:
+    name: ${{ matrix.slug }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - slug: mac-arm64
+            os: macos-15
+            arch: arm64
+            package_script: package:mac:arm64
+          - slug: mac-x64
+            os: macos-15-intel
+            arch: x64
+            package_script: package:mac:x64
+          - slug: win-x64
+            os: windows-latest
+            arch: x64
+            package_script: package:win
+    env:
+      # The web build compiles the vendored theatre sources from source; the
+      # arm64 hosted runner's default V8 heap is too small and aborts.
+      NODE_OPTIONS: --max-old-space-size=6144
+      # 签名材料可用性(fork/PR 上 secrets 为空,全部签名步骤据此跳过)。
+      MACOS_CERTS_READY: ${{ secrets.MAC_CERTS != '' && secrets.MAC_CERTS_PASSWORD != '' }}
+      WIN_CERTS_READY: ${{ secrets.WIN_CERTS != '' && secrets.WIN_CERTS_PASSWORD != '' }}
+      # Apple notarization 环境(electron-builder 约定变量名);
+      # 全部为空时 electron-builder 自动跳过 notarize。
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          run_install: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      # --frozen-lockfile: 锁定依赖漂移;pnpm 10 + onlyBuiltDependencies
+      # (better-sqlite3/esbuild)已在仓库根配置好。
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run repo tests
+        run: pnpm test
+
+      # 版本以 tag 为唯一真源:写入 apps/desktop/package.json 后,
+      # electron-builder 产物名、latest-*.yml 与运行期 app.getVersion() 一致。
+      # 只接受稳定的 vX.Y.Z,预发布/非法 tag 在此直接失败。
+      - name: Stamp release version from tag
+        if: startsWith(github.ref, 'refs/tags/')
+        run: node apps/desktop/scripts/set-release-version.mjs "${{ github.ref_name }}"
+
+      # 签名证书准备:仅在「正式 tag」或「dispatch 且 signed=true」且
+      # 对应 secrets 存在时运行。secrets 只经 env 映射注入,绝不写入仓库/日志;
+      # 证书写到 runner 临时目录并经 GITHUB_ENV 传递 CSC_LINK/CSC_KEY_PASSWORD。
+      - name: Prepare macOS signing certificate
+        if: ${{ runner.os == 'macOS' && env.MACOS_CERTS_READY == 'true' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.signed)) }}
+        shell: bash
+        env:
+          MAC_CERTS: ${{ secrets.MAC_CERTS }}
+          MAC_CERTS_PASSWORD: ${{ secrets.MAC_CERTS_PASSWORD }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$MAC_CERTS" | base64 --decode > "$RUNNER_TEMP/dreamloom-developer-id.p12"
+          {
+            echo "CSC_LINK=$RUNNER_TEMP/dreamloom-developer-id.p12"
+            echo "CSC_KEY_PASSWORD=$MAC_CERTS_PASSWORD"
+          } >> "$GITHUB_ENV"
+
+      - name: Prepare Windows signing certificate
+        if: ${{ runner.os == 'Windows' && env.WIN_CERTS_READY == 'true' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.signed)) }}
+        shell: pwsh
+        env:
+          WIN_CERTS: ${{ secrets.WIN_CERTS }}
+          WIN_CERTS_PASSWORD: ${{ secrets.WIN_CERTS_PASSWORD }}
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP 'dreamloom-code-signing.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WIN_CERTS))
+          Add-Content -Path $env:GITHUB_ENV -Value "CSC_LINK=$pfx"
+          Add-Content -Path $env:GITHUB_ENV -Value "CSC_KEY_PASSWORD=$env:WIN_CERTS_PASSWORD"
+
+      # 打包脚本内含: web build → ensure-electron-native(按本 runner 的
+      # Electron ABI/arch 编译 better-sqlite3 影子副本)→ desktop build →
+      # electron-builder。CSC_LINK 存在时 electron-builder 自动签名;
+      # mac 上 APPLE_ID 等存在时自动 notarize(staple 由 electron-builder 完成)。
+      - name: Package ${{ matrix.slug }}
+        run: pnpm --filter @dreamloom/desktop ${{ matrix.package_script }}
+
+      # packaged E2E:mac 跑完整 Playwright 规格(4 测试,Task 7);
+      # Windows 只跑最小启动冒烟(布局与范围见 docs/desktop-packaging.md)。
+      - name: Packaged E2E (macOS)
+        if: runner.os == 'macOS'
+        run: pnpm --filter @dreamloom/desktop test:packaged
+
+      - name: Packaged launch smoke (Windows)
+        if: runner.os == 'Windows'
+        run: node apps/desktop/scripts/win-launch-smoke.mjs
+
+      - name: Upload Playwright results (on failure)
+        if: failure()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-results-${{ matrix.slug }}
+          path: apps/desktop/test-results
+          if-no-files-found: ignore
+
+      - name: Print Playwright failure diagnostics
+        if: failure()
+        shell: bash
+        run: |
+          if [ -d apps/desktop/test-results ]; then
+            find apps/desktop/test-results -type f \( -name '*.md' -o -name '*.txt' \) \
+              -exec sh -c 'for file do printf "\n--- %s ---\n" "$file"; cat "$file"; done' sh {} +
+          fi
+
+      - name: Generate checksums (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        working-directory: apps/desktop/release
+        run: shasum -a 256 DreamHorse-* > "SHA256SUMS-${{ matrix.slug }}.txt"
+
+      - name: Generate checksums (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $release = 'apps/desktop/release'
+          $lines = Get-ChildItem $release -File -Filter 'DreamHorse-*' | ForEach-Object {
+            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$hash  $($_.Name)"
+          }
+          $lines | Set-Content -Path (Join-Path $release "SHA256SUMS-${{ matrix.slug }}.txt") -Encoding ascii
+
+      - name: Upload ${{ matrix.slug }} artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dreamloom-desktop-${{ matrix.slug }}
+          path: |
+            apps/desktop/release/*.dmg
+            apps/desktop/release/*.zip
+            apps/desktop/release/*.exe
+            apps/desktop/release/SHA256SUMS-${{ matrix.slug }}.txt
+          if-no-files-found: error
+
+      # electron-updater 元数据(latest-mac.yml / latest.yml):publish 配置存在时
+      # electron-builder 在「任何」构建(含 PR 的 --publish never)都会生成到
+      # release/,所以这里按 tag 显式收口——PR/未签名构建的 artifacts 里不得
+      # 出现元数据。单独命名 artifact;release job 按 slug 分目录下载后由
+      # merge-updater-meta 合并(mac 双 arch 同名 yml,直接合并会互相覆盖)。
+      - name: Upload updater metadata (tag builds only)
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+        uses: actions/upload-artifact@v4
+        with:
+          name: dreamloom-desktop-${{ matrix.slug }}-updater-meta
+          # Windows 元数据固定叫 latest.yml(无 arch 后缀),不能用
+          # latest-*.yml —— 那个 glob 只匹配 mac 的 latest-mac.yml。
+          path: apps/desktop/release/latest*.yml
+          if-no-files-found: error
+
+  # 仅正式 tag:汇总三平台产物创建/更新 GitHub Release。
+  # 产物除安装包与 checksums 外,还含各平台 updater 元数据(latest-*.yml,
+  # Task 10)。注意:electron-builder 在 mac 上固定产出 latest-mac.yml(arch
+  # 前缀只存在于 Linux),两个 mac job 各有一份只引用本 arch zip 的同名 yml——
+  # 必须先按 slug 分目录下载,再由 merge-updater-meta 合并 files[] 后发布,
+  # 否则后写覆盖先写,一个 arch 的 Mac 会被提供错误架构的 zip。
+  release:
+    name: Publish GitHub Release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # checkout 必须最先执行:它会 git clean 工作区,若放在下载产物之后会把
+      # 尚未合并的 updater-meta/ 与 release-assets/ 当作未跟踪文件删掉。
+      - uses: actions/checkout@v4
+
+      - name: Resolve release version
+        id: version
+        shell: bash
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+      # 二进制产物按 slug 精确下载(不能用 dreamloom-desktop-* 通配 + merge-multiple:
+      # 它同样匹配 *-updater-meta artifact,会把同名的 latest-mac.yml 互相覆盖)。
+      - name: Download mac-arm64 artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: dreamloom-desktop-mac-arm64
+          path: release-assets
+
+      - name: Download mac-x64 artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: dreamloom-desktop-mac-x64
+          path: release-assets
+
+      - name: Download win-x64 artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: dreamloom-desktop-win-x64
+          path: release-assets
+
+      # updater 元数据按 slug 分目录下载,保留两份 latest-mac.yml 供合并。
+      - name: Download mac-arm64 updater metadata
+        uses: actions/download-artifact@v4
+        with:
+          name: dreamloom-desktop-mac-arm64-updater-meta
+          path: updater-meta/mac-arm64
+
+      - name: Download mac-x64 updater metadata
+        uses: actions/download-artifact@v4
+        with:
+          name: dreamloom-desktop-mac-x64-updater-meta
+          path: updater-meta/mac-x64
+
+      - name: Download win-x64 updater metadata
+        uses: actions/download-artifact@v4
+        with:
+          name: dreamloom-desktop-win-x64-updater-meta
+          path: updater-meta/win-x64
+
+      # 合并脚本依赖 apps/desktop 的 yaml devDep;--ignore-scripts 跳过
+      # better-sqlite3 等原生编译(本 job 只做元数据合并,不需要)。
+      - uses: pnpm/action-setup@v4
+        with:
+          run_install: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies (no native builds)
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      # 合并双 arch 的 latest-mac.yml(files[] 并入 arm64 + x64 条目);
+      # 缺少任一 arch 的 zip 时脚本非零退出,阻断发布。latest.yml(Windows,
+      # 单 arch)原样透传。
+      - name: Merge updater metadata
+        run: |
+          node apps/desktop/scripts/merge-updater-meta.mjs \
+            updater-meta release-assets \
+            --require-archs arm64,x64
+
+      # 发布门禁:合并后的 latest-mac.yml 必须同时引用两个 mac zip。
+      - name: Verify merged latest-mac.yml covers both mac arches
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f release-assets/latest-mac.yml
+          test -f release-assets/latest.yml
+          grep -q -- '-arm64\.zip' release-assets/latest-mac.yml
+          grep -q -- '-x64\.zip' release-assets/latest-mac.yml
+          echo "latest-mac.yml references both mac arch zips:"
+          grep -- '-.*\.zip' release-assets/latest-mac.yml
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Dream Horse ${{ steps.version.outputs.version }}
+          generate_release_notes: true
+          files: |
+            release-assets/*
+            apps/web/public/mannequins/UPSTREAM-NOTICE.md

@@ -1,0 +1,159 @@
+import type { DramaSession } from './drama.js'
+import type { CharacterId, EpisodeId, SetId, SceneId } from './schema.js'
+
+/** A single scene appearance of a character or set. */
+export type EntitySceneRef = {
+  sceneId: SceneId
+  /** 0-based scene ordinal within its episode. */
+  order: number
+  headingText: string
+  episodeId: EpisodeId
+}
+
+export type CharacterStats = {
+  sceneCount: number
+  lineCount: number
+  scenes: EntitySceneRef[]
+}
+
+export type SetStats = {
+  sceneCount: number
+  characterCount: number
+  scenes: EntitySceneRef[]
+}
+
+export type EntityStats = {
+  characters: ReadonlyMap<CharacterId, CharacterStats>
+  sets: ReadonlyMap<SetId, SetStats>
+}
+
+type StatsAccum = {
+  characterScenes: Map<CharacterId, EntitySceneRef[]>
+  characterLines: Map<CharacterId, number>
+  setScenes: Map<SetId, EntitySceneRef[]>
+  setCharacters: Map<SetId, Set<CharacterId>>
+}
+
+function newStatsAccum(): StatsAccum {
+  return {
+    characterScenes: new Map(),
+    characterLines: new Map(),
+    setScenes: new Map(),
+    setCharacters: new Map(),
+  }
+}
+
+/**
+ * One O(n) pass over an episode's blocks, merged into `accum`. 口径同原单集实现。
+ *
+ * Counting rules (口径):
+ * - Scenes are delimited by `sceneHeading` blocks; blocks before the first
+ *   heading are ignored. `order` is the 0-based scene ordinal within the
+ *   episode, matching the scene ordering used by `getEpisodeProjection`.
+ * - A `characterCue` counts its `characterId` into the current scene
+ *   (deduped per scene); a cue with a null `characterId` counts for nobody
+ *   and clears the current speaker.
+ * - A `dialogue` block adds one line to the most recent cue's character;
+ *   dialogue before any cue counts for nobody.
+ * - A heading with a `setId` counts the scene for that set; every
+ *   character appearing in the scene merges into the set's deduped
+ *   character set. Headings without a `setId` produce no set entry.
+ */
+function accumulateEpisode(
+  session: DramaSession,
+  episodeId: EpisodeId,
+  accum: StatsAccum,
+): void {
+  let sceneOrder = 0
+  let currentScene: EntitySceneRef | null = null
+  let currentSetId: SetId | null = null
+  let currentSpeaker: CharacterId | null = null
+
+  for (const block of session.getEpisodeBlocks(episodeId)) {
+    if (block.type === 'sceneHeading') {
+      currentScene = {
+        sceneId: block.sceneId,
+        order: sceneOrder,
+        headingText: block.text,
+        episodeId,
+      }
+      sceneOrder += 1
+      currentSetId = block.setId
+      currentSpeaker = null
+      if (block.setId !== null) {
+        const refs = accum.setScenes.get(block.setId)
+        if (refs) refs.push(currentScene)
+        else accum.setScenes.set(block.setId, [currentScene])
+      }
+    } else if (currentScene !== null && block.type === 'characterCue') {
+      currentSpeaker = block.characterId
+      if (block.characterId !== null) {
+        const refs = accum.characterScenes.get(block.characterId)
+        if (refs) {
+          // Multiple cues in the same scene count as one appearance.
+          if (refs[refs.length - 1]?.sceneId !== currentScene.sceneId) {
+            refs.push(currentScene)
+          }
+        } else {
+          accum.characterScenes.set(block.characterId, [currentScene])
+        }
+        if (currentSetId !== null) {
+          const present = accum.setCharacters.get(currentSetId)
+          if (present) present.add(block.characterId)
+          else accum.setCharacters.set(currentSetId, new Set([block.characterId]))
+        }
+      }
+    } else if (currentScene !== null && block.type === 'dialogue') {
+      if (currentSpeaker !== null) {
+        accum.characterLines.set(
+          currentSpeaker,
+          (accum.characterLines.get(currentSpeaker) ?? 0) + 1,
+        )
+      }
+    }
+  }
+}
+
+function finishStats(accum: StatsAccum): EntityStats {
+  const characters = new Map<CharacterId, CharacterStats>()
+  for (const [characterId, scenes] of accum.characterScenes) {
+    characters.set(characterId, {
+      sceneCount: scenes.length,
+      lineCount: accum.characterLines.get(characterId) ?? 0,
+      scenes,
+    })
+  }
+  const sets = new Map<SetId, SetStats>()
+  for (const [setId, scenes] of accum.setScenes) {
+    sets.set(setId, {
+      sceneCount: scenes.length,
+      characterCount: accum.setCharacters.get(setId)?.size ?? 0,
+      scenes,
+    })
+  }
+  return { characters, sets }
+}
+
+/**
+ * Derives per-character and per-set statistics from an episode's blocks
+ * in a single O(n) pass. Pure: no caching, no persistence, no side effects.
+ */
+export function computeEntityStats(session: DramaSession, episodeId: EpisodeId): EntityStats {
+  const accum = newStatsAccum()
+  accumulateEpisode(session, episodeId, accum)
+  return finishStats(accum)
+}
+
+/**
+ * Drama-wide merge of `computeEntityStats`: counts sum across episodes,
+ * scene refs concatenate in `getEpisodeIds()` order (sorted at the source; each
+ * ref carries its `episodeId` and its per-episode `order`), and a set's
+ * `characterCount` is the cross-episode UNION of appearing characters.
+ */
+export function computeDramaEntityStats(session: DramaSession): EntityStats {
+  const accum = newStatsAccum()
+  for (const episodeId of session.getEpisodeIds()) {
+    accumulateEpisode(session, episodeId, accum)
+  }
+  return finishStats(accum)
+}

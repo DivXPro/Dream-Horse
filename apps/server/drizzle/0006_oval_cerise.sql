@@ -1,0 +1,1 @@
+ALTER TABLE `video_gen_jobs` ADD `lastFrameAssetId` text;

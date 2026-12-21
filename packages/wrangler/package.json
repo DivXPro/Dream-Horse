@@ -1,0 +1,28 @@
+{
+  "name": "@dreamloom/wrangler",
+  "version": "0.1.0",
+  "description": "Manifest, playback runtime, and browser media binding for interactive films",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./web": {
+      "types": "./dist/web.d.ts",
+      "import": "./dist/web.js"
+    }
+  },
+  "files": ["dist"],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsup src/index.ts src/web.ts --format esm --dts --clean",
+    "playground": "corepack pnpm --filter @dreamloom/wrangler-player... build && corepack pnpm --filter @dreamloom/wrangler-plugin-runtimes --filter @dreamloom/wrangler-plugin-incoming-call --filter @dreamloom/wrangler-plugin-incoming-call-3d build && node test/consumer-fixture/prepare-media.mjs && node test/consumer-fixture/prepare-plugins.mjs && vite --config test/playground.vite.config.ts",
+    "test": "vitest run --config vitest.config.ts",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@noble/hashes": "1.8.0",
+    "zod": "^3.24.0"
+  }
+}

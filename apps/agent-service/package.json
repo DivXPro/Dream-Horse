@@ -1,0 +1,29 @@
+{
+  "name": "@dreamloom/agent-service",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./runtime": "./src/runtime.ts"
+  },
+  "scripts": {
+    "build": "tsc --noEmit",
+    "start": "tsx --env-file-if-exists=.env src/index.ts",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@dreamloom/agent-runtime": "workspace:*",
+    "@dreamloom/script-core": "workspace:*",
+    "playwright-core": "1.62.1",
+    "@modelcontextprotocol/sdk": "1.30.0",
+    "ai": "^7.0.99",
+    "fastify": "^5.0.0",
+    "tsx": "^4.0.0"
+  },
+  "devDependencies": {
+    "@fastify/static": "^8.0.0",
+    "@dreamloom/server": "workspace:*",
+    "typescript": "^5.8.0",
+    "vitest": "^3.0.0"
+  }
+}

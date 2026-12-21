@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 2,
+  "entry": { "flowId": "call", "nodeId": "incoming" },
+  "variables": [
+    { "id": "answeredCall", "name": "接听过", "type": "boolean", "initial": false },
+    { "id": "agrees", "name": "答应赴约", "type": "boolean", "initial": false },
+    { "id": "trust", "name": "信任值", "type": "integer", "initial": 0 }
+  ],
+  "flows": [
+    {
+      "id": "call",
+      "name": "来电预演",
+      "variables": [],
+      "nodes": [
+        {
+          "id": "incoming",
+          "name": "停车场来电",
+          "media": { "kind": "video", "ref": "call-clip" },
+          "choiceWindow": { "openAtMs": 600, "closeAtMs": 4800 },
+          "interactionTemplate": "choice-with-follow-up",
+          "interactionPlugin": {
+            "id": "incoming-call-3d",
+            "version": "1.1.0",
+            "config": { "callerName": "林遥", "avatarText": "遥" },
+            "slotBindings": { "answer": "answer-call", "decline": "decline-call" }
+          }
+        },
+        { "id": "answered", "name": "继续调查", "ending": "继续调查" },
+        { "id": "parking", "name": "停车场", "ending": "到达停车场" },
+        { "id": "declined", "name": "离开", "ending": "你挂断了电话。" },
+        { "id": "missed", "name": "原路继续", "ending": "一通未接来电。" }
+      ],
+      "edges": [
+        {
+          "id": "answer-call",
+          "from": { "flowId": "call", "nodeId": "incoming" },
+          "to": { "flowId": "call", "nodeId": "answered" },
+          "kind": "choice",
+          "label": "接听",
+          "order": 0,
+          "onAcceptEffects": [{ "variableId": "answeredCall", "operation": "set", "value": true }],
+          "followUp": {
+            "introAudioRef": "call-dialogue",
+            "prompt": "要怎么回应？",
+            "timeoutMs": 6000,
+            "defaultOptionId": "silence",
+            "options": [
+              {
+                "id": "go-to-parking",
+                "label": "我去停车场",
+                "audioRef": "reply-parking",
+                "effects": [
+                  { "variableId": "agrees", "operation": "set", "value": true },
+                  { "variableId": "trust", "operation": "add", "value": 1 }
+                ],
+                "resultEdgeId": "reply-to-parking"
+              },
+              {
+                "id": "stay-here",
+                "label": "我留在这里",
+                "audioRef": "reply-wait",
+                "effects": [
+                  { "variableId": "agrees", "operation": "set", "value": false },
+                  { "variableId": "trust", "operation": "add", "value": -1 }
+                ]
+              },
+              { "id": "silence", "label": "沉默" }
+            ]
+          }
+        },
+        {
+          "id": "decline-call",
+          "from": { "flowId": "call", "nodeId": "incoming" },
+          "to": { "flowId": "call", "nodeId": "declined" },
+          "kind": "choice",
+          "label": "拒接",
+          "order": 1
+        },
+        {
+          "id": "miss-call",
+          "from": { "flowId": "call", "nodeId": "incoming" },
+          "to": { "flowId": "call", "nodeId": "missed" },
+          "kind": "continue",
+          "label": "无人接听",
+          "order": 2
+        },
+        {
+          "id": "reply-to-parking",
+          "from": { "flowId": "call", "nodeId": "incoming" },
+          "to": { "flowId": "call", "nodeId": "parking" },
+          "kind": "result",
+          "label": "我去停车场",
+          "order": 3
+        }
+      ]
+    }
+  ]
+}
