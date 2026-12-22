@@ -39,14 +39,14 @@
   },
   "pnpm": {
     "packageExtensions": {
-      "@dreamerbird/workbench@2.15.0": {
+      "@dreamerbird/workbench@2.15.1": {
         "dependencies": {
           "react-icons": "5.7.0"
         }
       }
     },
     "patchedDependencies": {
-      "@dreamerbird/workbench@2.15.0": "patches/@dreamerbird__workbench@2.15.0.patch"
+      "@dreamerbird/workbench@2.15.1": "patches/@dreamerbird__workbench@2.15.1.patch"
     },
     "onlyBuiltDependencies": [
       "better-sqlite3",

@@ -37,6 +37,7 @@ async function resolveRuntime(): Promise<DesktopRuntime> {
   process.env.DREAMLOOM_STAGE_KERNEL_PATH ??= app.isPackaged
     ? join(paths.resourcesDir, 'stage-kernel.wasm')
     : join(paths.resourcesDir, 'node_modules/@dreamerbird/workbench/dist/scene/modeling/kernel.wasm')
+  process.env.DREAMLOOM_STAGE_MODEL_DIR ??= join(paths.webDistDir, 'camera-studio-catalog', 'models')
   return startDesktopRuntime({
     ...paths,
     ...(process.env.DREAMLOOM_DESKTOP_AGENT_MODE === 'subprocess' ? {

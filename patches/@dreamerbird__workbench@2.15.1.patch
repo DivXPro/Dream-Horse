@@ -110,7 +110,7 @@ index 2717801..29ba027 100644
 \ No newline at end of file
 +//# sourceMappingURL=sharedUiPanel.d.ts.map
 diff --git a/dist/scene/collaboration/sharedUiPanel.js b/dist/scene/collaboration/sharedUiPanel.js
-index ac422ae..a4a4dce 100644
+index 2331e6c..3250309 100644
 --- a/dist/scene/collaboration/sharedUiPanel.js
 +++ b/dist/scene/collaboration/sharedUiPanel.js
 @@ -1,4 +1,4 @@
@@ -233,10 +233,10 @@ index ac422ae..a4a4dce 100644
 +    }, 1.5);
 +    return null;
 +}
- function panelStatus(view) {
-     const error = view.error?.code ?? view.issue;
-     if (view.pending)
-@@ -126,7 +175,7 @@ export function SharedPanel({ shared, onLeave }) {
+ function draftMessage(code, reason) {
+     if (code === 'OFFLINE')
+         return 'shared.offline';
+@@ -137,7 +186,7 @@ export function SharedPanel({ shared, onLeave }) {
      const [structureOpen, setStructureOpen] = useState(false);
      const view = useSyncExternalStore(shared.subscribe, shared.view);
      const { status, visible, revision, drafts } = view;
@@ -245,7 +245,7 @@ index ac422ae..a4a4dce 100644
      const code = panelStatus(view);
      const disabled = !view.online || view.editing || !!view.pending || !!view.lease;
      const alert = !!(view.pending || view.issue || view.error || !view.online);
-@@ -162,9 +211,7 @@ export function SharedPanel({ shared, onLeave }) {
+@@ -173,9 +222,7 @@ export function SharedPanel({ shared, onLeave }) {
                          : peer.action;
                      return (React.createElement("div", { key: peer.session, "data-shared-peer": peer.session, style: { borderColor: color(peer.session) } },
                          peer.type === 'agent' ? (React.createElement(Robot, { size: 15 })) : (React.createElement(User, { size: 15 })),

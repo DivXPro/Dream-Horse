@@ -1,3 +1,8 @@
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { join } from 'node:path'
+import { seedAssetsManifest } from '@dreamerbird/workbench/asset-manifest'
+import { sharedRigFromGlb } from '@dreamerbird/workbench/collaboration'
 import { mannequinCatalog } from './mannequins.js'
 import type { SharedDomainContext } from '@dreamerbird/workbench/collaboration'
 import { collectStageLibraryReferences } from '@dreamloom/script-core'
@@ -7,6 +12,18 @@ import { scene3dBlobGrants, scene3dBlobs, scene3dLibraryEntries, scene3dScenes }
 import { stageCloneVisible } from '../blobs.js'
 import type { SceneRow } from './store.js'
 import { builtinRigBones, builtinRigs } from './builtinRigs.js'
+
+const bundledRigs = new Map<string, ReturnType<typeof sharedRigFromGlb>>()
+
+function bundledRig(file: string) {
+  const cached = bundledRigs.get(file)
+  if (cached) return cached
+  const dir = process.env.DREAMLOOM_STAGE_MODEL_DIR
+  const path = dir ? join(dir, file) : createRequire(import.meta.url).resolve(`@dreamerbird/workbench/assets/models/${file}`)
+  const rig = sharedRigFromGlb(readFileSync(path))
+  bundledRigs.set(file, rig)
+  return rig
+}
 
 /** Build the authority's catalog from host-visible rows, never from a client edit. */
 export async function loadCatalog(db: Db, scene: SceneRow) {
@@ -58,6 +75,15 @@ export async function loadCatalog(db: Db, scene: SceneRow) {
     if (bones) {
       rigBones.set(rig, new Set(bones))
     }
+  }
+  for (const model of seedAssetsManifest.models) {
+    const id = model.entryId ?? `seed-model-${model.contentHash}`
+    models.add(id)
+    if (!model.boneCount) continue
+    const rig = bundledRig(model.file)
+    modelRigs.set(id, model.rig)
+    rigs.set(id, rig)
+    rigBones.set(model.rig, new Set(Object.keys(rig.parents)))
   }
   const context: SharedDomainContext = {
     models, modelSlots,

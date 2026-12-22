@@ -787,3 +787,30 @@ test('builtin mannequin supports registered clips, blend layers, component curve
   ])
   expect(await animationOf('MannyMix')).toEqual(savedAnimation)
 })
+
+test('bundled Female and Male can be placed, saved and reopened without database library rows', async () => {
+  const session = await openSession()
+  const position = [5.426697551907132, 0, 17.769936819708924]
+  const female = 'seed-model-a61fa9b1cc08f6d6'
+  const male = 'seed-model-fc55d96ed9b27445'
+  await commit(session, 0, [
+    bindEdit('Bl3f4fUAo4n28OyN1z5oa', { operation: 'place_model', args: [female, position], options: { name: 'Female' } }),
+    bindEdit('male', { operation: 'place_model', args: [male, [1, 0, 2]], options: { name: 'Male' } }),
+  ])
+  await app.close()
+  app = await openServer()
+  const state = await readState()
+  const entries = JSON.parse(String(state.sheetsById.Scene.staticOverrides.byObject.Placements!.list))
+  expect(entries).toMatchObject([
+    { key: 'Female', libraryEntryId: female, position: { x: position[0], y: 0, z: position[2] } },
+    { key: 'Male', libraryEntryId: male },
+  ])
+  for (const entry of entries) expect(Object.keys(entry.rig.parents)).toHaveLength(65)
+})
+
+test('placement refusal carries a safe reason through the desktop protocol', async () => {
+  const session = await openSession()
+  const edit = bindEdit('missing', { operation: 'place_model', args: ['seed-model-missing', [0, 0, 0]], options: { name: 'Female' } })
+  const response = result(await send(session, { kind: 'acquire', base: 0, incarnation, intent: { kind: 'edit', edits: [edit] } }))
+  expect(response).toMatchObject({ ok: false, code: 'INVALID', details: { reason: 'modelUnavailable' } })
+})
