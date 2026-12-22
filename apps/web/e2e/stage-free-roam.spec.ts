@@ -19,12 +19,13 @@ test('导演自由漫游从视口工具栏进入并用 Esc 退出，不写入场
   const editor = page.locator('.cs-editor')
   await expect(editor).toBeVisible({ timeout: 30_000 })
   const toggle = page.locator('.cs-free-roam-toggle')
-  await expect(toggle).toBeVisible({ timeout: 30_000 })
-  await expect(toggle).toHaveAccessibleName('自由漫游导演视角')
-  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  const display = page.locator('.cs-toolbar-bar [data-tool-menu=display]')
+  await expect(display).toBeVisible({ timeout: 30_000 })
+  await expect(toggle).toBeHidden()
   await expect(editor).not.toHaveAttribute('data-free-roam')
 
-  await toggle.click()
+  await display.click()
+  await page.getByRole('menuitem', { name: '自由漫游导演视角', exact: true }).click()
   await expect(toggle).toHaveAccessibleName('退出漫游')
   await expect(toggle).toHaveAttribute('aria-pressed', 'true')
   await expect(editor).toHaveAttribute('data-free-roam', 'true')
@@ -34,8 +35,8 @@ test('导演自由漫游从视口工具栏进入并用 Esc 退出，不写入场
   await expect(hud).toContainText('退出漫游')
 
   await page.keyboard.press('Escape')
-  await expect(toggle).toHaveAccessibleName('自由漫游导演视角')
-  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  await expect(toggle).toBeHidden()
+  await expect(display).toBeVisible()
   await expect(editor).not.toHaveAttribute('data-free-roam')
   await expect(hud).toBeHidden()
 

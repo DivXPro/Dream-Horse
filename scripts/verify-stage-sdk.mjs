@@ -77,7 +77,8 @@ try {
     'scene/poseMode/fullbodyControls.js', 'scene/TopToolbar.js',
     'scene/WorkbenchViewport.js',
     'scene/poseMode/controlSpec.js', 'scene/poseMode/fullbodyPoints.js', 'scene/poseMode/jointEditing.js',
-    'uiComponents/propertyPanel.js',
+    'scene/modeling/inspector.js', 'scene/collaboration/SharedInspectorContents.js',
+    'scene/collaboration/sharedUiPanel.js', 'scene/selectionOutline.js', 'scene/assetLibrary/library.js',
     'scene/poseMode/poseFrame.js', 'scene/poseMode/poseTrack.js', 'scene/poseMode/PosePropEditor.js',
     'scene/animationStrips/sharedAction.js', 'scene/animationStrips/model.js',
     'scene/collaboration/domainSequence.js',
@@ -86,6 +87,10 @@ try {
   ]) {
     const data = await readFile(join(dist, file))
     assert.ok(data.length, file)
+    if (file === 'scene/modeling/inspector.js') {
+      assert.match(data.toString(), /import \{[^}]*PropertyPanelField[^}]*\} from ['"]\.\.\/\.\.\/runtime['"]/)
+    }
+    if (file === 'scene/collaboration/sharedUiPanel.js') assert.ok(data.includes('SharedAgentOutline'))
     for (const consumer of consumers) {
       const path = join(consumer, file)
       assert.ok(data.equals(await readFile(path)), 'Workbench file differs from isolated installation: ' + path)

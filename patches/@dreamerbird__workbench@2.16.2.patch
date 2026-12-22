@@ -19,10 +19,10 @@ index 5a712b0..231d247 100644
 \ No newline at end of file
 +//# sourceMappingURL=WorkbenchViewport.d.ts.map
 diff --git a/dist/scene/WorkbenchViewport.js b/dist/scene/WorkbenchViewport.js
-index 4bbd5d0..d007cc9 100644
+index 07e5004..615a748 100644
 --- a/dist/scene/WorkbenchViewport.js
 +++ b/dist/scene/WorkbenchViewport.js
-@@ -9,7 +9,7 @@ import { useNativePlacement } from './collaboration/nativePlacement';
+@@ -10,7 +10,7 @@ import { useNativePlacement } from './collaboration/nativePlacement';
  import { catalogModel } from './collaboration/modelCatalog';
  import { SharedPathDrawRig } from './collaboration/SharedPathDrawRig';
  import { HiddenObjects, useTreeVisibility } from './outlineVisibility';
@@ -31,7 +31,7 @@ index 4bbd5d0..d007cc9 100644
  import { sharedUiEditing, useSharedUiEditing, } from './collaboration/sharedUiEditing';
  import { LockSimple, LockSimpleOpen } from '@phosphor-icons/react';
  import { flushSync } from 'react-dom';
-@@ -684,7 +684,7 @@ function captureAnchorSeed(mainCam) {
+@@ -685,7 +685,7 @@ function captureAnchorSeed(mainCam) {
   * UI 装配可配见 ./uiConfig:停靠框 portal 容器 / z-index 基准 / 语言
   * (宿主已包 I18nProvider 时语言以宿主为准,ui.locale 仅自包时生效)。
   */
@@ -40,16 +40,16 @@ index 4bbd5d0..d007cc9 100644
      // WorkbenchViewport 本身在下面的 I18nProvider 外，单独订阅以更新直接渲染的文案。
      useSyncExternalStore(onLanguageChange, getLanguage, getLanguage);
      const t = useT();
-@@ -2643,7 +2643,7 @@ export function WorkbenchViewport({ collaboration, project, modeling, onFlows, o
+@@ -2656,7 +2656,7 @@ export function WorkbenchViewport({ collaboration, project, modeling, onFlows, o
      };
      return (React.createElement(SceneI18nRoot, null,
          React.createElement("div", { ref: sceneRef, className: "cs-editor", "data-free-roam": freeRoam || undefined },
 -            collaboration && !captureOnly && (React.createElement(SharedLabels, { shared: collaboration })),
 +            collaboration && !captureOnly && (React.createElement(SharedLabels, { shared: collaboration, activity: agentActivity })),
-             posePrompt && (React.createElement(ModelDialog, { className: "cs-operator-menu cs-pose-name", focusInput: true, "aria-label": t('pg.lib.savePose'), onDismiss: () => setPosePrompt(undefined) },
+             emptyMesh && collaboration && (React.createElement(ModelDialog, { className: "cs-operator-menu cs-pose-name", focusInput: true, "aria-label": t('shared.structure.mesh'), onDismiss: () => setEmptyMesh(undefined) },
                  React.createElement("form", { onSubmit: (event) => {
                          event.preventDefault();
-@@ -3053,7 +3053,8 @@ export function WorkbenchViewport({ collaboration, project, modeling, onFlows, o
+@@ -3095,7 +3095,8 @@ export function WorkbenchViewport({ collaboration, project, modeling, onFlows, o
                                      : 'original'
                                  : undefined, onPersisted: clearPending, selectLocked: !!placing, onObjectMenu: (key, x, y) => openMenu({ kind: 'object', target: { key, x, y } }) })),
                      collaboration && !captureOnly && (React.createElement(React.Fragment, null,
@@ -110,19 +110,18 @@ index 2717801..29ba027 100644
 \ No newline at end of file
 +//# sourceMappingURL=sharedUiPanel.d.ts.map
 diff --git a/dist/scene/collaboration/sharedUiPanel.js b/dist/scene/collaboration/sharedUiPanel.js
-index 2331e6c..3250309 100644
+index cff1067..62b4b03 100644
 --- a/dist/scene/collaboration/sharedUiPanel.js
 +++ b/dist/scene/collaboration/sharedUiPanel.js
-@@ -1,4 +1,4 @@
+@@ -1,17 +1,22 @@
 -import React, { useLayoutEffect, useRef, useState, useSyncExternalStore, } from 'react';
 +import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, } from 'react';
  import { useFrame, useThree } from '@react-three/fiber';
  import { Vector3 } from 'three';
- import { ArrowCounterClockwise, ArrowClockwise, Eye, EyeSlash, LockSimple, Robot, SignOut, TreeStructure, User, Users, } from '@phosphor-icons/react';
-@@ -6,13 +6,18 @@ import { useT } from '@dreamerbird/workbench/i18n';
+ import { Eye, EyeSlash, LockSimple, Robot, SignOut, User, Users, } from '@phosphor-icons/react';
+ import { useT } from '@dreamerbird/workbench/i18n';
  import { getGizmoTargets } from '../PlacementManager';
  import { Button } from '../ui/controls';
- import { SharedStructure } from './SharedStructure';
 +import { readSceneOutline } from '../sceneOutline';
 +import { createSelectionOutlineRenderer } from '../selectionOutline';
 +const AGENT_OUTLINE_COLOR = 0x7dd3fc;
@@ -139,7 +138,7 @@ index 2331e6c..3250309 100644
      const canvas = useThree((state) => state.gl.domElement);
      const camera = useThree((state) => state.camera);
      const invalidate = useThree((state) => state.invalidate);
-@@ -50,7 +55,7 @@ export function SharedMarkers({ shared }) {
+@@ -49,7 +54,7 @@ export function SharedMarkers({ shared }) {
          const root = canvas.closest('.cs-editor');
          nodes.current = Array.from(root?.querySelectorAll('[data-shared-selection]') ?? []);
          invalidate();
@@ -148,7 +147,7 @@ index 2331e6c..3250309 100644
      useFrame(() => {
          if (!nodes.current.length)
              return;
-@@ -75,33 +80,77 @@ export function SharedMarkers({ shared }) {
+@@ -74,33 +79,77 @@ export function SharedMarkers({ shared }) {
      });
      return null;
  }
@@ -236,8 +235,8 @@ index 2331e6c..3250309 100644
  function draftMessage(code, reason) {
      if (code === 'OFFLINE')
          return 'shared.offline';
-@@ -137,7 +186,7 @@ export function SharedPanel({ shared, onLeave }) {
-     const [structureOpen, setStructureOpen] = useState(false);
+@@ -135,7 +184,7 @@ export function SharedPanel({ shared, onLeave }) {
+     const [open, setOpen] = useState(false);
      const view = useSyncExternalStore(shared.subscribe, shared.view);
      const { status, visible, revision, drafts } = view;
 -    const peers = peerList(view);
@@ -245,7 +244,7 @@ index 2331e6c..3250309 100644
      const code = panelStatus(view);
      const disabled = !view.online || view.editing || !!view.pending || !!view.lease;
      const alert = !!(view.pending || view.issue || view.error || !view.online);
-@@ -173,9 +222,7 @@ export function SharedPanel({ shared, onLeave }) {
+@@ -166,9 +215,7 @@ export function SharedPanel({ shared, onLeave }) {
                          : peer.action;
                      return (React.createElement("div", { key: peer.session, "data-shared-peer": peer.session, style: { borderColor: color(peer.session) } },
                          peer.type === 'agent' ? (React.createElement(Robot, { size: 15 })) : (React.createElement(User, { size: 15 })),
@@ -344,108 +343,3 @@ index 0ff63f4..c932676 100644
          },
          vertexShader: OUTLINE_VERT,
          fragmentShader: OUTLINE_FRAG,
-diff --git a/dist/uiComponents/propertyPanel.d.ts b/dist/uiComponents/propertyPanel.d.ts
-new file mode 100644
-index 0000000..9992aa7
---- /dev/null
-+++ b/dist/uiComponents/propertyPanel.d.ts
-@@ -0,0 +1,17 @@
-+import React from 'react';
-+export declare function PropertyPanelSection({ title, count, summary, action, defaultOpen, open: controlledOpen, onOpenChange, className, children, onToggle, ...props }: Omit<React.ComponentProps<'details'>, 'title'> & {
-+    title: React.ReactNode;
-+    count?: number;
-+    summary?: React.ReactNode;
-+    action?: React.ReactNode;
-+    defaultOpen?: boolean;
-+    onOpenChange?: (open: boolean) => void;
-+}): React.JSX.Element;
-+export declare function PropertyPanelField({ label, htmlFor, unit, trailing, className, children, }: {
-+    label: React.ReactNode;
-+    htmlFor?: string;
-+    unit?: React.ReactNode;
-+    trailing?: React.ReactNode;
-+    className?: string;
-+    children: React.ReactNode;
-+}): React.JSX.Element;
-diff --git a/dist/uiComponents/propertyPanel.js b/dist/uiComponents/propertyPanel.js
-new file mode 100644
-index 0000000..f173728
---- /dev/null
-+++ b/dist/uiComponents/propertyPanel.js
-@@ -0,0 +1,76 @@
-+import React, { useState } from "react";
-+import { CaretRight } from "@phosphor-icons/react";
-+function PropertyPanelSection({
-+  title,
-+  count,
-+  summary,
-+  action,
-+  defaultOpen = false,
-+  open: controlledOpen,
-+  onOpenChange,
-+  className,
-+  children,
-+  onToggle,
-+  ...props
-+}) {
-+  const [internalOpen, setInternalOpen] = useState(defaultOpen);
-+  const open = controlledOpen ?? internalOpen;
-+  return /* @__PURE__ */ React.createElement(
-+    "details",
-+    {
-+      ...props,
-+      className: ["cs-property-section", className].filter(Boolean).join(" "),
-+      open,
-+      onToggle: (event) => {
-+        const next = event.currentTarget.open;
-+        if (controlledOpen === void 0) setInternalOpen(next);
-+        onOpenChange?.(next);
-+        onToggle?.(event);
-+      }
-+    },
-+    /* @__PURE__ */ React.createElement("summary", { className: "cs-property-section-summary" }, /* @__PURE__ */ React.createElement(
-+      CaretRight,
-+      {
-+        className: "cs-property-section-chevron",
-+        size: 12,
-+        weight: "bold",
-+        "aria-hidden": true
-+      }
-+    ), /* @__PURE__ */ React.createElement("span", { className: "cs-property-section-title" }, title), count !== void 0 && /* @__PURE__ */ React.createElement("span", { className: "cs-property-section-count" }, count), summary !== void 0 && summary !== "" && /* @__PURE__ */ React.createElement("span", { className: "cs-property-section-summary-text" }, summary), action && /* @__PURE__ */ React.createElement(
-+      "span",
-+      {
-+        className: "cs-property-section-action",
-+        onClick: (event) => {
-+          event.preventDefault();
-+          event.stopPropagation();
-+        },
-+        onKeyDown: (event) => event.stopPropagation()
-+      },
-+      action
-+    )),
-+    /* @__PURE__ */ React.createElement("div", { className: "cs-property-section-body" }, children)
-+  );
-+}
-+function PropertyPanelField({
-+  label,
-+  htmlFor,
-+  unit,
-+  trailing,
-+  className,
-+  children
-+}) {
-+  return /* @__PURE__ */ React.createElement(
-+    "div",
-+    {
-+      className: ["cs-property-field", className].filter(Boolean).join(" "),
-+      "data-property-field": true
-+    },
-+    htmlFor ? /* @__PURE__ */ React.createElement("label", { className: "cs-property-field-label", htmlFor }, label) : /* @__PURE__ */ React.createElement("span", { className: "cs-property-field-label" }, label),
-+    /* @__PURE__ */ React.createElement("div", { className: "cs-property-field-control" }, children, unit && /* @__PURE__ */ React.createElement("span", { className: "cs-property-field-unit" }, unit)),
-+    trailing && /* @__PURE__ */ React.createElement("div", { className: "cs-property-field-trailing" }, trailing)
-+  );
-+}
-+export {
-+  PropertyPanelField,
-+  PropertyPanelSection
-+};

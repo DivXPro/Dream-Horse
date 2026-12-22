@@ -138,9 +138,9 @@ try {
   await move(bob, 3)
   await converged(3, pages)
   expect(actors).toEqual(['alice:human', 'bob:human'])
-  await bob.getByRole('button', { name: '撤销我的操作' }).click()
+  await bob.keyboard.press('Control+z')
   await converged(2, pages)
-  await bob.getByRole('button', { name: '重做我的操作' }).click()
+  await bob.keyboard.press('Control+Shift+z')
   await converged(3, pages)
 
   let holdNextCommit = false
@@ -223,8 +223,8 @@ try {
   await move(alice, 5)
   await converged(5, pages)
   await expect(outlineItem(alice, 'Block')).toBeVisible()
-  await alice.getByTestId('shared-structure-toggle').click()
-  await alice.getByTestId('shared-structure-mesh').click()
+  await alice.locator('[data-tool-menu=add]').click()
+  await alice.locator('[data-command="add.mesh"]').click()
   await alice.getByTestId('shared-structure-value').fill('New mesh')
   await alice.getByTestId('shared-structure-confirm').click()
   for (const page of pages) await expect(outlineItem(page, 'New mesh')).toBeVisible({ timeout: 30_000 })

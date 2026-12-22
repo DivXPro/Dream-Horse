@@ -2,7 +2,13 @@
 
 ## 当前 SDK
 
-Dream Horse 0.2.70 使用 DreamBird 2.15.1 正式版，对应源码 5cf2c209c。Web、Server、stage-runtime 直接锁定 npm 版本，使用仓库锁文件中的 SHA-512 校验。生产安装不再依赖本地 SDK 归档。
+Web、Server 和 stage-runtime 直接锁定 npm 正式版 DreamBird 2.16.2（上游提交 3d3f7d1c）。三个消费者共用同一份 Workbench 补丁和锁文件。
+
+## 2.16.2 集成
+
+上游通过共享 runtime 提供属性面板、协作检查器和时间轴组件，并声明了 react-icons 与 lodash-es 运行时依赖。已移除 2.15.1 补丁中手工补入的 propertyPanel 文件和根清单中的 react-icons 依赖扩展。
+
+`patches/@dreamerbird__workbench@2.16.2.patch` 保留 DreamHorse 的 Agent 活动提示、对象锁标签、可配置颜色和透明度的描边，以及资产库异步枚举期间的源列表快照。升级时按上游实际实现逐项核查。
 
 ## 2.14.0–2.15.1 变更
 
@@ -13,10 +19,6 @@ DreamBird 2.15.0 将建模属性面板拆分为间距一致的分区，补充紧
 DreamBird 2.15.1 在协作草稿中显示模型放置失败的具体原因，区分模型未登记、模型校验失败、对象名称冲突和资源标识冲突。DreamLoom 服务端目录从 Workbench 内置资产清单登记 Female 与 Male，并为带骨骼模型读取内置骨架，使生产环境无需数据库素材行即可放置这两个人物模型。
 
 DreamLoom 同步锁定 2.14.0–2.15.1 的 Workbench UI 与协作产物，现有摄影棚宿主、Agent 工具和 Skill 无需接口调整；`spatial.*` 命令与空间计算接口尚未接入 DreamLoom 的摄影棚工具注册。Server 的 `loadArchivedVersion`、`loadVersion` 与 `loadAuthority` 显式标注 `AuthorityRecord` 返回类型，避免 2.15.0 的 `AuthorityRecord` 引用未导出内部类型 `Reference` 时声明生成失败。
-
-Workbench `2.15.1` 的场景产物仍引用未写入包声明的 `react-icons`。根清单通过 `pnpm.packageExtensions` 为 `@dreamerbird/workbench@2.15.1` 补充 `react-icons@5.7.0`，隔离安装与 Web 生产构建均按该依赖解析。
-
-npm 发布的 Workbench `2.15.1` 缺少 `dist/uiComponents/propertyPanel.js` 与对应类型声明，而 `dist/scene/modeling/inspector.js` 等文件直接引用该模块。宿主补丁依据上游 `v2.15.1` 的 `packages/workbench/src/uiComponents/propertyPanel.tsx` 补入编译产物与类型声明。补丁同时保留 Agent 协作活动提示、对象锁标签、Agent 描边、轮廓透明度和资产库源列表快照等扩展，`patches/@dreamerbird__workbench@2.15.1.patch` 的 SHA-256 为 `951cacf6869f9f3023f91a681fcd96c4aee3c6a2906eeeca52cd9304b571b447`。
 
 ## 2.12.0–2.13.1 变更
 

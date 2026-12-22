@@ -14,8 +14,8 @@
     "test": "node ../../scripts/with-temp-dir.mjs vitest run"
   },
   "dependencies": {
-    "@dreamerbird/workbench": "2.15.1",
-    "@dreamerbird/core": "2.15.1"
+    "@dreamerbird/workbench": "2.16.2",
+    "@dreamerbird/core": "2.16.2"
   },
   "devDependencies": {
     "@types/three": "0.187.0"
